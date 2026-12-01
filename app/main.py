@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.api import router
 from app.config import get_settings
@@ -19,7 +20,7 @@ from app.constants.security import (
     PUBLIC_API_PATHS as PUBLIC_API_PATHS,
 )
 from app.core.app_store import get_app_store
-from app.core.logging import setup_logging
+from app.core.logging import OAuthAccessFilter, setup_logging
 from app.core.security import (
     AuthError,
     bearer_from_header,
@@ -40,6 +41,9 @@ async def lifespan(app: FastAPI):
     """
     settings = get_settings()
     setup_logging(debug=settings.debug)
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(item, OAuthAccessFilter) for item in access.filters):
+        access.addFilter(OAuthAccessFilter())
     from app.core.agent.run_service import chat_runs
 
     chat_runs.open()
@@ -71,8 +75,6 @@ async def lifespan(app: FastAPI):
     # 初始化 MCP 服务器连接（只调度后台任务，不阻塞服务启动）
     mcp_manager = None
     if settings.mcp_servers:
-        import logging
-
         from app.deps import get_mcp_manager
 
         mcp_logger = logging.getLogger("stocks-assistant.mcp")
@@ -115,18 +117,17 @@ def _is_public_api_path(path: str) -> bool:
 @app.middleware("http")
 async def enforce_api_auth(request: Request, call_next):
     """Require JWT auth for all API routes except explicit public endpoints."""
-    path = request.url.path
+    path = request.scope["path"]
     if request.method == "OPTIONS" or not path.startswith("/api/") or _is_public_api_path(path):
         return await call_next(request)
 
-    store = get_app_store()
-    if not store.has_users():
+    token = bearer_from_header(request.headers.get("authorization"))
+    if not token and not await run_in_threadpool(lambda: get_app_store().has_users()):
         return JSONResponse(
             {"detail": "Setup required", "setup_required": True},
             status_code=HTTPStatus.SERVICE_UNAVAILABLE,
         )
 
-    token = bearer_from_header(request.headers.get("authorization"))
     if not token:
         return JSONResponse(
             {"detail": "Authentication required"},
@@ -134,8 +135,9 @@ async def enforce_api_auth(request: Request, call_next):
             headers={"WWW-Authenticate": "Bearer"},
         )
     try:
-        current_user = decode_access_token(token)
-        ensure_legacy_device_active(request, current_user)
+        current_user = await run_in_threadpool(decode_access_token, token)
+        if not current_user.session_id:
+            await run_in_threadpool(ensure_legacy_device_active, request, current_user)
         request.state.current_user = current_user
     except AuthError as exc:
         return JSONResponse(
@@ -149,7 +151,7 @@ async def enforce_api_auth(request: Request, call_next):
 @app.middleware("http")
 async def log_api_requests(request: Request, call_next):
     """Log API request completion with status and latency."""
-    path = request.url.path
+    path = request.scope["path"]
     if not path.startswith("/api/"):
         return await call_next(request)
 
@@ -157,6 +159,8 @@ async def log_api_requests(request: Request, call_next):
     logger = logging.getLogger("stocks-assistant.http")
     try:
         response = await call_next(request)
+        if path.startswith("/api/v1/mcp/oauth/callback/"):
+            response.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     except Exception:
         elapsed_ms = (time.perf_counter() - start) * 1000
         logger.exception("HTTP %s %s failed after %.1fms", request.method, path, elapsed_ms)

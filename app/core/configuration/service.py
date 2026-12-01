@@ -39,10 +39,23 @@ async def persist_config_update(update: ConfigUpdate, current: CurrentUser) -> S
             f"Only personal config keys can be updated: {', '.join(disallowed)}"
         )
 
+    store = get_app_store()
+    if patch.keys() & {"mcp_servers", "mcp_tool_timeout_seconds"} and not current.can(
+        Permission.MCP_WRITE
+    ):
+        raise ConfigPermissionError("Updating MCP requires mcp:write")
+    if not current.is_admin and any(
+        server.get("transport", "stdio") not in {"sse", "streamable_http"}
+        for server in patch.get("mcp_servers", {}).values()
+    ):
+        raise ConfigPermissionError("Only administrators can configure local MCP processes")
     stored = get_effective_config(current.id)
     if "mcp_servers" in patch:
         patch["mcp_servers"] = preserve_masked_mcp_secrets(
-            stored.get("mcp_servers"), patch["mcp_servers"]
+            (store.get_user_config(current.id) if personal_only else store.get_config()).get(
+                "mcp_servers"
+            ),
+            patch["mcp_servers"],
         )
     # 在任何写入前校验整份有效配置，保留旧配置的补丁与 masked secret 语义。
     Settings(**{**stored, **patch})
@@ -52,7 +65,6 @@ async def persist_config_update(update: ConfigUpdate, current: CurrentUser) -> S
         if personal_only or key in ALWAYS_USER_CONFIG_KEYS
     }
     system_patch = {key: value for key, value in patch.items() if key not in user_patch}
-    store = get_app_store()
     store.apply_config_update(current.id, user_patch=user_patch, system_patch=system_patch)
     # 事务失败会直接返回错误，只有已提交的配置才推进缓存代次。
     reset_settings_cache(None if system_patch else current.id)

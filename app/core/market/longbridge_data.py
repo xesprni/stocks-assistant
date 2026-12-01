@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, time
+from datetime import date, datetime
 from random import uniform
 from time import sleep
 from typing import Any
@@ -23,12 +23,16 @@ from app.constants.market import (
     TEMPERATURE_MARKETS,
     TEMPERATURE_RETRY_DELAYS_SECONDS,
     TEMPERATURE_RETRY_JITTER_SECONDS,
+    US_MARKET_TIMEZONE,
+    US_REGULAR_CLOSE,
+    QuoteSession,
 )
 from app.core.market.errors import (
     LongbridgeUnavailableError,
     longbridge_error_code,
     raise_if_token_expired,
 )
+from app.core.market.intraday import session_period, us_quote_session, us_trading_date
 from app.core.market.longbridge_context import content_language, create_http_client
 from app.core.market.technical_indicators import calculate_technical_indicators
 from app.core.market.utils import (
@@ -45,10 +49,10 @@ from app.schemas.market import (
     CapitalFlowItem,
     CapitalFlowResponse,
     IntradayItem,
-    IntradayPeriod,
     IntradaySession,
     LongbridgeTemperatureReading,
     MarketTemperatureResponse,
+    QuoteItem,
 )
 from app.schemas.market_data import (
     Candle,
@@ -74,6 +78,8 @@ logger = logging.getLogger("stocks-assistant.market")
 
 class LongbridgeMarketDataMixin:
     """Longbridge SDK quote/market-data methods shared by APIs and builtin tools."""
+
+    _us_schedule: tuple[str | None, date, IntradaySession] | None = None
 
     def _quote_context(self, settings: Any = None):
         from app.core.market.longbridge_context import get_cached_context
@@ -208,44 +214,92 @@ class LongbridgeMarketDataMixin:
         symbol = canonical_symbol(symbol)
         lb_trade_sessions, trade_sessions_name = self._longbridge_trade_sessions(trade_sessions)
         ctx = self._quote_context(settings=settings)
+        extended = symbol.endswith(".US") and trade_sessions_name == "All"
+        regular_fallback = False
         try:
-            raw = (
-                ctx.intraday(symbol)
-                if lb_trade_sessions is None
-                else ctx.intraday(symbol, lb_trade_sessions)
-            )
+            try:
+                raw = (
+                    ctx.intraday(symbol)
+                    if lb_trade_sessions is None
+                    else ctx.intraday(symbol, lb_trade_sessions)
+                )
+            except Exception as exc:
+                if not (extended and include_session):
+                    raise
+                raise_if_token_expired(exc)
+                raw = []
+            # 部分标的只提供常规分时。行情图仍可展示盘中线，扩展时段留空。
+            if extended and include_session and not raw:
+                raw = ctx.intraday(symbol)
+                regular_fallback = True
         except Exception as exc:
             raise LongbridgeUnavailableError(str(exc)) from exc
 
         bars = [self._serialize_intraday_line(item) for item in raw]
-        # 获取昨收价用于前端计算正确的涨跌幅，失败时静默忽略（不阻塞分时数据返回）
-        prev_close = self._fetch_prev_close(ctx, symbol)
+        last_timestamp = max((bar.timestamp for bar in bars), default=0)
+        trading_date = us_trading_date(last_timestamp) if extended and last_timestamp else None
+        if trading_date:
+            bars = [bar for bar in bars if us_trading_date(bar.timestamp) == trading_date]
+        # 一个快照同时提供常规昨收和各时段报价；附加请求失败不阻断图表。
+        quote = self._fetch_intraday_quote(ctx, symbol)
+        prev_close = quote.prev_close if quote else None
+        if (
+            trading_date
+            and quote
+            and quote.timestamp
+            and us_trading_date(quote.timestamp) < trading_date
+        ):
+            prev_close = quote.last_done
         if since is not None:
             bars = [bar for bar in bars if int(bar.timestamp) >= since]
         session = None
         if include_session and bars:
-            last_timestamp = max(bar.timestamp for bar in bars)
-            session = self._intraday_session(ctx, symbol, last_timestamp, since)
+            session = self._intraday_session(
+                ctx, symbol, last_timestamp, since, None if regular_fallback else trading_date
+            )
+        if trading_date and bars and not regular_fallback:
+            # 缓存只含该行情接入点最近交易日的公共时刻，不持有报价或 SDK 连接。
+            source = getattr(settings, "longbridge_quote_ws_url", None)
+            cached = self._us_schedule
+            schedule = session
+            if session and session.periods:
+                self._us_schedule = (source, trading_date, session)
+            elif cached and cached[:2] == (source, trading_date):
+                schedule = cached[2]
+            self._label_us_intraday(ctx, symbol, bars, schedule, trading_date, quote)
         return Intraday(
             source="Longbridge QuoteContext.intraday",
             symbol=symbol,
             trade_sessions=trade_sessions_name,
             prev_close=prev_close,
+            quote=quote if include_session else None,
+            trading_date=trading_date,
             session=session,
             bars=bars,
         )
 
     def _intraday_session(
-        self, ctx: Any, symbol: str, last_timestamp: int, since: int | None
+        self,
+        ctx: Any,
+        symbol: str,
+        last_timestamp: int,
+        since: int | None,
+        trading_date: date | None = None,
     ) -> IntradaySession | None:
         venue = INTRADAY_MARKETS.get(symbol.rpartition(".")[2])
         if venue is None:
             return None
         market, time_zone = venue
         zone = ZoneInfo(time_zone)
-        day = datetime.fromtimestamp(last_timestamp, zone).date()
+        last_day = datetime.fromtimestamp(last_timestamp, zone).date()
+        day = trading_date or last_day
         # SDK 只提供各市场当日时段，不能套用到假日返回的上一交易日。日内轮询沿用首包时段。
-        if since is not None and since >= datetime.combine(day, time.min, zone).timestamp():
+        if (
+            since is not None
+            and 0 <= since <= last_timestamp
+            and datetime.fromtimestamp(since, zone).date() == last_day
+            and (trading_date is None or us_trading_date(since) == trading_date)
+        ):
             return None
         observed = IntradaySession(time_zone=time_zone, periods=[])
         if day != datetime.now(zone).date():
@@ -255,20 +309,69 @@ class LongbridgeMarketDataMixin:
                 (s.trade_sessions for s in ctx.trading_session() if enum_name(s.market) == market),
                 [],
             )
-            periods = [
-                IntradayPeriod(
-                    opens_at=int(datetime.combine(day, item.begin_time, zone).timestamp()),
-                    closes_at=int(datetime.combine(day, item.end_time, zone).timestamp()),
+            periods = []
+            for item in sessions:
+                kind = (enum_name(item.trade_session) or "").lower()
+                if kind not in QuoteSession or item.begin_time == item.end_time:
+                    continue
+                if not trading_date and kind != QuoteSession.REGULAR:
+                    continue
+                periods.append(
+                    session_period(day, zone, QuoteSession(kind), item.begin_time, item.end_time)
                 )
-                for item in sessions
-                if enum_name(item.trade_session) == "Intraday" and item.begin_time < item.end_time
-            ]
             periods.sort(key=lambda period: period.opens_at)
         except Exception:
             # 时段是图表附加信息；获取失败时仍交付已取得的真实分时数据。
             logger.debug("Intraday session unavailable for %s", symbol, exc_info=True)
             return observed
         return IntradaySession(time_zone=time_zone, periods=periods)
+
+    def _label_us_intraday(
+        self,
+        ctx: Any,
+        symbol: str,
+        bars: list[IntradayItem],
+        session: IntradaySession | None,
+        trading_date: date,
+        quote: QuoteItem | None,
+    ) -> None:
+        periods = session.periods if session else []
+        unresolved = []
+        for bar in bars:
+            bar.trade_session = us_quote_session(bar.timestamp, periods)
+            if bar.trade_session is None:
+                unresolved.append(bar)
+        if unresolved:
+            # 5.6.1 的分钟数据不带时段。无交易日时段表时用实际盘中样本识别半日市。
+            try:
+                regular_minutes = (
+                    minute
+                    for item in ctx.intraday(symbol)
+                    if (minute := timestamp(item.timestamp))
+                    and us_trading_date(minute) == trading_date
+                )
+                last_regular = max(regular_minutes, default=None)
+            except Exception:
+                logger.debug("Regular session unavailable for %s", symbol, exc_info=True)
+                return
+            if last_regular is None:
+                return
+            now = datetime.now(ZoneInfo(US_MARKET_TIMEZONE))
+            day_closed = now.date() > trading_date or (
+                now.date() == trading_date and now.time() >= US_REGULAR_CLOSE
+            )
+            post_time = (
+                quote.post_market_quote.timestamp if quote and quote.post_market_quote else None
+            )
+            post_today = (
+                post_time if post_time and us_trading_date(post_time) == trading_date else None
+            )
+            # 无时段表且仍在交易时，两份分钟数据可能短暂错位。等盘后快照或收盘再确认。
+            for bar in unresolved:
+                if bar.timestamp <= last_regular:
+                    bar.trade_session = QuoteSession.REGULAR
+                elif day_closed or (post_today is not None and bar.timestamp <= post_today):
+                    bar.trade_session = QuoteSession.POST
 
     def get_capital_flow(self, symbol: str, settings: Any = None) -> CapitalFlowResponse:
         """拉取标的当日资金净流入时序。"""
@@ -728,12 +831,11 @@ class LongbridgeMarketDataMixin:
             trade_session=enum_name(getattr(item, "trade_session", None)),
         )
 
-    def _fetch_prev_close(self, ctx: Any, symbol: str) -> str | None:
-        """获取单个标的的昨收价，用于分时涨跌幅计算。失败时返回 None。"""
+    def _fetch_intraday_quote(self, ctx: Any, symbol: str) -> QuoteItem | None:
         try:
             quotes = list(ctx.quote([symbol]))
             if quotes:
-                return stringify(getattr(quotes[0], "prev_close", None)) or None
+                return QuoteItem.model_validate(self._serialize_quote(quotes[0]))
         except Exception:
             pass
         return None

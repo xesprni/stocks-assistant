@@ -1,5 +1,6 @@
 """MCP 服务器状态和工具查询 API。"""
 
+import time
 from html import escape
 from http import HTTPStatus
 from urllib.parse import parse_qs, urlparse
@@ -9,6 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.config import get_effective_settings
+from app.constants.mcp import MCP_OAUTH_STATE_TTL_SECONDS
 from app.constants.security import Permission
 from app.core.security import CurrentUser, require_permissions
 from app.core.tools.mcp.config import (
@@ -28,28 +30,22 @@ from app.schemas.mcp import (
 )
 
 router = APIRouter()
-_PENDING_OAUTH_USERS: dict[tuple[str, str], str] = {}
-
-
-def _oauth_pending_key(server_name: str, state: str | None = None) -> tuple[str, str]:
-    return (server_name, state or "")
-
-
-def _oauth_state_from_url(authorization_url: str) -> str:
-    try:
-        values = parse_qs(urlparse(authorization_url).query).get("state") or []
-        return str(values[0] or "") if values else ""
-    except Exception:
-        return ""
+_PENDING_OAUTH_USERS: dict[tuple[str, str], tuple[str, float]] = {}
 
 
 def _remember_oauth_user(server_name: str, authorization_url: str, user_id: str) -> None:
-    state = _oauth_state_from_url(authorization_url)
-    _PENDING_OAUTH_USERS[_oauth_pending_key(server_name, state)] = user_id
-    if state:
-        # Some providers omit state on callback; keep a latest-user fallback so the
-        # callback still reaches the user-scoped manager instead of the global one.
-        _PENDING_OAUTH_USERS[_oauth_pending_key(server_name)] = user_id
+    states = parse_qs(urlparse(authorization_url).query).get("state", [])
+    if len(states) != 1 or not states[0]:
+        raise ValueError("OAuth authorization requires a unique state")
+    key = (server_name, states[0])
+    now = time.monotonic()
+    if key in _PENDING_OAUTH_USERS and _PENDING_OAUTH_USERS[key][1] > now:
+        raise ValueError("OAuth authorization state is already in use")
+    # 每个用户和服务只保留最新一次授权；过期或已替换的回调不能领取其他人的连接。
+    for previous, (owner, expires) in list(_PENDING_OAUTH_USERS.items()):
+        if expires <= now or (previous[0] == server_name and owner == user_id):
+            _PENDING_OAUTH_USERS.pop(previous)
+    _PENDING_OAUTH_USERS[key] = (user_id, now + MCP_OAUTH_STATE_TTL_SECONDS)
 
 
 async def _start_mcp_oauth_authorization(
@@ -212,17 +208,15 @@ async def mcp_oauth_callback(
     try:
         from app.deps import lease_mcp_manager_for_user
 
-        pending_key = _oauth_pending_key(server_name, state)
-        user_id = _PENDING_OAUTH_USERS.get(pending_key)
-        if not user_id and not state:
-            user_id = _PENDING_OAUTH_USERS.get(_oauth_pending_key(server_name))
+        # 在交给后台线程前一次性消费归属，重复回调不能进入同一个待处理 Future。
+        pending = _PENDING_OAUTH_USERS.pop((server_name, state or ""), None)
+        if not pending or pending[1] <= time.monotonic():
+            raise ValueError("Unknown or expired OAuth authorization")
+        user_id, _expires = pending
         with lease_mcp_manager_for_user(user_id) as manager:
             await run_in_threadpool(
                 manager.complete_oauth_callback_sync, server_name, code, state, error
             )
-        _PENDING_OAUTH_USERS.pop(pending_key, None)
-        if user_id:
-            _PENDING_OAUTH_USERS.pop(_oauth_pending_key(server_name), None)
     except Exception as exc:
         detail = escape(str(exc))
         return HTMLResponse(

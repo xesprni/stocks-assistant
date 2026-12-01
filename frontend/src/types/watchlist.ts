@@ -1,4 +1,4 @@
-import { type QuoteItem } from "@/types/market";
+import type { ExtendedQuotes, QuoteItem } from "@/types/market";
 
 export type WatchlistCategory = "US" | "A" | "H";
 
@@ -14,7 +14,7 @@ export interface WatchlistGroupsResponse {
   groups: WatchlistGroup[];
 }
 
-export interface WatchlistItem {
+export interface WatchlistItem extends ExtendedQuotes {
   id: number;
   category: WatchlistCategory;
   symbol: string;

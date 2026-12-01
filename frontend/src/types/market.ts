@@ -11,7 +11,24 @@ export interface MarketDashboardConfig {
   refresh_interval: number;
 }
 
-export interface QuoteItem {
+export type QuoteSession = "intraday" | "pre" | "post" | "overnight";
+export type ChartSession = QuoteSession | "all";
+
+export interface SessionQuote {
+  timestamp?: number | null;
+  last_done: string | null;
+  prev_close: string | null;
+  change_rate: string | null;
+}
+
+export interface ExtendedQuotes {
+  pre_market_quote?: SessionQuote | null;
+  post_market_quote?: SessionQuote | null;
+  overnight_quote?: SessionQuote | null;
+}
+
+export interface QuoteItem extends ExtendedQuotes {
+  timestamp?: number | null;
   symbol: string;
   name: string;
   category: string;
@@ -83,16 +100,19 @@ export interface IntradayItem {
   volume: string;
   turnover: string;
   avg_price: string;
+  trade_session?: QuoteSession | null;
 }
 
 export interface IntradaySession {
   time_zone: string;
-  periods: { opens_at: number; closes_at: number }[];
+  periods: { opens_at: number; closes_at: number; trade_session?: QuoteSession }[];
 }
 
 export interface IntradayResponse {
   symbol: string;
   prev_close?: string | null;
+  quote?: QuoteItem | null;
+  trading_date?: string | null;
   session?: IntradaySession | null;
   bars: IntradayItem[];
 }

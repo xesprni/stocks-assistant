@@ -187,6 +187,128 @@ class FakeMarketService(MarketService):
 
 
 class MarketServiceConfigTest(unittest.TestCase):
+    def test_full_us_chart_keeps_one_trading_day_across_midnight_and_quotes_separate(self):
+        zone = ZoneInfo("America/New_York")
+        opening = datetime(2026, 12, 1, 9, 30, tzinfo=zone)
+        evening = opening.replace(hour=20, minute=0) - timedelta(days=1)
+        midnight = opening.replace(hour=0, minute=0)
+        moments = [
+            evening - timedelta(minutes=1),
+            evening,
+            midnight,
+            opening.replace(hour=4, minute=0),
+            opening,
+            opening.replace(hour=16, minute=0),
+        ]
+        ctx = Mock()
+        ctx.intraday.return_value = [
+            SimpleNamespace(timestamp=t, price=str(i + 100)) for i, t in enumerate(moments)
+        ]
+        ctx.trading_session.return_value = [
+            SimpleNamespace(
+                market="US",
+                trade_sessions=[
+                    SimpleNamespace(trade_session=kind, begin_time=start, end_time=end)
+                    for kind, start, end in [
+                        ("Overnight", time(20), time(3, 50)),
+                        ("Pre", time(4), time(9, 30)),
+                        ("Intraday", time(9, 30), time(16)),
+                        ("Post", time(16), time(20)),
+                    ]
+                ],
+            )
+        ]
+        ctx.quote.return_value = [
+            SimpleNamespace(
+                symbol="AAPL.US",
+                last_done="104",
+                prev_close="100",
+                timestamp=opening,
+                post_market_quote=SimpleNamespace(last_done="105", prev_close="104"),
+                overnight_quote=SimpleNamespace(last_done="101", prev_close=None),
+            )
+        ]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("app.core.market.longbridge_data.datetime", wraps=datetime) as clock,
+        ):
+            clock.now.return_value = opening
+            service = FakeMarketService(tmp, ctx)
+            chart = service.get_intraday("AAPL.US", trade_sessions="all", include_session=True)
+            self.assertEqual(chart.trading_date, opening.date())
+            self.assertEqual(
+                [bar.trade_session for bar in chart.bars],
+                ["overnight", "overnight", "pre", "intraday", "post"],
+            )
+            self.assertEqual(chart.session.periods[0].opens_at, int(evening.timestamp()))
+            self.assertEqual(
+                chart.session.periods[0].closes_at,
+                int(midnight.replace(hour=3, minute=50).timestamp()),
+            )
+            self.assertEqual(chart.quote.change_rate, "4.00%")
+            self.assertEqual(chart.quote.post_market_quote.change_rate, "0.96%")
+            self.assertIsNone(chart.quote.overnight_quote.change_rate)
+            self.assertIsNone(chart.quote.pre_market_quote)
+            self.assertEqual(ctx.intraday.call_count, 1)
+            self.assertEqual(str(ctx.intraday.call_args.args[1]), "TradeSessions.All")
+            delta = service.get_intraday(
+                "AAPL.US",
+                since=int(opening.timestamp()),
+                trade_sessions="all",
+                include_session=True,
+            )
+            self.assertIsNone(delta.session)
+            self.assertEqual([bar.trade_session for bar in delta.bars], ["intraday", "post"])
+            self.assertEqual(ctx.intraday.call_count, 2)
+            ctx.trading_session.assert_called_once()
+            next_night = evening + timedelta(days=1)
+            ctx.intraday.return_value.append(SimpleNamespace(timestamp=next_night, price="111"))
+            rollover = service.get_intraday(
+                "AAPL.US",
+                since=int(moments[-1].timestamp()),
+                trade_sessions="all",
+                include_session=True,
+            )
+            self.assertEqual(rollover.trading_date, next_night.date() + timedelta(days=1))
+            self.assertEqual([bar.price for bar in rollover.bars], ["111"])
+            self.assertEqual(rollover.prev_close, "104")
+
+    def test_historical_half_day_uses_regular_minutes_and_missing_extended_feed_falls_back(self):
+        zone = ZoneInfo("America/New_York")
+        opening = datetime(2026, 11, 27, 9, 30, tzinfo=zone)
+        regular = SimpleNamespace(timestamp=opening, price="110")
+        after = SimpleNamespace(timestamp=opening.replace(hour=13, minute=0), price="115")
+        ctx = Mock()
+        ctx.quote.return_value = []
+        ctx.intraday.side_effect = [[regular, after], [regular]]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("app.core.market.longbridge_data.datetime", wraps=datetime) as clock,
+        ):
+            clock.now.return_value = opening + timedelta(days=2)
+            service = FakeMarketService(tmp, ctx)
+            chart = service.get_intraday("AAPL.US", trade_sessions="all", include_session=True)
+            self.assertEqual([bar.trade_session for bar in chart.bars], ["intraday", "post"])
+            ctx.trading_session.assert_not_called()
+            for unavailable in ([], RuntimeError("no extended feed")):
+                ctx.intraday.side_effect = [unavailable, [regular]]
+                chart = service.get_intraday("AAPL.US", trade_sessions="all", include_session=True)
+                self.assertEqual([bar.trade_session for bar in chart.bars], ["intraday"])
+                self.assertEqual(chart.trading_date, opening.date())
+            clock.now.return_value = opening.replace(hour=13, minute=1)
+            ctx.trading_session.return_value = []
+            ctx.intraday.side_effect = [[regular, after], [regular]]
+            chart = service.get_intraday("AAPL.US", trade_sessions="all", include_session=True)
+            self.assertEqual([bar.trade_session for bar in chart.bars], ["intraday", None])
+            ctx.quote.return_value = [
+                SimpleNamespace(
+                    symbol="AAPL.US", post_market_quote=SimpleNamespace(timestamp=after.timestamp)
+                )
+            ]
+            ctx.intraday.side_effect = [[regular, after], [regular]]
+            chart = service.get_intraday("AAPL.US", trade_sessions="all", include_session=True)
+            self.assertEqual([bar.trade_session for bar in chart.bars], ["intraday", "post"])
+
     def test_intraday_chart_uses_exchange_day_and_sessions_only_on_first_load_or_rollover(self):
         zone = ZoneInfo("America/New_York")
         opening = datetime(2026, 11, 27, 9, 30, tzinfo=zone)
@@ -480,6 +602,7 @@ class MarketServiceConfigTest(unittest.TestCase):
         self.assertEqual(quotes[0]["name"], "恒生指数")
         self.assertEqual(quotes[0]["category"], "HK")
         self.assertEqual(quotes[0]["change_rate"], "25.00%")
+        self.assertEqual(quotes[0]["pre_market_quote"]["change_rate"], "12.50%")
 
     def test_realtime_quotes_return_richer_longbridge_fields(self):
         with tempfile.TemporaryDirectory() as tmp:

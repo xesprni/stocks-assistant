@@ -12,6 +12,7 @@ from app.core.tools.mcp import mcp_tool
 
 
 @pytest.mark.parametrize("warm", [False, True], ids=["cold-user", "active-user-lease"])
+@pytest.mark.usefixtures("authorized_test_users")
 def test_reconnect_starts_each_new_manager_once_and_preserves_active_leases(
     tmp_path, monkeypatch, warm
 ):

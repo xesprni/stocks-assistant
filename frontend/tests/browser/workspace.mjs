@@ -44,10 +44,9 @@ const session = { id: "session", title: "Fixture chat", created_at: "2026-09-30T
 const browser = useWebKit ? await webkit.launch() : await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", deviceScaleFactor: useWebKit ? 2 : 1 });
 await context.addInitScript(() => {
-  localStorage.setItem("stocks_assistant_access_token", "fixture");
-  localStorage.setItem("stocks_assistant_refresh_token", "fixture");
   localStorage.setItem("stocks-assistant.news.mode", "guardian"); // Old preferences must not revive removed features.
 });
+await context.addCookies([{ name: "stocks_refresh", value: "fixture", domain: new URL(origin).hostname, path: "/api/v1/auth", httpOnly: true, sameSite: "Strict" }]);
 const routeFixture = async (route) => {
   const request = route.request(), url = new URL(request.url()), path = url.pathname;
   const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -56,18 +55,27 @@ const routeFixture = async (route) => {
     return route.fulfill({ contentType: "text/html", body: '<a href="/callback?code=fixture-code&amp;state=fixture-state">Authorize fixture account</a>' });
   }
   if (!path.startsWith("/api/")) {
-    const asset = path.startsWith("/assets/") ? path.slice(1) : "index.html";
+    const asset = (path.startsWith("/assets/") || path === "/theme-init.js") ? path.slice(1) : "index.html";
     return route.fulfill({ body: await readFile(new URL(asset, dist)), contentType: asset.endsWith(".css") ? "text/css" : asset.endsWith(".js") ? "application/javascript" : "text/html" });
   }
   calls.push(path);
-  if (path === "/api/v1/auth/setup/status") return json({ setup_required: false });
+  // WebKit 的拦截请求在附加 Cookie 头之前进入路由，从相应浏览器上下文读取同路径的凭据。
+  const refreshCookie = async () => (await request.frame().page().context().cookies(request.url())).find(item => item.name === "stocks_refresh")?.value;
+  if (path === "/api/v1/auth/setup/status") return json({ setup_required: false, browser_session: Boolean(await refreshCookie()) });
   const currentUser = request.headers().authorization === "Bearer second" ? secondUser : user;
   if (path === "/api/v1/auth/me") return json(currentUser);
+  const sessionReply = (account) => route.fulfill({ contentType: "application/json",
+    headers: { "Set-Cookie": "stocks_refresh=" + account.id + "; Path=/api/v1/auth; HttpOnly; SameSite=Strict" },
+    body: JSON.stringify({ access_token: account.id, refresh_token: "", token_type: "bearer", user: account }) });
+  if (path === "/api/v1/auth/refresh") {
+    const id = await refreshCookie();
+    return id ? sessionReply(id === "second" ? secondUser : user) : json({ detail: "Signed out" }, 401);
+  }
   if (path === "/api/v1/auth/login") {
     const account = request.postDataJSON().username === "second" ? secondUser : user;
-    return json({ access_token: account.id, refresh_token: account.id, token_type: "bearer", user: account });
+    return sessionReply(account);
   }
-  if (path === "/api/v1/auth/logout") return json({ status: "ok" });
+  if (path === "/api/v1/auth/logout") return route.fulfill({ contentType: "application/json", headers: { "Set-Cookie": "stocks_refresh=; Max-Age=0; Path=/api/v1/auth; HttpOnly" }, body: "{}" });
   if (path === "/api/v1/auth/device/heartbeat") return json({ status: "ok" });
   if (path === "/api/v1/config") {
     const accountConfig = currentUser.id === "second" ? secondConfig : config;
@@ -100,8 +108,15 @@ const routeFixture = async (route) => {
     }
     return json(marketConfig);
   }
-  if (path === "/api/v1/agent/sessions") return json({ sessions: [session], total: 1 });
-  if (path === "/api/v1/agent/sessions/session") return json(session);
+  if (path === "/api/v1/agent/sessions") {
+    const { id, title, created_at, updated_at, message_count } = session;
+    return json({ sessions: [{ id, title, created_at, updated_at, message_count }], total: 1 });
+  }
+  if (path === "/api/v1/agent/sessions/session") {
+    const before = url.searchParams.has("before_seq") ? Number(url.searchParams.get("before_seq")) : session.messages.length;
+    const start = Math.max(0, before - 50);
+    return json({ ...session, messages: session.messages.slice(start, before), next_before_seq: start || null });
+  }
   if (path === "/api/v1/agent/stream") {
     const message = request.postDataJSON().message;
     session.messages = [{ id: "question", role: "user", content: message, created_at: session.created_at }, { id: "answer", role: "assistant", content: "Fixture reply", created_at: session.created_at }];
@@ -148,6 +163,29 @@ async function navigate(href) {
   await page.getByRole("button", { name: "打开导航", exact: true }).click();
   await page.locator(`a[href="${href}"]`).first().click();
 }
+async function checkChatHistoryPages() {
+  const previous = session.messages;
+  const count = session.message_count;
+  session.messages = Array.from({ length: 55 }, (_, seq) => ({
+    id: "page-" + seq, role: "user", content: "fixture history " + seq, seq, created_at: session.created_at,
+  }));
+  session.message_count = session.messages.length;
+  try {
+    await page.goto(origin + "/dashboard");
+    const older = page.getByRole("button", { name: "加载更早的消息" });
+    await older.waitFor();
+    assert.equal(await page.locator(".message-bubble").count(), 50);
+    await older.click();
+    await page.getByText("fixture history 0", { exact: true }).waitFor();
+    assert.equal(await page.locator(".message-bubble").count(), 55);
+    assert.deepEqual(await page.getByText(/^fixture history \d+$/).allTextContents(), session.messages.map(message => message.content));
+    assert.equal(await older.count(), 0);
+  } finally {
+    session.messages = previous;
+    session.message_count = count;
+  }
+}
+
 async function checkMarketConfigSaves() {
   await page.goto(`${origin}/market/config`);
   const interval = page.getByRole("spinbutton", { name: "自动刷新间隔（秒）" });
@@ -354,6 +392,38 @@ async function signOut() {
   assert.equal(await page.evaluate(() => document.documentElement.dataset.themeColor), undefined, "Signing out must clear the previous account's color");
 }
 
+async function checkInterruptedLogout() {
+  const profile = await browser.newContext();
+  await profile.route("**/*", routeFixture);
+  let attempts = 0;
+  await profile.route("**/api/v1/auth/logout", route => {
+    attempts += 1;
+    return attempts <= 2 ? route.fulfill({ status: 503, body: "{}" }) : route.fallback();
+  });
+  try {
+    const tab = await profile.newPage();
+    await tab.goto(origin + "/settings");
+    await signIn(tab, "fixture");
+    await tab.getByRole("button", { name: "打开账号菜单", exact: true }).click();
+    const firstLogout = tab.waitForResponse(response => response.url().endsWith("/api/v1/auth/logout"));
+    await tab.getByRole("button", { name: "退出登录", exact: true }).click();
+    assert.equal((await firstLogout).status(), 503);
+    const signedOut = tab.getByRole("button", { name: /^(Sign in|登录)$/ });
+    await signedOut.waitFor();
+    assert.equal(await tab.evaluate(() => localStorage.getItem("stocks-assistant-logout-pending")), "1");
+    for (const expected of [2, 3]) {
+      const retry = tab.waitForResponse(response => response.url().endsWith("/api/v1/auth/logout"), { timeout: 10000 });
+      await tab.reload();
+      assert.equal((await retry).status(), expected === 2 ? 503 : 200);
+      await signedOut.waitFor();
+      assert.equal(attempts, expected);
+      assert.equal((await profile.cookies(origin + "/api/v1/auth/refresh")).some(cookie => cookie.name === "stocks_refresh"), expected === 2);
+    }
+  } finally {
+    await profile.close();
+  }
+}
+
 async function checkThemeAccounts() {
   // A new browser profile has no theme storage, but restores the same account preference.
   const fresh = await browser.newContext();
@@ -383,6 +453,8 @@ async function checkThemeAccounts() {
 async function checkWorkspace() {
   await checkMobileChat(page, { origin, session });
   await checkMobileScroll(page, { origin, config, signOut });
+  // 移动端滚动测试以退出登录结束，后续设置回归从新的真实登录开始。
+  await signIn(page, "fixture");
   await checkMarketConfigSaves();
   await checkAgentParameterSaves();
   await checkImageModels(page, { origin, config });
@@ -479,7 +551,9 @@ try {
     assert.deepEqual(errors, []);
     console.log("PASS WebKit desktop and iPhone Retina charts, rotation, keyboard viewport, safe areas and navigation");
   } else {
+    await checkChatHistoryPages();
     await checkWorkspace();
+    await checkInterruptedLogout();
   }
 } catch (error) {
   await page.screenshot({ path: "/tmp/stocks-workspace-removal-failure.png", fullPage: true });

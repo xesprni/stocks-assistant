@@ -4,6 +4,7 @@ from pydantic import Field
 
 from app.schemas.base import AppModel as BaseModel
 from app.schemas.market import CandlestickItem, IntradayResponse
+from app.schemas.market import SessionQuote as SessionQuote
 
 
 class SecurityStaticInfo(BaseModel):
@@ -17,18 +18,6 @@ class SecurityStaticInfo(BaseModel):
     lot_size: str = ""
     board: str = ""
     security_type: str = ""
-
-
-class SessionQuote(BaseModel):
-    timestamp: int | None
-    last_done: str | None
-    prev_close: str | None
-    high: str | None
-    low: str | None
-    volume: str | None
-    turnover: str | None
-    change_value: str | None
-    change_rate: str | None
 
 
 class RealtimeQuote(SessionQuote):

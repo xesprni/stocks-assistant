@@ -45,27 +45,59 @@ class ChatSessionRepository:
         clean_limit = max(1, min(limit, 200))
         clean_offset = max(0, offset)
         with session_scope(self.session_factory) as session:
-            stmt = select(ChatSession)
+            stmt = self._summaries()
             if user_id:
                 stmt = stmt.where(ChatSession.user_id == user_id)
-            rows = session.scalars(
-                stmt.order_by(desc(ChatSession.updated_at)).limit(clean_limit).offset(clean_offset)
-            ).all()
-            return [self._session_summary(session, row) for row in rows]
+            rows = session.execute(
+                stmt.order_by(desc(ChatSession.updated_at), ChatSession.id)
+                .limit(clean_limit)
+                .offset(clean_offset)
+            )
+            return [self._session_summary(*row) for row in rows]
+
+    @staticmethod
+    def _summaries():
+        # 同一条 SQL 通过 (session_id, seq) 索引返回页中每个会话的计数和最后一条消息。
+        match = ChatMessage.session_id == ChatSession.id
+        count = select(func.count()).select_from(ChatMessage).where(match).scalar_subquery()
+        last = (
+            select(ChatMessage.content)
+            .where(match)
+            .order_by(ChatMessage.seq.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        return select(ChatSession, count, last)
 
     def get_session(self, session_id: str) -> dict[str, Any] | None:
         with session_scope(self.session_factory) as session:
-            row = session.get(ChatSession, session_id)
-            return self._session_summary(session, row) if row else None
+            row = session.execute(self._summaries().where(ChatSession.id == session_id)).first()
+            return self._session_summary(*row) if row else None
 
-    def get_messages(self, session_id: str) -> list[dict[str, Any]]:
+    def get_messages(
+        self,
+        session_id: str,
+        *,
+        limit: int | None = None,
+        before_seq: int | None = None,
+        char_budget: int | None = None,
+    ) -> list[dict[str, Any]]:
         with session_scope(self.session_factory) as session:
-            rows = session.scalars(
-                select(ChatMessage)
-                .where(ChatMessage.session_id == session_id)
-                .order_by(ChatMessage.seq.asc())
-            ).all()
-            return [self._message_to_dict(row) for row in rows]
+            stmt = select(ChatMessage).where(ChatMessage.session_id == session_id)
+            if before_seq is not None:
+                stmt = stmt.where(ChatMessage.seq < before_seq)
+            stmt = stmt.order_by(ChatMessage.seq.desc()).limit(limit)
+            messages = []
+            for row in session.scalars(stmt.execution_options(yield_per=1)):
+                message = self._message_to_dict(row)
+                if char_budget is not None:
+                    if char_budget <= 0:
+                        break
+                    message["content"] = row.content[-char_budget:]
+                    char_budget -= len(message["content"]) + len(row.metadata_text)
+                messages.append(message)
+            messages.reverse()
+            return messages
 
     def append_message(
         self,
@@ -139,16 +171,8 @@ class ChatSessionRepository:
             result = session.execute(stmt)
             return int(result.rowcount or 0)
 
-    def _session_summary(self, session, row: ChatSession) -> dict[str, Any]:
-        count = session.scalar(
-            select(func.count()).select_from(ChatMessage).where(ChatMessage.session_id == row.id)
-        )
-        last = session.scalar(
-            select(ChatMessage.content)
-            .where(ChatMessage.session_id == row.id)
-            .order_by(ChatMessage.seq.desc())
-            .limit(1)
-        )
+    @staticmethod
+    def _session_summary(row: ChatSession, count: int, last: str | None) -> dict[str, Any]:
         return {
             "id": row.id,
             "user_id": row.user_id,

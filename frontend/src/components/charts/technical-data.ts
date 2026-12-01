@@ -1,4 +1,5 @@
 import type { CandlestickItem, IntradayItem } from "@/types/app";
+import type { QuoteSession } from "@/types/market";
 
 // ── Data helpers ───────────────────────────────────────────────────────────────
 
@@ -18,6 +19,7 @@ export interface ParsedIntradayBar {
   price: number;
   volume: number;
   avg_price?: number | null;
+  session?: QuoteSession | "unknown";
 }
 
 export function positivePrice(value: string | number | null | undefined): number | null {
@@ -34,6 +36,7 @@ export function parseIntraday(bars: IntradayItem[]): ParsedIntradayBar[] {
     parsed.set(bar.timestamp, {
       time: bar.timestamp, price, avg_price: positivePrice(bar.avg_price),
       volume: Number.isFinite(volume) && volume >= 0 ? volume : 0,
+      session: bar.trade_session === null ? "unknown" : bar.trade_session ?? "intraday",
     });
   }
   return [...parsed.values()].sort((a, b) => a.time - b.time);
@@ -76,11 +79,11 @@ export function sameIntradayBar(a: ParsedIntradayBar, b: ParsedIntradayBar) {
     Number(a.time) === Number(b.time) &&
     a.price === b.price &&
     a.volume === b.volume &&
-    a.avg_price === b.avg_price
+    a.avg_price === b.avg_price && a.session === b.session
   );
 }
 
-export function mergeIntradayBars(current: ParsedIntradayBar[], incoming: ParsedIntradayBar[], timeZone?: string) {
+export function mergeIntradayBars(current: ParsedIntradayBar[], incoming: ParsedIntradayBar[], timeZone?: string, sameTradingDate = false) {
   if (current.length === 0) {
     return { bars: incoming, changedStart: 0, replace: true };
   }
@@ -92,7 +95,7 @@ export function mergeIntradayBars(current: ParsedIntradayBar[], incoming: Parsed
   const currentFirstTime = Number(current[0].time);
   const currentLastTime = Number(current[current.length - 1].time);
 
-  if (firstIncomingTime < currentFirstTime || !sameLocalDate(firstIncomingTime, currentLastTime, timeZone)) {
+  if (firstIncomingTime < currentFirstTime || (!sameTradingDate && !sameLocalDate(firstIncomingTime, currentLastTime, timeZone))) {
     return { bars: incoming, changedStart: 0, replace: true };
   }
 

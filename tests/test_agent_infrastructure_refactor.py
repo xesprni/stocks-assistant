@@ -448,7 +448,8 @@ def test_bounded_integer_defaults_and_caps():
 
 
 @pytest.mark.parametrize("transport", ["streamable_http", "sse", "stdio"])
-def test_mcp_transports_share_session_lifecycle(transport):
+def test_mcp_transports_share_session_lifecycle(transport, tmp_path, monkeypatch):
+    monkeypatch.setattr("app.core.tools.mcp.mcp_tool.sandboxed_argv", lambda argv, cwd: argv)
     calls = []
 
     @asynccontextmanager
@@ -469,7 +470,7 @@ def test_mcp_transports_share_session_lifecycle(transport):
             calls.append("initialize")
 
     async def exercise():
-        manager = MCPManager({})
+        manager = MCPManager({}, workspace_dir=str(tmp_path))
         ready = asyncio.get_running_loop().create_future()
         stopped = asyncio.Event()
         stopped.set()

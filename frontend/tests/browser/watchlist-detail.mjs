@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 
 const rows = [
   { symbol: "700.HK", name: "腾讯控股", category: "H", currency: "HKD", last_done: "600", change_rate: "1.5" },
-  { symbol: "AAPL.US", name: "Apple", category: "US", currency: "USD", last_done: "220", change_rate: "1.1" },
+  { symbol: "AAPL.US", name: "Apple", category: "US", currency: "USD", last_done: "220", change_rate: "1.1",
+    post_market_quote: { last_done: "225", change_rate: "2.27%" } },
 ];
 const section = (items = [], data = {}) => ({ items, data, available: true, total: items.length, error: null });
 const source = "https://filings.example.invalid";
@@ -69,12 +70,22 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
       await page.route("**/api/v1/market/intraday?*", route => {
         const symbol = new URL(route.request().url()).searchParams.get("symbol");
         if (symbol !== "AAPL.US") return route.fulfill({ json: { symbol, bars: [] } });
+        assert.equal(new URL(route.request().url()).searchParams.get("trade_sessions"), "all");
         const open = Date.parse("2026-11-30T09:30:00-05:00") / 1000;
-        const bars = [209, 206, 207].map((price, i) => ({
-          timestamp: open + i * 60, price: String(price), avg_price: "208", volume: "100", turnover: String(100 * price),
-        }));
-        return route.fulfill({ json: { symbol, bars, prev_close: "230",
-          session: { time_zone: "America/New_York", periods: [{ opens_at: open, closes_at: open + 390 * 60 }] },
+        const sessions = [
+          ["overnight", -810, -340, 229, 226], ["pre", -330, 0, 226, 222],
+          ["intraday", 0, 390, 222, 207], ["post", 390, 630, 207, 225],
+        ];
+        const bars = sessions.flatMap(([trade_session, begin, end, first, last]) =>
+          Array.from({ length: end - begin }, (_, i) => {
+            const progress = i / (end - begin - 1);
+            const price = Number((first + (last - first) * progress + Math.sin(progress * Math.PI * 4) * 2).toFixed(2));
+            return { timestamp: open + (begin + i) * 60, price: String(price), avg_price: String((first + price) / 2),
+              volume: "100", turnover: String(100 * price), trade_session };
+          }));
+        return route.fulfill({ json: { symbol, bars, prev_close: "230", trading_date: "2026-11-30",
+          session: { time_zone: "America/New_York", periods: sessions.map(([trade_session, begin, end]) =>
+            ({ opens_at: open + begin * 60, closes_at: open + end * 60, trade_session })) },
         } });
       });
       if (restricted) {
@@ -165,11 +176,25 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
         }
         await select("AAPL.US").click();
         await page.locator(".dashboard-secondary-column").getByText("207 (-10%)", { exact: true }).waitFor();
+        const detail = page.locator(".dashboard-secondary-column");
+        await detail.locator("dl").filter({ hasText: "盘后" }).getByText("+2.27%", { exact: true }).waitFor();
+        for (const label of ["夜盘", "盘前", "盘中", "盘后"]) {
+          await detail.getByRole("group", { name: "交易时段" }).getByText(label, { exact: true }).waitFor();
+        }
+        assert.equal(await detail.getByRole("combobox", { name: "交易时段" }).count(), 0);
+        await detail.getByRole("button", { name: "1天", exact: true }).scrollIntoViewIfNeeded();
+        await detail.screenshot({ path: "/tmp/stocks-detail-extended-sessions.png" });
         await flow.getByText("-20", { exact: true }).first().waitFor();
         await waitForCapitalFlowCurve(page, "down");
         await filings.getByText("另一公司的公告").waitFor();
         assert.equal(await filings.getByRole("link", { name: /季度报告/ }).count(), 0);
         assert.equal(await nav.getByRole("link", { name: "相关新闻" }).getAttribute("href"), "/security/AAPL.US/news");
+        await nav.getByRole("link", { name: "技术图表" }).click();
+        await page.getByRole("button", { name: "分时", exact: true }).click();
+        await page.getByRole("group", { name: "交易时段" }).getByText("夜盘", { exact: true }).waitFor();
+        assert.equal(await page.getByRole("combobox", { name: "交易时段" }).count(), 0);
+        await page.goBack();
+        await nav.waitFor();
       }
       await page.locator(".dashboard-secondary-column").getByRole("button", { name: "返回", exact: true }).click();
       assert.equal(await flow.count(), 0);

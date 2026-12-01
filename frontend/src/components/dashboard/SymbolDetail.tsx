@@ -1,4 +1,5 @@
 import { CapitalFlowChart } from "@/components/CapitalFlowChart";
+import { SessionQuotes } from "@/components/charts/SessionQuotes";
 import { companyTabs } from "@/components/company-tabs";
 import { formatCompactNumeric, formatNumeric, formatPercent, rateTone, signedChange, toneClass, type Tone } from "@/components/dashboard/model";
 import { FinanceSection } from "@/components/dashboard/shared";
@@ -105,6 +106,7 @@ export function WatchlistSymbolDetail({
               <p className="text-sm">{formatPercent(row.change_rate, language)}</p>
             </div>
           </div>
+          <SessionQuotes quote={row} language={language} />
         </div>
 
         {onOpenCompany && links.length > 0 && (

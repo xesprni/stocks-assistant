@@ -66,6 +66,7 @@ def test_chat_and_scheduler_use_fresh_shared_factory(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("user_id", [None, "alice"])
 @pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.usefixtures("authorized_test_users")
 def test_factory_tools_share_explicit_or_loaded_settings(monkeypatch, tmp_path, user_id, explicit):
     import app.core.agent.factory as factory
     import app.core.tools.tool_manager as tool_module

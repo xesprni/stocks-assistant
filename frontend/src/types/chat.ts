@@ -120,6 +120,7 @@ export interface ChatSessionSummary {
 }
 
 export interface ChatSessionDetail extends ChatSessionSummary {
+  next_before_seq?: number | null;
   active_run?: ChatRunSummary | null;
   inputs?: ChatInput[];
   input_queue_paused?: boolean;
@@ -132,6 +133,7 @@ export interface ChatSessionListResponse {
 }
 
 export interface Conversation {
+  nextBeforeSeq?: number | null;
   activeRun?: ChatRunSummary | null;
   inputs?: ChatInput[];
   inputQueuePaused?: boolean;

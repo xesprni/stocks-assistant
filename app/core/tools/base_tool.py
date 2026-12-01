@@ -58,6 +58,14 @@ class BaseTool:
         try:
             context = context if context is not None else ToolCallContext.from_legacy_tool(self)
             context.raise_if_cancelled()
+            if context.user_id:
+                from app.core.tools.permissions import require_tool_access
+
+                require_tool_access(self, params, context.user_id)
+                if self.name == "bash" and self.name not in getattr(
+                    context.settings, "agent_tool_allowlist", ()
+                ):
+                    raise PermissionError("Shell execution must be enabled by the administrator")
             return self.invoke(params, context)
         except AgentCancelledError:
             # 取消是运行生命周期信号，不能转换成可继续执行的普通工具错误。

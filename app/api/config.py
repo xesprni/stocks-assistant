@@ -63,7 +63,7 @@ def _readiness_checks(settings: Settings) -> list[ConnectionCheck]:
         (embedding_codex and _embedding_codex_oauth_status(settings).available)
         or (
             not embedding_codex
-            and (settings.embedding_api_key or settings.llm_api_key)
+            and (settings.effective_embedding_key)
             and (settings.embedding_api_base or settings.llm_api_base)
             and settings.embedding_model
         )

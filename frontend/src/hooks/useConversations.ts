@@ -20,7 +20,10 @@ function isEmptyConversation(conversation: Conversation | null | undefined): boo
   return conversation.messages.length === 0 && !conversation.lastMessage && (conversation.messageCount ?? 0) === 0;
 }
 
-export function useConversations() {
+export function useConversations(visible = true) {
+  const initialized = useRef(false);
+  const [earlierError, setEarlierError] = useState(false);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem(ACTIVE_SESSION_KEY));
   const [isLoading, setIsLoading] = useState(true);
@@ -67,9 +70,19 @@ export function useConversations() {
   function mergeConversation(conv: Conversation, preserveMessages = false) {
     setConversations((prev) => {
       const existing = prev.find((c) => c.id === conv.id);
-      const merged = existing
-        ? { ...existing, ...conv, messages: preserveMessages && conv.messages.length === 0 ? existing.messages : conv.messages }
-        : conv;
+      let merged = conv;
+      if (existing) {
+        const first = conv.messages[0];
+        const overlap = conv.nextBeforeSeq != null && first
+          ? existing.messages.findIndex(message => message.id === first.id) : -1;
+        merged = { ...existing, ...conv };
+        if (preserveMessages && conv.messages.length === 0) {
+          merged.messages = existing.messages;
+        } else if (overlap > 0) {
+          merged.messages = [...existing.messages.slice(0, overlap), ...conv.messages];
+          merged.nextBeforeSeq = existing.nextBeforeSeq;
+        }
+      }
       return [merged, ...prev.filter((c) => c.id !== conv.id)].slice(0, MAX_CONVERSATIONS);
     });
   }
@@ -102,6 +115,7 @@ export function useConversations() {
   }
 
   useEffect(() => {
+    if (!visible || initialized.current) return;
     let mounted = true;
     const loadVersion = userMutationVersionRef.current;
 
@@ -126,7 +140,7 @@ export function useConversations() {
           rememberActive(null);
         }
       } finally {
-        if (mounted) setIsLoading(false);
+        if (mounted) { initialized.current = true; setIsLoading(false); }
       }
     }
 
@@ -134,7 +148,30 @@ export function useConversations() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [visible]);
+
+  async function loadEarlier() {
+    const id = activeIdRef.current;
+    const cursor = activeConversation?.nextBeforeSeq;
+    if (!id || cursor == null || loadingEarlier) return;
+    const version = userMutationVersionRef.current;
+    setLoadingEarlier(true);
+    setEarlierError(false);
+    try {
+      const page = await getChatSession(id, cursor);
+      if (userMutationVersionRef.current !== version) return;
+      setConversations(current => current.map(item => {
+        if (item.id !== id || item.nextBeforeSeq !== cursor) return item;
+        const known = new Set(item.messages.map(message => message.id));
+        return { ...item, nextBeforeSeq: page.nextBeforeSeq,
+          messages: [...page.messages.filter(message => !known.has(message.id)), ...item.messages] };
+      }));
+    } catch {
+      if (activeIdRef.current === id) setEarlierError(true);
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }
 
   async function createConversation(firstMessage?: ChatMessage): Promise<string> {
     if (!firstMessage) {
@@ -166,6 +203,7 @@ export function useConversations() {
     const mutationVersion = userMutationVersionRef.current;
     const loadVersion = ++switchLoadVersionRef.current;
     rememberActive(id);
+    setEarlierError(false);
     // 切回会话时同步后台进度，不能因本地已有消息而跳过运行状态。
     setLoadingConversationId(id);
     loadConversation(id, () => switchLoadVersionRef.current === loadVersion
@@ -256,7 +294,7 @@ export function useConversations() {
     setConversations((prev) => {
       const next = prev.map((c) => {
         if (c.id !== convId) return c;
-        return { ...c, messages: [], inputs: [], activeRun: null, inputQueuePaused: false,
+        return { ...c, messages: [], inputs: [], nextBeforeSeq: null, messageCount: 0, lastMessage: null, activeRun: null, inputQueuePaused: false,
           title: "新对话", updatedAt: new Date().toISOString() };
       });
       return next;
@@ -317,6 +355,7 @@ export function useConversations() {
     activeConversation,
     isLoading,
     isCreatingConversation,
+    loadEarlier, loadingEarlier, earlierError,
     isActiveConversationLoading: activeId != null && loadingConversationId === activeId,
     createConversation,
     switchConversation,

@@ -5,6 +5,7 @@ import {
   type NativeChartTheme,
 } from "@/components/charts/NativeStockChart";
 import { buildIntradayChartModel, buildIntradayTimeline } from "@/components/charts/intraday-model";
+import { IntradayTooltip, SessionLegend } from "@/components/charts/IntradayReadout";
 import { parseIntraday, positivePrice, type ParsedIntradayBar } from "@/components/charts/technical-data";
 import { changeRate } from "@/components/charts/technical-format";
 import { useErrorToast } from "@/components/common/Toast";
@@ -26,7 +27,7 @@ import type {
 import {
   Loader2
 } from "lucide-react";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 export type ParsedDetailChartBar = ParsedIntradayBar & {
   open?: number;
@@ -36,6 +37,7 @@ type DetailChartData = {
   bars: ParsedDetailChartBar[];
   previousClose?: number | null;
   session?: IntradaySession | null;
+  tradingDate?: string | null;
 };
 
 export function detailRangeLabel(range: DetailChartRange, language: AppLanguage) {
@@ -174,7 +176,7 @@ export function formatSignedPercentValue(value: number | null | undefined, langu
 
 export function chartChangePercent(bars: ParsedDetailChartBar[], row: DashboardWatchlistRow, range: DetailChartRange, previousClose = positivePrice(row.prev_close)) {
   if (range === "1D") {
-    return changeRate(bars[bars.length - 1]?.price, previousClose) ?? parseNumber(row.change_rate);
+    return changeRate(lastRegularBar(bars)?.price, previousClose) ?? parseNumber(row.change_rate);
   }
   const first = bars[0]?.price;
   const latest = bars[bars.length - 1]?.price;
@@ -182,14 +184,23 @@ export function chartChangePercent(bars: ParsedDetailChartBar[], row: DashboardW
   return ((latest - first) / first) * 100;
 }
 
+function lastRegularBar(bars: ParsedDetailChartBar[]) {
+  for (let i = bars.length - 1; i >= 0; i--) {
+    if ((bars[i].session ?? "intraday") === "intraday") return bars[i];
+  }
+}
+
 export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ language, row }: { language: AppLanguage; row: DashboardWatchlistRow }) {
   const [range, setRange] = usePageViewState<DetailChartRange>(`chartRange:${row.symbol}`, "1D");
-  const [{ bars, previousClose: intradayClose, session }, setData] = useState<DetailChartData>({ bars: [] });
+  const [{ bars, previousClose: intradayClose, session, tradingDate }, setData] = useState<DetailChartData>({ bars: [] });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const theme = useDashboardChartTheme();
   const labels = getMessages(language).dashboard.chart;
-  const averageLabel = getMessages(language).technicalAnalysis.averagePrice;
+  const technical = getMessages(language).technicalAnalysis;
+  const loadedView = useRef("");
+  const quoteTime = range === "1D" ? Math.max(row.timestamp ?? 0, row.pre_market_quote?.timestamp ?? 0,
+    row.post_market_quote?.timestamp ?? 0, row.overnight_quote?.timestamp ?? 0) : 0;
   useErrorToast(error, row.symbol);
 
   useEffect(() => {
@@ -197,11 +208,14 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
     const request = detailChartRequest(range);
     setLoading(true);
     setError("");
-    setData({ bars: [] });
+    const view = `${row.symbol}:${range}`;
+    if (loadedView.current !== view) setData({ bars: [] });
+    loadedView.current = view;
 
     const loader: Promise<DetailChartData> = request.kind === "intraday"
-      ? getIntraday(row.symbol).then((response) => ({
-        bars: parseIntraday(response.bars), previousClose: positivePrice(response.prev_close), session: response.session,
+      ? getIntraday(row.symbol, null, row.symbol.endsWith(".US") ? "all" : "intraday").then((response) => ({
+        bars: parseIntraday(response.bars), previousClose: positivePrice(response.prev_close),
+        session: response.session, tradingDate: response.trading_date,
       }))
       : getCandlesticks(row.symbol, request.period, request.count).then((response) => ({
         bars: parseDetailCandlestickBars(response.bars),
@@ -223,18 +237,20 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
     return () => {
       cancelled = true;
     };
-  }, [labels.empty, range, row.symbol]);
+  }, [labels.empty, range, row.symbol, quoteTime]);
 
   const prevClose = (range === "1D" ? intradayClose : null) ?? positivePrice(row.prev_close);
   const changePercent = chartChangePercent(bars, row, range, prevClose);
   const tone: Tone = changePercent == null || changePercent === 0 ? "flat" : changePercent > 0 ? "up" : "down";
   const latest = bars[bars.length - 1];
-  const displayPrice = latest?.price ?? parseNumber(row.last_done);
-  const displayVolume = parseNumber(row.volume) ?? latest?.volume ?? null;
+  const displayPrice = range === "1D"
+    ? lastRegularBar(bars)?.price ?? parseNumber(row.last_done)
+    : latest?.price ?? parseNumber(row.last_done);
+  const displayVolume = parseNumber(row.volume) ?? (range === "1D" ? null : latest?.volume);
   const { times, sessionAxis } = useMemo(() => buildIntradayTimeline(bars, range === "1D" ? session : null), [bars, range, session]);
   const { panes, series } = useMemo(() => {
     if (range === "1D") return buildIntradayChartModel(bars, theme, prevClose, {
-      price: labels.price, average: averageLabel, volume: labels.volume, showMacd: false,
+      price: labels.price, average: technical.averagePrice, volume: labels.volume, showMacd: false, sessions: technical.sessions,
     });
     const panes: NativeChartPane[] = [
       { id: "price", label: labels.price.toUpperCase(), heightWeight: 3 },
@@ -280,10 +296,10 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
       },
     );
     return { panes, series: next };
-  }, [bars, labels.prevClose, labels.price, labels.volume, averageLabel, prevClose, range, theme, tone]);
+  }, [bars, labels.prevClose, labels.price, labels.volume, technical, prevClose, range, theme, tone]);
 
   return (
-    <div className="overflow-hidden rounded-md border border-border/65 bg-card/70">
+    <div className="dashboard-symbol-chart overflow-hidden rounded-md border border-border/65 bg-card/70">
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border/65 bg-background/55 px-2.5 py-1.5 text-sm tabular-nums">
           <span className="text-muted-foreground">{labels.price}：</span>
@@ -293,6 +309,7 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
           <span className="text-muted-foreground">{labels.volume}：</span>
           <span className="font-medium text-foreground">{formatCompactNumeric(displayVolume == null ? null : String(displayVolume), language)}</span>
         </div>
+        {range === "1D" && <SessionLegend bars={bars} language={language} theme={theme} />}
         {loading && bars.length > 0 ? (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <Loader2 className="size-3 animate-spin" />
@@ -313,23 +330,25 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
         ) : (
           <NativeStockChart
             className="h-full w-full"
-            fitKey={`${row.symbol}:${range}:${bars.length}`}
+            fitKey={`${row.symbol}:${range}:${tradingDate ?? ""}`}
             panes={panes}
             primaryRangeSeriesId="price"
             series={series}
             theme={theme}
             times={times}
             sessionAxis={sessionAxis}
+            renderTooltip={range === "1D" ? (state) => <IntradayTooltip bar={bars.find((bar) => bar.time === state.time)}
+              state={state} close={prevClose} language={language} timeZone={session?.time_zone} /> : undefined}
           />
         )}
       </div>
 
-      <div className="grid grid-cols-4 gap-1 border-t border-border/45 bg-background/30 p-2 sm:grid-cols-8">
+      <div className="dashboard-chart-ranges grid gap-1 border-t border-border/45 bg-background/30 p-2">
         {DETAIL_CHART_RANGES.map((item) => (
           <button
             aria-pressed={range === item}
             className={cn(
-              "h-9 rounded-md px-2 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground",
+              "h-9 whitespace-nowrap rounded-md px-1 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground",
               range === item && "bg-muted text-foreground shadow-sm",
             )}
             key={item}

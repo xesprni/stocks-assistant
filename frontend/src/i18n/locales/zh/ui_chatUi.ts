@@ -1,4 +1,6 @@
 export default {
+  loadEarlier: "加载更早的消息",
+  retryEarlier: "重新加载更早的消息",
   "title": "AI 对话",
   "greeting": "{name}，今天想研究什么？",
   "greetingAnonymous": "今天想研究什么？",

@@ -32,6 +32,13 @@ def test_oauth_configuration_uses_sdk_handle_and_preserves_endpoints_and_languag
         )
         config.from_apikey.assert_not_called()
         config.from_apikey_env.assert_not_called()
+        longbridge_config(settings, localize=False)
+        config.from_oauth.assert_called_with(
+            handle,
+            http_url="https://openapi.longbridge.com",
+            quote_ws_url=None,
+            enable_overnight=True,
+        )
 
 
 def test_oauth_does_not_fall_back_to_a_different_apikey_account():

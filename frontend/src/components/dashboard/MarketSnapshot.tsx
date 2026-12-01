@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { formatNumeric, formatPercent, indexBreadth, intradayRangePosition, parseNumber, rateTone, signedChange } from "@/components/dashboard/model";
 import { getMessages, i18n, type AppLanguage } from "@/i18n";
+import { SessionQuotes } from "@/components/charts/SessionQuotes";
 import type { QuoteItem } from "@/types/app";
 
 function IndexQuote({ language, quote }: { language: AppLanguage; quote: QuoteItem }) {
@@ -20,6 +21,7 @@ function IndexQuote({ language, quote }: { language: AppLanguage; quote: QuoteIt
         <span>{rate !== null && rate > 0 && !percent.startsWith("+") ? "+" : ""}{percent}</span>
         {quote.change_value != null && <span>{signedChange(quote.change_value, rateTone(quote.change_value), language)}</span>}
       </p>
+      <SessionQuotes quote={quote} language={language} />
       {range !== null && (
         <div className="index-range" title={labels.intradayRange}>
           <span>{labels.quote.low} {formatNumeric(quote.low, language)}</span>

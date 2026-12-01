@@ -35,7 +35,7 @@ import {
   X
 } from "lucide-react";
 import type { FormEvent, RefObject } from "react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -607,56 +607,13 @@ export function ChatPage({
                 </div>
               </div>
             ) : null}
+            {chatHistory.activeConversation?.nextBeforeSeq != null && (
+              <button className="mx-auto block text-sm text-primary" disabled={chatHistory.loadingEarlier} onClick={() => void chatHistory.loadEarlier()}>
+                {chatHistory.earlierError ? uiCopy.retryEarlier : uiCopy.loadEarlier}
+              </button>
+            )}
             {!isActiveConversationLoading && messages.map((message) => (
-              <div className={cn("group flex min-w-0 gap-2 sm:gap-3", message.role === "user" ? "justify-end" : "justify-start")} key={message.id}>
-                {message.role === "assistant" ? (
-                  <div className="mt-1 grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                    {message.pending ? <Loader2 className="size-4 animate-spin" /> : <Bot className="size-4" />}
-                  </div>
-                ) : null}
-                <div
-                  className={cn(
-                    "message-bubble min-w-0 max-w-[92%] rounded-2xl border px-3.5 py-3 shadow-sm sm:max-w-[84%] sm:px-4 sm:py-3.5 xl:max-w-[78%]",
-                    embedded && "sm:max-w-[92%] xl:max-w-[88%]",
-                    message.role === "user"
-                      ? "chat-bubble-user"
-                      : "chat-bubble-assistant",
-                  )}
-                >
-                  {message.role === "assistant" ? <ChatTraceList trace={message.trace} /> : null}
-                  {message.role === "assistant" ? message.renderedImages?.map((artifact) => (
-                    <RenderImagePreview artifact={artifact} key={artifact.artifact_id} language={language} />
-                  )) : null}
-                  {message.role === "assistant" && message.pending && message.status ? (
-                    <div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                      <Loader2 className="size-3 animate-spin text-primary" />
-                      <span>{message.status}</span>
-                    </div>
-                  ) : null}
-                  {message.pending && message.status && message.content === message.status ? null : (
-                    <div className="chat-message-content prose prose-sm dark:prose-invert max-w-none break-words prose-headings:my-2 prose-p:my-1 prose-p:text-inherit prose-pre:my-2 prose-pre:rounded-md prose-code:text-primary prose-strong:text-inherit prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5 prose-li:text-inherit prose-table:my-2">
-                      {message.role === "assistant" ? (
-                        <ReactMarkdown components={markdownComponents} remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
-                      ) : (
-                        <p className="whitespace-pre-wrap">{message.content}</p>
-                      )}
-                    </div>
-                  )}
-                  {message.role === "assistant" && !message.pending ? <ChatSources language={language} message={message} /> : null}
-                  <div
-                    className={cn(
-                      "mt-2 flex items-center gap-1.5",
-                      message.role === "user" ? "text-current/70" : "text-muted-foreground",
-                    )}
-                  >
-                    <span className="text-[11px]">{message.createdAt}</span>
-                    <CopyButton
-                      text={message.content}
-                      className="opacity-0 transition-opacity group-hover:opacity-100"
-                    />
-                  </div>
-                </div>
-              </div>
+              <MessageRow key={message.id} message={message} language={language} embedded={embedded} markdownComponents={markdownComponents} />
             ))}
           </div>
 
@@ -721,3 +678,61 @@ export function ChatPage({
     </div>
   );
 }
+
+
+const markdownPlugins = [remarkGfm];
+const MessageRow = memo(function MessageRow({ message, language, embedded, markdownComponents }: {
+  message: ChatMessage; language: AppLanguage; embedded?: boolean; markdownComponents: Components;
+}) {
+  return (
+    <div className={cn("group flex min-w-0 gap-2 sm:gap-3", message.role === "user" ? "justify-end" : "justify-start")}>
+                {message.role === "assistant" ? (
+                  <div className="mt-1 grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                    {message.pending ? <Loader2 className="size-4 animate-spin" /> : <Bot className="size-4" />}
+                  </div>
+                ) : null}
+                <div
+                  className={cn(
+                    "message-bubble min-w-0 max-w-[92%] rounded-2xl border px-3.5 py-3 shadow-sm sm:max-w-[84%] sm:px-4 sm:py-3.5 xl:max-w-[78%]",
+                    embedded && "sm:max-w-[92%] xl:max-w-[88%]",
+                    message.role === "user"
+                      ? "chat-bubble-user"
+                      : "chat-bubble-assistant",
+                  )}
+                >
+                  {message.role === "assistant" ? <ChatTraceList trace={message.trace} /> : null}
+                  {message.role === "assistant" ? message.renderedImages?.map((artifact) => (
+                    <RenderImagePreview artifact={artifact} key={artifact.artifact_id} language={language} />
+                  )) : null}
+                  {message.role === "assistant" && message.pending && message.status ? (
+                    <div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                      <Loader2 className="size-3 animate-spin text-primary" />
+                      <span>{message.status}</span>
+                    </div>
+                  ) : null}
+                  {message.pending && message.status && message.content === message.status ? null : (
+                    <div className="chat-message-content prose prose-sm dark:prose-invert max-w-none break-words prose-headings:my-2 prose-p:my-1 prose-p:text-inherit prose-pre:my-2 prose-pre:rounded-md prose-code:text-primary prose-strong:text-inherit prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5 prose-li:text-inherit prose-table:my-2">
+                      {message.role === "assistant" ? (
+                        <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>{message.content}</ReactMarkdown>
+                      ) : (
+                        <p className="whitespace-pre-wrap">{message.content}</p>
+                      )}
+                    </div>
+                  )}
+                  {message.role === "assistant" && !message.pending ? <ChatSources language={language} message={message} /> : null}
+                  <div
+                    className={cn(
+                      "mt-2 flex items-center gap-1.5",
+                      message.role === "user" ? "text-current/70" : "text-muted-foreground",
+                    )}
+                  >
+                    <span className="text-[11px]">{message.createdAt}</span>
+                    <CopyButton
+                      text={message.content}
+                      className="opacity-0 transition-opacity group-hover:opacity-100"
+                    />
+                  </div>
+                </div>
+              </div>
+  );
+});

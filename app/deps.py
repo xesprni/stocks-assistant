@@ -83,9 +83,7 @@ def _embedding_signature(settings: Settings) -> str:
             settings.embedding_codex_auth_file or settings.llm_codex_auth_file or "codex-default"
         )
     else:
-        credential_state = (
-            "configured" if (settings.embedding_api_key or settings.llm_api_key) else "missing"
-        )
+        credential_state = "configured" if (settings.effective_embedding_key) else "missing"
     return ":".join(
         [
             settings.embedding_auth_mode or "api_key",
@@ -243,7 +241,7 @@ def create_embedding_provider_from_settings(settings: Settings):
         except Exception:
             return None
 
-    api_key = settings.embedding_api_key or settings.llm_api_key
+    api_key = settings.effective_embedding_key
     if not api_key:
         return None
     api_base = settings.embedding_api_base or settings.llm_api_base
@@ -619,12 +617,36 @@ def get_mcp_manager():
 def get_mcp_manager_for_user(user_id: str | None):
     """获取当前用户的 MCP manager，冷启动也只创建一个实例。"""
     with _mcp_managers_lock:
-        if user_id not in _mcp_managers:
-            settings = _settings_for_resource(user_id)
+        settings = _authorized_mcp_settings(user_id, _settings_for_resource(user_id))
+        previous = _mcp_managers.get(user_id)
+        if previous is None or _mcp_manager_signatures.get(id(previous)) != _mcp_resource_signature(
+            settings
+        ):
             manager = _create_mcp_manager(user_id, settings)
             _mcp_managers[user_id] = manager
             _mcp_manager_signatures[id(manager)] = _mcp_resource_signature(settings)
+            if previous is not None:
+                _managed_mcp(previous).retire()
         return _mcp_managers[user_id]
+
+
+def _authorized_mcp_settings(user_id: str | None, settings: Settings) -> Settings:
+    if user_id and settings.mcp_servers:
+        from app.constants.security import Permission
+        from app.core.app_store import get_app_store
+
+        identity = get_app_store().identity.get_auth_identity(user_id)
+        if not identity or not {"*", Permission.MCP_WRITE}.intersection(identity["permissions"]):
+            return settings.model_copy(update={"mcp_servers": {}})
+        if "*" not in identity["permissions"] and "admin" not in identity["roles"]:
+            remote = {
+                name: server
+                for name, server in settings.mcp_servers.items()
+                if server.get("transport") != "stdio"
+            }
+            if len(remote) != len(settings.mcp_servers):
+                return settings.model_copy(update={"mcp_servers": remote})
+    return settings
 
 
 def _create_mcp_manager(user_id: str | None, settings: Settings):
@@ -683,12 +705,15 @@ def lease_mcp_manager_for_user(
         if settings is None:
             manager = get_mcp_manager_for_user(user_id)
         else:
+            settings = _authorized_mcp_settings(user_id, settings)
             requested = _mcp_resource_signature(settings)
             cached = _mcp_managers.get(user_id)
             if cached is not None and _mcp_manager_signatures.get(id(cached)) == requested:
                 manager = cached
             else:
-                publish = requested == _mcp_resource_signature(_settings_for_resource(user_id))
+                publish = requested == _mcp_resource_signature(
+                    _authorized_mcp_settings(user_id, _settings_for_resource(user_id))
+                )
                 manager = _create_mcp_manager(user_id, settings)
                 _mcp_manager_signatures[id(manager)] = requested
                 if publish:

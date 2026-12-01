@@ -41,3 +41,13 @@ def get_logger(name: str = "") -> logging.Logger:
         name: 子模块名称，如 ".agent" -> "stocks-assistant.agent"
     """
     return logging.getLogger(f"stocks-assistant{name}")
+
+
+class OAuthAccessFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+            path = args[2].partition("?")[0]
+            if path == "/callback" or path.startswith("/api/v1/mcp/oauth/callback/"):
+                record.args = (*args[:2], path, *args[3:])
+        return True

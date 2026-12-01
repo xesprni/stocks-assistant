@@ -166,6 +166,7 @@ apt_install_base() {
   log "Installing system packages"
   apt-get update
   DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    bubblewrap \
     ca-certificates \
     certbot \
     curl \
@@ -306,6 +307,7 @@ write_temporary_nginx() {
 server {
     listen 80;
     server_name $DOMAIN;
+    access_log off;
 
     root $WEBROOT;
 
@@ -339,9 +341,15 @@ write_final_nginx() {
   log "Writing final Nginx config"
   disable_legacy_nginx_conf
   cat >"$NGINX_CONF" <<EOF
+log_format stocks_safe '\$remote_addr [\$time_local] "\$request_method \$uri \$server_protocol" \$status \$body_bytes_sent';
+map \$request_uri \$stocks_callback_cache {
+    default "";
+    ~^/callback(?:[?]|\$) no-store;
+}
 server {
     listen 80;
     server_name $DOMAIN;
+    access_log /var/log/nginx/access.log stocks_safe;
 
     location /.well-known/acme-challenge/ {
         root $WEBROOT;
@@ -366,14 +374,17 @@ server {
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" always;
+    access_log /var/log/nginx/access.log stocks_safe;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Cache-Control \$stocks_callback_cache always;
 
     location /api/ {
         proxy_pass http://127.0.0.1:$BACKEND_PORT;
         proxy_http_version 1.1;
-        proxy_set_header Host \$host;
+        proxy_set_header Host \$http_host;
         proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_read_timeout 3600;
         proxy_send_timeout 3600;

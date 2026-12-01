@@ -79,3 +79,27 @@ test("the session clock reserves untraded minutes, skips lunch and preserves rea
   assert.equal(mergeIntradayBars(bars, [late], session.time_zone).bars.length, 3);
   assert.equal(mergeIntradayBars(bars, [{ ...late, time: open + 86400 }], session.time_zone).bars.length, 1);
 });
+
+test("extended curves carry separate styles and keep real time slots across midnight", () => {
+  const bars = [
+    { time: open - 12 * 3600, price: 95, volume: 5, session: "overnight" as const },
+    { time: open - 5 * 3600, price: 97, volume: 2, session: "pre" as const },
+    { time: open, price: 102, volume: 50, session: "intraday" as const },
+    { time: open + 390 * 60, price: 110, volume: 4, session: "post" as const },
+  ];
+  const data = { time_zone: "America/New_York", periods: [
+    { opens_at: open, closes_at: open + 390 * 60, trade_session: "intraday" as const },
+  ] };
+  const { series, panes } = buildIntradayChartModel(bars, theme, 100);
+  assert.equal(panes[0].intraday?.priceSeriesId, "price");
+  assert.equal(buildIntradayChartModel(bars.slice(0, 2), theme, 100).panes[0].intraday?.priceSeriesId, "pre");
+  const lines = series.filter((line) => panes[0].intraday?.priceSeriesIds?.includes(line.id));
+  assert.deepEqual(lines.map((line) => [line.id, line.dashed, line.data.length]), [
+    ["overnight", true, 1], ["pre", true, 1], ["price", false, 1], ["post", true, 1],
+  ]);
+  const full = buildIntradayTimeline(bars, data);
+  assert.deepEqual(full.sessionAxis?.ticks, bars.map((bar) => bar.time));
+  assert.equal(buildIntradayTimeline([bars[1]], data, "pre").times.length, 1);
+  const afterMidnight = { ...bars[0], time: open - 8 * 3600 };
+  assert.equal(mergeIntradayBars([bars[0]], [afterMidnight], data.time_zone, true).bars.length, 2);
+});

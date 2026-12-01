@@ -140,6 +140,7 @@ class WatchlistApiTest(unittest.TestCase):
                     "change_value": "1.23",
                     "change_rate": "1.00%",
                     "turnover": "1000",
+                    "post_market_quote": {"last_done": "125", "change_rate": "1.26%"},
                 }
             ]
         )
@@ -151,6 +152,7 @@ class WatchlistApiTest(unittest.TestCase):
         row = response.json()["items"][0]
         self.assertEqual(row["id"], 1)
         self.assertEqual(row["last_done"], "123.45")
+        self.assertEqual(row["post_market_quote"]["last_done"], "125")
         self.assertEqual(row["exchange"], "NASDAQ")
         self.assertEqual(response.json()["counts_by_category"]["US"], 1)
 
@@ -189,6 +191,7 @@ class WatchlistApiTest(unittest.TestCase):
         body = response.json()
         self.assertEqual(market_service.quote_calls, 0)
         self.assertEqual(body["quote_error"], "Missing permission: market:read")
+        self.assertIsNone(body["items"][0]["post_market_quote"])
         self.assertEqual(body["source"], "local")
         self.assertIsNone(body["items"][0]["last_done"])
 

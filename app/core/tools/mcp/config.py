@@ -328,7 +328,24 @@ def preserve_masked_mcp_secrets(
             result[name] = incoming_config  # type: ignore[assignment]
             continue
         existing_config = existing_servers.get(name)
-        if not isinstance(existing_config, Mapping):
+        existing_auth = (
+            existing_config.get("auth") if isinstance(existing_config, Mapping) else None
+        )
+        incoming_auth = incoming_config.get("auth")
+        auth_routing = ("token_url", "token_endpoint", "redirect_uri", "client_id", "type", "name")
+        auth_changed = (
+            isinstance(existing_auth, Mapping)
+            and isinstance(incoming_auth, Mapping)
+            and any(existing_auth.get(field) != incoming_auth.get(field) for field in auth_routing)
+        )
+        if (
+            not isinstance(existing_config, Mapping)
+            or auth_changed
+            or any(
+                existing_config.get(key) != incoming_config.get(key)
+                for key in ("transport", "url", "command", "args", "cwd")
+            )
+        ):
             result[name] = dict(incoming_config)
             continue
         merged: dict[str, Any] = dict(incoming_config)

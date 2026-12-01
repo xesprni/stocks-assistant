@@ -68,6 +68,27 @@ async function route(route) {
         volume: String(volume), turnover: String(price * volume) };
     });
     const since = Number(url.searchParams.get("since"));
+    if (url.searchParams.get("trade_sessions") === "all") {
+      const sessions = [
+        ["overnight", -810, -340, 125, 125.58], ["pre", -330, 0, 125.58, 126.58],
+        ["intraday", 0, 390, 126.58, 127.41], ["post", 390, 630, 127.41, 130.58],
+      ];
+      for (const [kind, start, end, first, last] of sessions) {
+        for (let i = kind === "intraday" ? openingPrices.length : 0; i < end - start; i++) {
+          const progress = i / (end - start - 1);
+          const price = first + (last - first) * progress + Math.sin(progress * Math.PI * 6) * .45;
+          bars.push({ timestamp: sessionOpen + (start + i) * 60, price: price.toFixed(3),
+            avg_price: String((first + price) / 2), volume: "80", turnover: (80 * price).toFixed(2), trade_session: kind });
+        }
+      }
+      return json({ prev_close: "119.500", trading_date: "2026-11-30", bars: bars.filter((bar) => bar.timestamp >= since),
+        quote: { last_done: "127.410", change_rate: "6.62%", overnight_quote: { last_done: "125.58", prev_close: "125", change_rate: "0.46%" },
+          pre_market_quote: { last_done: "126.58", prev_close: "125.58", change_rate: "0.80%" },
+          post_market_quote: { last_done: "130.58", prev_close: "127.410", change_rate: "2.49%" } },
+        session: since ? null : { time_zone: "America/New_York", periods: sessions.map(([trade_session, start, end]) =>
+          ({ opens_at: sessionOpen + start * 60, closes_at: sessionOpen + end * 60, trade_session })) },
+      });
+    }
     return json({ symbol: url.searchParams.get("symbol"), prev_close: "119.500", bars: bars.filter((bar) => bar.timestamp >= since),
       session: since ? null : { time_zone: "America/New_York", periods: [{ opens_at: sessionOpen, closes_at: sessionOpen + 390 * 60 }] } });
   }
@@ -405,6 +426,21 @@ try {
     return canvas.clientWidth <= 390 && canvas.drawnLabels.includes("16:00") && canvas.drawnLabels.includes("均价 127.993");
   });
   await intraday.screenshot({ path: "/tmp/stocks-intraday-opening-mobile.png" });
+  const sessionPicker = page.getByRole("combobox", { name: "交易时段" });
+  assert.equal(await sessionPicker.inputValue(), "intraday");
+  const autoRefresh = page.locator(".technical-intraday-panel input[type=checkbox]");
+  await autoRefresh.uncheck();
+  for (const [kind, label] of [["pre", "盘前"], ["post", "盘后"], ["overnight", "夜盘"], ["all", "盘中"]]) {
+    await sessionPicker.selectOption(kind);
+    await page.waitForFunction((label) => document.querySelector(".technical-intraday-panel canvas")?.drawnLabels
+      ?.some((text) => text.startsWith(label)), kind === "all" ? "价格" : label);
+    const panel = page.locator(".technical-intraday-panel");
+    assert.equal(await panel.locator("strong").textContent(), "127.41");
+    assert.equal(await panel.locator("dl dt").count(), 3);
+  }
+  assert.equal(await autoRefresh.isChecked(), false);
+  await page.locator(".technical-analysis-root").screenshot({ path: "/tmp/stocks-extended-company-mobile.png" });
+  await sessionPicker.selectOption("intraday");
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
   await page.setViewportSize({ width: 844, height: 390 });
   await page.getByRole("button", { name: "资金", exact: true }).click();

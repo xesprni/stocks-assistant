@@ -1,4 +1,4 @@
-import { API_BASE, authHeaders, authSession, clearAuthTokens, getDeviceId, request } from "@/lib/api/transport";
+import { API_BASE, authHeaders, authSession, browserLogoutPending, clearAuthTokens, finishBrowserLogout, getDeviceId, markBrowserLogoutPending, request, withBrowserAuthLock } from "@/lib/api/transport";
 import type {
   AuthTokenResponse,
   TwoFactorSetupResponse,
@@ -97,15 +97,26 @@ export function deleteLoginRecord(deviceId: string, recordId: string, userId?: s
   );
 }
 
+function revokeBrowserCookie(token: string, headers: Headers, retry: boolean) {
+  return withBrowserAuthLock(async () => {
+    if (retry && !browserLogoutPending()) return;
+    const response = await fetch(`${API_BASE}/api/v1/auth/logout`, {
+      method: "POST", credentials: "include", headers, body: JSON.stringify({ refresh_token: token }),
+    });
+    if (response.ok) finishBrowserLogout();
+  }).catch(() => undefined);
+}
+
+export function retryBrowserLogout() {
+  return revokeBrowserCookie("", authHeaders(), true);
+}
+
 export async function logout() {
-  const token = authSession.refreshToken;
-  const headers = authHeaders();
+  // 断线时先保留退出意图，防止刷新页面后从尚未被服务端撤销的 cookie 恢复身份。
+  markBrowserLogoutPending();
+  const pending = revokeBrowserCookie(authSession.refreshToken, authHeaders(), false);
   clearAuthTokens();
-  if (token) {
-    await fetch(`${API_BASE}/api/v1/auth/logout`, {
-      method: "POST", headers, body: JSON.stringify({ refresh_token: token }),
-    }).catch(() => null);
-  }
+  await pending;
 }
 
 export function startTwoFactorSetup(current_password: string) {

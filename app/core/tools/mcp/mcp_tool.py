@@ -7,10 +7,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import shutil
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 from app.core.tools.base_tool import BaseTool, ToolResult
@@ -26,6 +28,7 @@ from app.core.tools.mcp.config import (
 from app.core.tools.mcp.errors import MCPErrorFormatterMixin
 from app.core.tools.mcp.oauth import MCPOAuthMixin
 from app.core.tools.mcp.token_store import MCPTokenStore
+from app.core.tools.process_sandbox import sandboxed_argv
 
 logger = logging.getLogger("stocks-assistant.mcp")
 
@@ -56,6 +59,10 @@ class MCPToolAdapter(BaseTool):
         self.description = tool_description
         self.params = tool_schema.get("inputSchema", {"type": "object", "properties": {}})
         self._manager = manager
+        self.admin_only = (
+            getattr(manager, "server_configs", {}).get(server_name, {}).get("transport")
+            == STDIO_TRANSPORT
+        )
 
     def execute(self, params: dict) -> ToolResult:
         return self.invoke(params, ToolCallContext.from_legacy_tool(self))
@@ -104,6 +111,7 @@ class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
         # 持久化令牌存储（传入 workspace_dir 时启用）
         self._token_store = MCPTokenStore(workspace_dir, user_id=user_id) if workspace_dir else None
         self.user_id = user_id
+        self._workspace_dir = Path(workspace_dir).expanduser().resolve() if workspace_dir else None
         # 已发现工具映射：工具全名 -> MCPToolAdapter
         self.tools: dict[str, MCPToolAdapter] = {}
         # 已建立的客户端会话：服务器名 -> ClientSession
@@ -139,6 +147,8 @@ class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
         # 保护共享状态的可重入锁
         self._lock = threading.RLock()
         # 启动时从磁盘恢复令牌
+        if self._token_store:
+            self._token_store.bind_destinations(self.server_configs)
         self._restore_tokens()
 
     # ------------------------------------------------------------------ loop
@@ -209,6 +219,17 @@ class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
             "Background MCP connection",
         )
 
+    def _replace_servers(self, configs: dict[str, dict[str, Any]]) -> None:
+        updated = normalize_mcp_servers(configs)
+        if self.server_configs != updated:
+            self._oauth_tokens.clear()
+            self._oauth_login_tokens.clear()
+            self._oauth_client_infos.clear()
+            self.server_configs = updated
+            if self._token_store:
+                self._token_store.bind_destinations(updated)
+                self._restore_tokens()
+
     def reconnect_sync(
         self,
         server_configs: dict[str, dict[str, Any]],
@@ -216,7 +237,7 @@ class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
         timeout: float | None = None,
     ):
         """更新服务器配置并重新建立所有连接。"""
-        self.server_configs = normalize_mcp_servers(server_configs)
+        self._replace_servers(server_configs)
         return self.connect_all_sync(wait=wait, timeout=timeout)
 
     def reconnect_background(
@@ -226,7 +247,7 @@ class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
         timeout: float | None = None,
     ):
         """后台更新服务器配置并重新连接，不阻塞调用方。"""
-        self.server_configs = normalize_mcp_servers(server_configs)
+        self._replace_servers(server_configs)
         return self.connect_all_background(wait=wait, timeout=timeout)
 
     def close_sync(self):
@@ -530,12 +551,28 @@ class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
             # 本地进程标准输入输出连接
             from mcp.client.stdio import StdioServerParameters, stdio_client
 
-            command = config.get("command", "")
+            if self._workspace_dir is None:
+                raise ValueError("Local MCP servers require a workspace")
+            # 给每个已批准的本地服务单独的数据目录，避免挂载应用数据库、密钥或其他用户文件。
+            server_dir = (
+                self._workspace_dir / ".mcp-work" / hashlib.sha256(server_name.encode()).hexdigest()
+            )
+            server_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if server_dir.resolve() != server_dir:
+                raise ValueError("Invalid MCP working directory")
+            cwd = (server_dir / (config.get("cwd") or ".")).resolve()
+            if not cwd.is_relative_to(server_dir):
+                raise ValueError("MCP cwd must be inside its isolated server directory")
+            command = config["command"]
+            argv = sandboxed_argv(
+                [shutil.which(command) or command, *config.get("args", [])], str(cwd)
+            )
+            # SDK 拼接少量默认环境；显式覆盖 HOME/PATH，仅传入管理员批准的附加变量。
             server_params = StdioServerParameters(
-                command=shutil.which(command) or command,
-                args=config.get("args", []),
-                env=config.get("env"),
-                cwd=config.get("cwd"),
+                command=argv[0],
+                args=argv[1:],
+                env={"PATH": "/usr/bin:/bin", **(config.get("env") or {}), "HOME": str(cwd)},
+                cwd=str(cwd),
             )
             async with stdio_client(server_params) as (read, write):
                 await self._serve_session(server_name, read, write, stop_event, ready)

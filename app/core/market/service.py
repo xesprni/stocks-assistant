@@ -17,8 +17,6 @@ from app.core.market.errors import LongbridgeUnavailableError
 from app.core.market.longbridge_data import LongbridgeMarketDataMixin
 from app.core.market.utils import (
     canonical_symbol,
-    change_rate,
-    change_value,
     enum_name,
     normalize_symbol_map,
     normalize_symbols,
@@ -147,42 +145,16 @@ class MarketService(LongbridgeMarketDataMixin):
         settings: Any = None,
     ) -> list[QuoteItem]:
         # 批量报价前先做归一和去重，减少 Longbridge 请求量并稳定结果 key。
-        normalized_symbols = normalize_symbols(symbols)
-        if not normalized_symbols:
-            return []
-
         normalized_name_map = normalize_symbol_map(name_map)
         normalized_category_map = normalize_symbol_map(category_map)
-
-        ctx = self._quote_context(settings=settings)
-        try:
-            raw_quotes = list(ctx.quote(normalized_symbols))
-        except Exception as exc:
-            raise LongbridgeUnavailableError(str(exc)) from exc
-
         results: list[QuoteItem] = []
-        for q in raw_quotes:
-            symbol = canonical_symbol(getattr(q, "symbol", ""))
-            if not symbol:
+        for quote in self.get_realtime_quotes(symbols, settings=settings).quotes:
+            if not quote.symbol:
                 continue
-            last_done = getattr(q, "last_done", None)
-            prev_close = getattr(q, "prev_close", None)
-            results.append(
-                QuoteItem(
-                    symbol=symbol,
-                    name=normalized_name_map.get(symbol, ""),
-                    category=normalized_category_map.get(symbol, ""),
-                    last_done=stringify(last_done),
-                    prev_close=stringify(prev_close),
-                    open=stringify(getattr(q, "open", None)),
-                    high=stringify(getattr(q, "high", None)),
-                    low=stringify(getattr(q, "low", None)),
-                    volume=stringify(getattr(q, "volume", None)),
-                    turnover=stringify(getattr(q, "turnover", None)),
-                    change_value=change_value(last_done, prev_close),
-                    change_rate=change_rate(last_done, prev_close),
-                )
-            )
+            row = QuoteItem.model_validate(quote)
+            row.name = normalized_name_map.get(quote.symbol, "")
+            row.category = normalized_category_map.get(quote.symbol, "")
+            results.append(row)
         return results
 
     def _serialize_static_info(self, item: Any) -> SecurityStaticInfo:

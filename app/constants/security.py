@@ -39,15 +39,23 @@ DEFAULT_APP_DB = "~/stocks-assistant/stocks-assistant.db"
 
 JWT_SECRET_KEY = "jwt_secret"
 
+CONFIG_KEY_FILE_ENV = "STOCKS_ASSISTANT_KEY_FILE"
+CONFIG_KEY_ID = "config_encryption_key_id"
+
 CONFIG_ENCRYPTION_KEY = "config_encryption_key"
 
 ENCRYPTED_MARKER = "__stocks_assistant_encrypted__"
 
 ENCRYPTED_VERSION = "fernet-v1"
 
+BROWSER_AUTH_HEADER = "X-Auth-Mode"
+REFRESH_COOKIE = "stocks_refresh"
+AUTH_COOKIE_PATH = "/api/v1/auth"
+
 LOGIN_DEVICE_ONLINE_SECONDS = 120
 
 SENSITIVE_CONFIG_KEYS = {
+    "search_api_key",
     "llm_api_key",
     "embedding_api_key",
     "image_generation_api_key",
@@ -208,6 +216,10 @@ TOTP_DIGITS = 6
 TOTP_PERIOD_SECONDS = 30
 TOTP_WINDOW_STEPS = 1
 TWO_FACTOR_SETUP_SECONDS = 600
+PASSWORD_ACCOUNT_ATTEMPTS = 8
+PASSWORD_SOURCE_ATTEMPTS = 40
+PASSWORD_WINDOW_SECONDS = 300
+
 TWO_FACTOR_MAX_FAILURES = 5
 TWO_FACTOR_LOCK_SECONDS = 300
 RECOVERY_CODE_COUNT = 10

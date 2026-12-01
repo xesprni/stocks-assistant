@@ -53,7 +53,9 @@ def create_agent_tools(
         unavailable.add("generate_image")
     if not (settings.ocr_model and settings.ocr_api_base):
         unavailable.add("ocr_image")
-    return filter_agent_tools((tool for tool in tools if tool.name not in unavailable), settings)
+    return filter_agent_tools(
+        (tool for tool in tools if tool.name not in unavailable), settings, user_id
+    )
 
 
 def create_agent(user_id: str | None = None, settings: Settings | None = None) -> Agent:

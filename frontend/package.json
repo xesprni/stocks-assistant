@@ -36,6 +36,9 @@
     "remark-gfm": "^4.0.1",
     "tailwind-merge": "^2.5.5"
   },
+  "overrides": {
+    "@tailwindcss/typography": { "postcss-selector-parser": "^6.1.5" }
+  },
   "devDependencies": {
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.2",

@@ -94,6 +94,7 @@ class StoredChatSession(ChatSessionSummary):
 class ChatSessionDetail(ChatSessionSummary):
     """聊天会话详情"""
 
+    next_before_seq: int | None = None
     messages: list[ChatSessionMessage] = Field(default_factory=list)
     active_run: ChatActiveRun | None = None
     inputs: list[ChatInput] = Field(default_factory=list)

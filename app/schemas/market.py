@@ -11,6 +11,7 @@ from app.constants.market import (
     MAX_REFRESH_INTERVAL,
     TEMPERATURE_MAX,
     MarketCurrency,
+    QuoteSession,
     VolumeMarket,
 )
 from app.schemas.base import AppModel as BaseModel
@@ -31,21 +32,28 @@ class MarketDashboardConfig(BaseModel):
     refresh_interval: int = Field(default=DEFAULT_REFRESH_INTERVAL, ge=1, le=MAX_REFRESH_INTERVAL)
 
 
-class QuoteItem(BaseModel):
-    """单条行情数据。"""
-
-    symbol: str
-    name: str = ""
-    category: str = ""
+class SessionQuote(BaseModel):
+    timestamp: int | None = None
     last_done: str | None = None
     prev_close: str | None = None
-    open: str | None = None
     high: str | None = None
     low: str | None = None
     volume: str | None = None
     turnover: str | None = None
     change_value: str | None = None
     change_rate: str | None = None
+
+
+class QuoteItem(SessionQuote):
+    """单条行情数据。"""
+
+    symbol: str
+    name: str = ""
+    category: str = ""
+    open: str | None = None
+    pre_market_quote: SessionQuote | None = None
+    post_market_quote: SessionQuote | None = None
+    overnight_quote: SessionQuote | None = None
 
 
 class MarketQuotesResponse(BaseModel):
@@ -122,11 +130,13 @@ class IntradayItem(BaseModel):
     volume: str
     turnover: str
     avg_price: str
+    trade_session: QuoteSession | None = QuoteSession.REGULAR
 
 
 class IntradayPeriod(BaseModel):
     opens_at: int
     closes_at: int
+    trade_session: QuoteSession = QuoteSession.REGULAR
 
 
 class IntradaySession(BaseModel):
@@ -139,6 +149,8 @@ class IntradayResponse(BaseModel):
 
     symbol: str
     prev_close: str | None = None
+    quote: QuoteItem | None = None
+    trading_date: date | None = None
     session: IntradaySession | None = None
     bars: list[IntradayItem]
 

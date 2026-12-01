@@ -24,6 +24,7 @@ from app.schemas.common import StatusResponse
 
 class SetupStatusResponse(BaseModel):
     setup_required: bool
+    browser_session: bool = False
 
 
 class SetupRequest(BaseModel):
@@ -41,12 +42,12 @@ class LoginRequest(BaseModel):
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    refresh_token: str = ""
     device_id: str | None = Field(default=None, max_length=MAX_DEVICE_ID_LENGTH)
 
 
 class LogoutRequest(BaseModel):
-    refresh_token: str
+    refresh_token: str = ""
 
 
 class DeviceHeartbeatRequest(BaseModel):

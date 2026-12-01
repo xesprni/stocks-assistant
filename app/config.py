@@ -112,6 +112,7 @@ class Settings(BaseSettings):
 
     # ---- Embedding 向量化配置 ----
     embedding_auth_mode: str = DEFAULT_EMBEDDING_AUTH_MODE  # api_key / codex
+    embedding_allow_llm_key: bool = Field(default=True, exclude=True)
     embedding_api_key: str = ""  # 向量化 API 密钥（为空时使用 llm_api_key）
     embedding_api_base: str = DEFAULT_EMBEDDING_API_BASE
     embedding_model: str = EMBEDDING_DEFAULT_MODEL  # 向量化模型
@@ -333,6 +334,10 @@ class Settings(BaseSettings):
         return "auto"
 
     @property
+    def effective_embedding_key(self) -> str:
+        return self.embedding_api_key or (self.llm_api_key if self.embedding_allow_llm_key else "")
+
+    @property
     def active_llm_model(self) -> str:
         return self.llm_codex_model if self.llm_auth_mode == "codex" else self.llm_model
 
@@ -452,17 +457,59 @@ def _load_effective_config(user_id: str | None) -> dict[str, Any]:
         }
         result = {**system_config, **user_config}
         # 个人指定服务地址时，只有同一地址可继承系统密钥，避免向另一个服务发送凭据。
-        for prefix in ("image_generation", "ocr"):
-            base, key = f"{prefix}_api_base", f"{prefix}_api_key"
-            if (
-                base in user_config
-                and key not in user_config
-                and (
-                    str(user_config[base]).strip().rstrip("/")
-                    != str(system_config.get(base, DEFAULT_LLM_API_BASE)).strip().rstrip("/")
-                )
-            ):
-                result[key] = ""
+        for base, key in (
+            ("llm_api_base", "llm_api_key"),
+            ("embedding_api_base", "embedding_api_key"),
+            ("image_generation_api_base", "image_generation_api_key"),
+            ("ocr_api_base", "ocr_api_key"),
+            ("telegram_api_base", "telegram_bot_token"),
+            ("search_api_url", "search_api_key"),
+        ):
+            if base not in user_config:
+                continue
+            default_base = Settings.model_fields[base].default
+            if str(user_config[base]).strip().rstrip("/") != str(
+                system_config.get(base, default_base)
+            ).strip().rstrip("/"):
+                result[key] = user_config.get(key, "")
+                if base == "embedding_api_base":
+                    result["embedding_allow_llm_key"] = bool(user_config.get("llm_api_key")) and (
+                        user_config[base].rstrip("/")
+                        == str(result.get("llm_api_base", DEFAULT_LLM_API_BASE)).rstrip("/")
+                    )
+        # 旧配置中 embedding 地址可能为空或被 Codex 规范化，按真正发请求的地址再次绑定凭据。
+        if user_config.keys() & {
+            "llm_api_base",
+            "embedding_api_base",
+            "llm_auth_mode",
+            "embedding_auth_mode",
+            "llm_provider",
+        }:
+            inherited, effective = Settings(**system_config), Settings(**result)
+            if effective.llm_api_base.rstrip("/") != inherited.llm_api_base.rstrip("/"):
+                result["llm_api_key"] = user_config.get("llm_api_key", "")
+            embedding_base = (effective.embedding_api_base or effective.llm_api_base).rstrip("/")
+            inherited_base = (inherited.embedding_api_base or inherited.llm_api_base).rstrip("/")
+            if embedding_base != inherited_base:
+                result["embedding_api_key"] = user_config.get("embedding_api_key", "")
+                result["embedding_allow_llm_key"] = bool(
+                    user_config.get("llm_api_key")
+                ) and embedding_base == effective.llm_api_base.rstrip("/")
+        if "mcp_servers" in user_config:
+            from app.constants.security import Permission
+            from app.core.tools.mcp.config import normalize_mcp_servers
+
+            permissions = store.get_user_permissions(user_id)
+            if "*" not in permissions and Permission.MCP_WRITE not in permissions:
+                result["mcp_servers"] = {}
+            else:
+                # 旧记录可省略 transport；通过同一解析器识别远端服务和本地命令。
+                servers = normalize_mcp_servers(user_config["mcp_servers"])
+                result["mcp_servers"] = {
+                    name: server
+                    for name, server in servers.items()
+                    if server["transport"] != "stdio"
+                }
         # 个人认证方式显式覆盖时，不把系统 OAuth 账号混入个人连接；旧版个人
         # API Key 配置也继续使用原认证方式，避免管理员启用 OAuth 后悄然换账户。
         if (

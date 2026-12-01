@@ -188,7 +188,7 @@ def _prepare_session(
             if request.clear_history:
                 store.clear_messages(request.session_id)
             else:
-                history_messages = store.get_messages(request.session_id)
+                history_messages = store.context_messages(request.session_id, user.id)
         except ChatSessionNotFound:
             raise HTTPException(
                 status_code=HTTPStatus.NOT_FOUND, detail="Session not found"
@@ -244,9 +244,9 @@ def _persist_exchange(
     return user_msg.id, assistant_msg.id
 
 
-def _session_or_404(session_id: str) -> ChatSessionDetail:
+def _session_or_404(session_id: str, limit: int, before_seq: int | None) -> ChatSessionDetail:
     try:
-        return get_session_store().get_detail(session_id)
+        return get_session_store().get_detail(session_id, limit=limit, before_seq=before_seq)
     except ChatSessionNotFound:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Session not found") from None
 
@@ -475,7 +475,7 @@ def _start_queued_input(item: dict, user_id: str, service: ChatInputService) -> 
         session = service.store.get_session(item["session_id"])
         if session.user_id != user_id:
             raise ChatRunConflict("Session ownership changed")
-        history = service.store.get_messages(item["session_id"])
+        history = service.store.context_messages(item["session_id"], user_id)
         return item["session_id"], lambda run: _run_stream_chat(request, run, history)
 
     return chat_runs.start(
@@ -627,11 +627,14 @@ def delete_sessions(
 
 @router.get("/sessions/{session_id}", response_model=ChatSessionDetail)
 def get_session(
-    session_id: str, current_user: CurrentUser = Depends(require_permissions(Permission.CHAT_READ))
+    session_id: str,
+    current_user: CurrentUser = Depends(require_permissions(Permission.CHAT_READ)),
+    limit: int = Query(DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
+    before_seq: int | None = Query(None, ge=0),
 ) -> ChatSessionDetail:
     with chat_runs.lock:
         _input_service()
-        session = _session_or_404(session_id)
+        session = _session_or_404(session_id, limit, before_seq)
         _assert_session_owner(session, current_user)
         run = chat_runs.active_for_session(session_id)
         session.active_run = run.summary() if run and run.user_id == current_user.id else None

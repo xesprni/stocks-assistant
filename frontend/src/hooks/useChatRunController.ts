@@ -140,6 +140,11 @@ export function useChatRunController({ chatHistory, language, productAnalyticsEn
       }
     };
 
+    let frame: number | undefined;
+    const cancelFrame = () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+    };
     const commitStreamState = (patch: Partial<ChatMessage> = {}) => {
       const displayStatus = stopRequestedRef.current && patch.pending !== false ? ui.chat.stopping : view.currentStatus;
       updateAssistant({
@@ -200,7 +205,15 @@ export function useChatRunController({ chatHistory, language, productAnalyticsEn
         }
 
         view = chatRunReducer(view, { event: streamEvent, language, stopping: stopRequestedRef.current, createdAt: chatTime(language) });
-        updateAssistant(view.message);
+        if (streamEvent.type === "message_update") {
+          frame ??= requestAnimationFrame(() => {
+            frame = undefined;
+            if (!abortController.signal.aborted) updateAssistant(view.message);
+          });
+        } else {
+          cancelFrame();
+          updateAssistant(view.message);
+        }
         if (view.sawAgentEnd && convId) chatHistory.updateRun(convId, null);
         if (streamEvent.type === "agent_end" && productAnalyticsEnabled) {
           void trackProductEvent("chat_response_completed", { source_count: view.message.sources?.length ?? 0 }).catch(() => undefined);
@@ -268,6 +281,7 @@ export function useChatRunController({ chatHistory, language, productAnalyticsEn
         });
       }
     } finally {
+      cancelFrame();
       if (convId && !abortController.signal.aborted && (view.sawAgentEnd || view.terminalEventReceived)) {
         try {
           // 服务端原子切换 FIFO 队列后读取下一轮，随后由订阅 effect 接流。

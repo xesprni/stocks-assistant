@@ -49,6 +49,15 @@ class User(AppBase):
     last_login_at: Mapped[str | None] = mapped_column(Text)
 
 
+class LoginAttemptBucket(AppBase):
+    """按不可逆账号/来源标识记录当前窗口的密码尝试预算。"""
+
+    __tablename__ = "login_attempt_buckets"
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    expires_at: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class UserTwoFactor(AppBase):
     """独立安全表：不进入通用用户配置、列表或导出协议。"""
 

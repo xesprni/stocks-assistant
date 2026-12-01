@@ -122,6 +122,8 @@ def test_retired_resource_closes_once_after_all_leases_end():
 
 def test_mcp_update_replaces_cache_without_interrupting_borrower(monkeypatch):
     old, replacement, bob = MagicMock(), MagicMock(), MagicMock()
+    signature = deps._mcp_resource_signature(deps._settings_for_resource("alice"))
+    monkeypatch.setattr(deps, "_mcp_manager_signatures", {id(old): signature, id(bob): signature})
     monkeypatch.setattr(deps, "_mcp_managers", {"alice": old, "bob": bob})
     monkeypatch.setattr(deps, "_mcp_resources", {})
     monkeypatch.setattr(deps, "_create_mcp_manager", lambda *_args: replacement)

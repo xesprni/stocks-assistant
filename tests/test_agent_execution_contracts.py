@@ -4,8 +4,6 @@ import asyncio
 import copy
 import gc
 import os
-import shlex
-import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -154,6 +152,7 @@ def test_legacy_tool_config_and_call_context_are_isolated_for_parallel_calls():
     assert not hasattr(tool, "current_tool_call")
 
 
+@pytest.mark.usefixtures("authorized_test_users")
 def test_explicit_context_does_not_require_agent_or_mutate_tool_instance():
     class ExplicitTool(BaseTool):
         def invoke(self, params, context):
@@ -170,6 +169,7 @@ def test_explicit_context_does_not_require_agent_or_mutate_tool_instance():
     assert not hasattr(tool, "context")
 
 
+@pytest.mark.usefixtures("authorized_test_users")
 def test_agent_and_child_keep_explicit_user_identity(monkeypatch):
     from test_multi_agent import FakeAgent, FakeParentAgent, fake_settings
 
@@ -272,14 +272,7 @@ def test_mixed_tools_classify_the_call_action(tool):
 def test_bash_cancellation_terminates_shell_children(tmp_path):
     started = tmp_path / "started"
     late_write = tmp_path / "late"
-    script = (
-        "import pathlib, signal, time; "
-        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-        f"pathlib.Path({str(started)!r}).write_text('started'); "
-        "time.sleep(0.9); "
-        f"pathlib.Path({str(late_write)!r}).write_text('should not happen')"
-    )
-    command = f"{shlex.quote(sys.executable)} -c {shlex.quote(script)}"
+    command = """(trap '' TERM; printf started > started; sleep 0.9; printf late > late) & wait"""
     token = threading.Event()
     with ThreadPoolExecutor(max_workers=1) as workers:
         future = workers.submit(
@@ -437,6 +430,7 @@ def test_unstarted_agent_finalizer_and_resource_owner_are_idempotent():
     lease.close()
 
 
+@pytest.mark.usefixtures("authorized_test_users")
 def test_direct_tools_api_supplies_explicit_context_and_holds_resource_lease(monkeypatch):
     from app import deps
 

@@ -64,6 +64,7 @@ def serve(monkeypatch):
         client.close()
 
 
+@pytest.mark.usefixtures("authorized_test_users")
 def test_tools_use_separate_models_and_only_publish_workspace_references(settings, serve):
     png = image_bytes()
     encoded = base64.b64encode(png).decode()

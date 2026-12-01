@@ -260,13 +260,16 @@ npm run dev
 
 Vite 默认启动在 [http://localhost:5175](http://localhost:5175)，`/api` 的代理目标由 `frontend/vite.config.ts` 配置，请确保它与后端服务端口一致。
 
-本地开发沙箱如果只想验证页面而不被登录页挡住，可打开开发登录：
+开发环境默认使用正常的首次初始化和登录流程。仅在本机需要开发管理员时，分别在两个终端启动后端和前端，并绑定回环地址。
 
 ```bash
-STOCKS_ASSISTANT_DEV_AUTH=1 uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+STOCKS_ASSISTANT_DEV_AUTH=1 uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
 ```
 
-Vite 开发模式默认会尝试自动获取开发登录态；后端未启动时会临时使用本地 mock 管理员进入页面，方便做布局冒烟验证。可通过 `VITE_DEV_AUTH_BYPASS=false npm run dev` 关闭该行为，也可用 `VITE_DEV_AUTH_USERNAME` / `VITE_DEV_AUTH_PASSWORD` 指定首次初始化或固定开发账号登录信息。`STOCKS_ASSISTANT_DEV_AUTH` 只应在本地开发使用，勿在共享或生产环境开启。
+```bash
+cd frontend
+VITE_DEV_AUTH_BYPASS=true npm run dev -- --host 127.0.0.1
+```
 
 ## API 路由
 
@@ -371,8 +374,8 @@ workspace/               # 运行时工作空间（记忆 / 知识 / 技能）
     },
     "local-server": {
       "transport": "stdio",
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/dir"]
+      "command": "/usr/bin/research-mcp",
+      "args": []
     }
   }
 }
@@ -383,3 +386,12 @@ HTTP MCP servers use the standard Streamable HTTP transport. Servers that advert
 ## License
 
 MIT
+
+
+### 数据库与加密密钥备份
+
+首次启动会把旧数据库内的 Fernet 密钥迁移至数据库旁的 `<数据库文件名>.key`。服务账号需要对数据库目录有写权限。恢复时同时恢复数据库与匹配的密钥文件，并把密钥权限设为 `0600`。需要独立密钥卷时，通过启动环境变量 `STOCKS_ASSISTANT_KEY_FILE` 指定预先放置的同一份 Fernet 密钥。请将密钥与数据库分开备份，历史备份仍需按含明文凭据的备份管理。
+
+浏览器在 HTTPS 或本地回环地址上登录，刷新令牌保存在 HttpOnly Cookie 中。命令行客户端可继续使用原有 JSON 令牌协议。通用 shell 默认关闭，启用时要求具备 `tools:execute` 的用户、非 root 服务账号，以及 macOS 的系统沙箱或 Linux 的 bubblewrap 和可用的用户命名空间。Docker 镜像已包含 bubblewrap；容器策略禁止创建子命名空间时，本地进程工具会拒绝执行。
+
+本地 stdio MCP 仅管理员可配置和启动。请预先安装服务器程序；每个服务使用独立的 `.mcp-work` 子目录，网络受限。需要互联网的 MCP 可配置为 HTTP 传输。MCP OAuth 凭据绑定服务器地址和客户端配置，旧版凭据需要重新授权。授权服务需要在浏览器回调中原样返回一次性 state。

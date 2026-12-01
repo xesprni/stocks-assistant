@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, Header, HTTPException, Request, status
+from starlette.concurrency import run_in_threadpool
 
 from app.constants.security import (
     ACCESS_TOKEN_MINUTES as ACCESS_TOKEN_MINUTES,
@@ -30,7 +31,7 @@ from app.constants.security import (
 from app.constants.security import (
     REFRESH_TOKEN_DAYS as REFRESH_TOKEN_DAYS,
 )
-from app.core.app_store import JWT_SECRET_KEY, get_app_store, utc_now
+from app.core.app_store import get_app_store, utc_now
 from app.schemas.auth import UserPublic
 
 try:  # pragma: no cover - exercised when dependency is installed.
@@ -130,7 +131,7 @@ def hash_refresh_token(token: str) -> str:
 
 
 def get_jwt_secret() -> str:
-    secret = get_app_store().get_system_value(JWT_SECRET_KEY)
+    secret = get_app_store().jwt_secret
     if not secret:
         raise RuntimeError("JWT secret is not initialized")
     return secret
@@ -256,11 +257,11 @@ def to_current_user(user: dict[str, Any], *, session_id: str | None = None) -> C
 
 
 def authenticate_user(
-    username: str, password: str, two_factor_code: str | None = None
+    username: str, password: str, two_factor_code: str | None = None, *, source: str = ""
 ) -> dict[str, Any] | None:
     from app.core.two_factor.service import TwoFactorService
 
-    user_id = TwoFactorService().authenticate(username, password, two_factor_code)
+    user_id = TwoFactorService().authenticate(username, password, two_factor_code, source)
     return get_app_store().get_user_by_id(user_id) if user_id else None
 
 
@@ -271,21 +272,14 @@ def decode_access_token(token: str) -> CurrentUser:
         raise AuthError(str(exc)) from exc
     if payload.get("typ") != "access" or not payload.get("sub"):
         raise AuthError("Invalid token type")
-    user = get_app_store().get_user_by_id(str(payload["sub"]))
+    user = get_app_store().identity.get_auth_identity(str(payload["sub"]))
     if not user or not user.get("is_active"):
         raise AuthError("User is inactive or missing")
     session_id = str(payload["sid"]) if payload.get("sid") else None
     if not session_id and get_app_store().two_factor.is_enabled(user["id"]):
         raise AuthError("Two-factor authentication requires a new login")
-    if session_id:
-        session = get_app_store().get_login_session(session_id)
-        if not session or session.get("user_id") != user["id"]:
-            raise AuthError("Login session is no longer active")
-        if session.get("revoked_at"):
-            raise AuthError("Login session has been signed out")
-        if datetime.fromisoformat(session["expires_at"]) <= datetime.now(UTC):
-            get_app_store().revoke_login_session(session_id)
-            raise AuthError("Login session expired; please sign in again")
+    if session_id and not get_app_store().login_sessions.active_session(session_id, user["id"]):
+        raise AuthError("Login session is no longer active")
     return to_current_user(user, session_id=session_id)
 
 
@@ -296,53 +290,24 @@ def refresh_tokens(
     ip_address: str = "",
     device_id: str = "",
 ) -> tuple[str, str, dict[str, Any]]:
-    token_hash = hash_refresh_token(refresh_token)
-    record = get_app_store().get_refresh_token(token_hash)
-    if not record or record.get("revoked_at"):
-        raise AuthError("Refresh token is invalid")
-    expires_at = datetime.fromisoformat(record["expires_at"])
-    if expires_at <= datetime.now(UTC):
-        get_app_store().revoke_refresh_token(record["id"])
-        raise AuthError("Refresh token expired")
-    user = get_app_store().get_user_by_id(record["user_id"])
-    if not user or not user.get("is_active"):
-        raise AuthError("User is inactive or missing")
-    session_id = record.get("session_id")
-    if session_id:
-        session = get_app_store().get_login_session(str(session_id))
-        if not session or session.get("user_id") != user["id"]:
-            get_app_store().revoke_refresh_token(record["id"])
-            raise AuthError("Login session is no longer active")
-        if session.get("revoked_at"):
-            get_app_store().revoke_refresh_token(record["id"])
-            raise AuthError("Login session has been signed out")
-        if datetime.fromisoformat(session["expires_at"]) <= datetime.now(UTC):
-            get_app_store().revoke_login_session(session["id"])
-            raise AuthError("Login session expired; please sign in again")
-        resolved_device_id = normalize_device_id(device_id) or session.get("device_id") or ""
-        get_app_store().touch_login_session(
-            session["id"],
+    next_refresh = secrets.token_urlsafe(48)
+    store = get_app_store()
+    try:
+        user_id, session_id = store.login_sessions.rotate_refresh(
+            hash_refresh_token(refresh_token),
+            hash_refresh_token(next_refresh),
+            expires=_refresh_expires_at(),
+            session_expires=_session_expires_at(),
+            device_id=normalize_device_id(device_id),
             user_agent=user_agent,
             ip_address=ip_address,
-            device_id=resolved_device_id,
         )
-    else:
-        # 兼容旧版本数据库中的 refresh token，首次刷新时补建一个设备会话。
-        session = create_login_session(
-            user["id"],
-            user_agent=user_agent or record.get("user_agent") or "",
-            ip_address=ip_address or record.get("ip_address") or "",
-            device_id=normalize_device_id(device_id),
-        )
-    next_refresh, next_refresh_id = create_refresh_token(
-        user["id"],
-        session_id=session["id"],
-        expires_at=_refresh_expires_at(session),
-        user_agent=user_agent,
-        ip_address=ip_address,
-    )
-    get_app_store().revoke_refresh_token(record["id"], replaced_by=next_refresh_id)
-    return create_access_token(user, session_id=session["id"]), next_refresh, user
+    except ValueError as exc:
+        raise AuthError(str(exc)) from exc
+    user = store.get_user_by_id(user_id)
+    if not user:
+        raise AuthError("User is inactive or missing")
+    return create_access_token(user, session_id=session_id), next_refresh, user
 
 
 def bearer_from_header(authorization: str | None) -> str | None:
@@ -369,14 +334,6 @@ async def get_current_user(
 ) -> CurrentUser:
     cached = getattr(request.state, "current_user", None)
     if isinstance(cached, CurrentUser):
-        try:
-            ensure_legacy_device_active(request, cached)
-        except AuthError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=str(exc) or "Invalid token",
-                headers={"WWW-Authenticate": "Bearer"},
-            ) from exc
         return cached
     token = bearer_from_header(authorization)
     if not token:
@@ -386,7 +343,7 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     try:
-        user = decode_access_token(token)
+        user = await run_in_threadpool(decode_access_token, token)
     except AuthError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -394,7 +351,7 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
     try:
-        ensure_legacy_device_active(request, user)
+        await run_in_threadpool(ensure_legacy_device_active, request, user)
     except AuthError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -444,9 +401,7 @@ def user_workspace_dir(workspace_dir: str, user_id: str) -> str:
 
 
 def request_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",", 1)[0].strip()
+    # 仅信任 ASGI 服务器按可信代理列表解析后的客户端地址。
     return request.client.host if request.client else ""
 
 

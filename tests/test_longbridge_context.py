@@ -186,6 +186,7 @@ class LongbridgeContentLanguageTest(unittest.TestCase):
         with patch("longbridge.openapi.Config") as config:
             longbridge_context.longbridge_config(self.settings, localize=False)
         self.assertNotIn("language", config.from_apikey.call_args.kwargs)
+        self.assertTrue(config.from_apikey.call_args.kwargs["enable_overnight"])
 
     def test_environment_credentials_follow_app_language_without_mutation(self):
         from longbridge.openapi import Language
@@ -266,12 +267,22 @@ class LongbridgeContentLanguageTest(unittest.TestCase):
                 )
                 self.assertEqual(environment, dict(os.environ))
 
-    def test_quote_environment_config_is_returned_unchanged(self):
+    def test_quote_environment_credentials_enable_overnight(self):
         settings = SimpleNamespace(**{**vars(self.settings), "longbridge_app_key": ""})
-        with patch("longbridge.openapi.Config") as config:
+        environment = {
+            "LONGBRIDGE_APP_KEY": "env-key",
+            "LONGBRIDGE_APP_SECRET": "env-secret",
+            "LONGBRIDGE_ACCESS_TOKEN": "env-token",
+        }
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch("longbridge.openapi.Config") as config,
+        ):
             actual = longbridge_context.longbridge_config(settings, localize=False)
-        self.assertIs(config.from_apikey_env.return_value, actual)
-        config.from_apikey.assert_not_called()
+        self.assertIs(config.from_apikey.return_value, actual)
+        config.from_apikey.assert_called_once_with(
+            "env-key", "env-secret", "env-token", enable_overnight=True
+        )
 
     def test_missing_environment_credentials_remain_actionable(self):
         settings = SimpleNamespace(**{**vars(self.settings), "longbridge_app_key": ""})

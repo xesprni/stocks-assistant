@@ -1,4 +1,5 @@
 import { MarketPulse } from "@/components/MarketPulse";
+import { SessionQuotes } from "@/components/charts/SessionQuotes";
 import { formatCompactNumeric, formatNumeric, formatPercent, rateTone, toneClass, type SymbolRow } from "@/components/dashboard/model";
 import { Button } from "@/components/ui/button";
 import { formatTemplate, getMessages, i18n, type AppLanguage } from "@/i18n";
@@ -109,6 +110,7 @@ export const QuoteRow = memo(function QuoteRow({
             <span>{formatPercent(row.change_rate, language)}</span>
           </div>
         </div>
+        <div className="col-span-full empty:hidden"><SessionQuotes quote={row} language={language} /></div>
       </button>
       {onOpenChart ? (
         <Button

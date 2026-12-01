@@ -57,7 +57,11 @@ class KnowledgeGetTool(BaseTool):
             if not file_path.is_file():
                 return ToolResult.fail(f"Error: file not found: {path}")
 
-            lines = file_path.read_text(encoding="utf-8").splitlines()
+            from app.core.knowledge.service import KnowledgeService
+
+            root = workspace / "users" / self.user_id if self.user_id else workspace
+            relative = (workspace / path).relative_to(root / "knowledge")
+            lines = KnowledgeService(str(root)).read_file(relative.as_posix()).content.splitlines()
             start_line = max(int(args.get("start_line", 1)), 1)
             num_lines = min(max(int(args.get("num_lines", 80)), 1), 500)
             selected = lines[start_line - 1 : start_line - 1 + num_lines]

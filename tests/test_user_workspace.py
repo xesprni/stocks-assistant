@@ -45,7 +45,11 @@ class ToolApiWorkspaceIsolationTest(unittest.TestCase):
         os.environ[APP_DB_ENV] = str(self.db_path)
         self.store = reset_app_store_for_tests(self.db_path)
         self.store.set_config_values(
-            {"workspace_dir": str(self.workspace), "memory_enabled": False}
+            {
+                "workspace_dir": str(self.workspace),
+                "memory_enabled": False,
+                "agent_tool_allowlist": ["bash"],
+            }
         )
         config_module._config_instance = None
         get_memory_manager_for_user.cache_clear()

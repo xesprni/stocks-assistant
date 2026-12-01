@@ -32,6 +32,18 @@ CBOE_VOLUME_CSV = (
 CBOE_MARKET_SUMMARY_URL = "https://www.cboe.com/us/equities/market_share/market/all/"
 CBOE_SUMMARY_CACHE_SECONDS = 300
 US_REGULAR_CLOSE = time(16)
+US_OVERNIGHT_OPEN = time(20)
+US_PRE_MARKET_OPEN = time(4)
+US_REGULAR_OPEN = time(9, 30)
+
+
+class QuoteSession(StrEnum):
+    REGULAR = "intraday"
+    PRE = "pre"
+    POST = "post"
+    OVERNIGHT = "overnight"
+
+
 HKEX_STATS_ORIGIN = "https://www.hkex.com.hk"
 HKEX_VOLUME_ARCHIVE = "/eng/stat/smstat/mthbull/rpt_data_statistics_archive_trading_data"
 HKEX_VOLUME_ARCHIVE_LIMIT = 2
@@ -147,6 +159,10 @@ WATCHLIST_QUOTE_FIELDS = (
     "turnover",
     "change_value",
     "change_rate",
+    "timestamp",
+    "pre_market_quote",
+    "post_market_quote",
+    "overnight_quote",
 )
 
 

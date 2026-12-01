@@ -28,6 +28,7 @@ export class AuthSessionManager {
 
   constructor(private readonly options: {
     initial: AuthTokens;
+    cookieRefresh?: boolean;
     persist: (tokens: AuthTokens) => void;
     refresh: (refreshToken: string, signal: AbortSignal) => Promise<AuthTokens>;
     onExpired: (message: string) => void;
@@ -99,7 +100,7 @@ export class AuthSessionManager {
       const lifetime = this.signal;
       const refresh = (async () => {
         try {
-          if (!refreshToken) throw new AuthExpiredError("Authentication required");
+          if (!refreshToken && !this.options.cookieRefresh) throw new AuthExpiredError("Authentication required");
           const next = await this.options.refresh(refreshToken, lifetime);
           this.assertCurrent(generation);
           this.commit(next);

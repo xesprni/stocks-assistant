@@ -38,6 +38,7 @@ await page.route("**/*", async (route) => {
   calls.push({ path: url.pathname, payload });
   if (url.pathname.endsWith("/setup/status")) return json({ setup_required: false });
   if (url.pathname.endsWith("/device/heartbeat")) return json({ status: "ok" });
+  if (url.pathname === "/api/v1/auth/refresh") return json({ detail: "Signed out" }, 401);
   if (url.pathname === "/api/v1/auth/me") return json(user);
   if (url.pathname.endsWith("/login")) {
     if (loginGate && payload.two_factor_code) await loginGate;

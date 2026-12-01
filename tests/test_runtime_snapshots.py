@@ -13,7 +13,7 @@ from app.config import Settings
 
 
 @pytest.fixture
-def resources(monkeypatch, tmp_path):
+def resources(monkeypatch, tmp_path, authorized_test_users):
     old = Settings(
         workspace_dir=str(tmp_path / "old"),
         llm_model="old-llm",

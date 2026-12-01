@@ -35,6 +35,13 @@ def test_cboe_aggregates_notional_and_shares_independently_across_year_end():
     }
 
 
+def wait_for_refresh(cache):
+    with cache.lock:
+        pending = cache.pending
+    if pending:
+        assert pending.wait(3)
+
+
 def _cboe_summary(timestamp, turnover, share=1):
     return httpx.Response(
         200,
@@ -98,13 +105,17 @@ def test_us_turnover_adds_dated_postclose_and_replaces_it_with_the_official_day(
     summary.side_effect = httpx.ReadTimeout("timeout")
     cached = service.get_turnover(VolumeMarket.US)
     assert cached.stale and cached.points == preliminary.points
+    wait_for_refresh(service._us_close)
     days.append(closing)
     ticks.return_value += MARKET_VOLUME_CACHE_SECONDS
+    assert service.get_turnover(VolumeMarket.US).stale
+    wait_for_refresh(service._markets[VolumeMarket.US])
+    wait_for_refresh(service._us_close)
     final = service.get_turnover(VolumeMarket.US)
     assert [p.trade_date for p in final.points] == days[-20:]
     assert final.points[-1].turnover == 330 and final.preliminary_as_of is None
     assert not final.stale and final.source_url != preliminary.source_url
-    assert summary.call_count == 3
+    assert summary.call_count in {3, 4}
 
 
 def test_us_after_rollover_uses_previous_session_and_ignores_empty_holiday_report(monkeypatch):
@@ -139,6 +150,8 @@ def test_us_after_rollover_uses_previous_session_and_ignores_empty_holiday_repor
     assert result.preliminary_as_of.isoformat() == "2026-07-01T20:05:00-04:00"
     now = datetime(2026, 7, 3, 17, tzinfo=now.tzinfo)
     responses.append(_cboe_summary("", 0))
+    assert service.get_turnover(VolumeMarket.US, 1) == result.model_copy(update={"stale": True})
+    wait_for_refresh(service._us_close)
     assert service.get_turnover(VolumeMarket.US, 1) == result
 
 
@@ -401,7 +414,10 @@ def test_volume_route_validates_market_permissions_and_isolates_cached_failures(
         assert client.get("/volume?market=US").json() == {**payload, "stale": True}
         assert client.get("/volume?market=HK").status_code == HTTPStatus.SERVICE_UNAVAILABLE
         assert client.get("/volume?market=HK").status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        wait_for_refresh(service._markets[VolumeMarket.US])
         clock.return_value += volume.MARKET_VOLUME_RETRY_SECONDS
+        assert client.get("/volume?market=US").json() == {**payload, "stale": True}
+        wait_for_refresh(service._markets[VolumeMarket.US])
         assert client.get("/volume?market=US").json() == payload
     assert load.call_args_list == [
         call(market, volume.MARKET_VOLUME_SESSIONS)

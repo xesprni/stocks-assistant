@@ -7,7 +7,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # Longbridge 5.6.1 的 manylinux wheel 以 glibc 2.28 为基线。
 COPY pyproject.toml uv.lock ./
-RUN pip install --no-cache-dir uv==0.13.9 \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bubblewrap \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir uv==0.13.9 \
     && uv sync --locked --no-dev --no-install-project --no-cache \
     && useradd --create-home --user-group stocks
 COPY app/ ./app/

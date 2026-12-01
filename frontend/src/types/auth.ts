@@ -82,6 +82,7 @@ export interface AuthTokenResponse {
 }
 
 export interface SetupStatusResponse {
+  browser_session?: boolean;
   setup_required: boolean;
 }
 

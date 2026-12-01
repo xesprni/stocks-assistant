@@ -51,7 +51,7 @@ await context.route("**/*", async (route) => {
   const path = url.pathname;
   if (url.origin !== origin) { problems.push(req.url()); return route.abort(); }
   if (!path.startsWith("/api/")) {
-    const asset = path.startsWith("/assets/") ? path.slice(1) : "index.html";
+    const asset = (path.startsWith("/assets/") || path === "/theme-init.js") ? path.slice(1) : "index.html";
     return route.fulfill({ body: await readFile(new URL(asset, dist)), contentType: asset.endsWith(".js") ? "application/javascript" : asset.endsWith(".css") ? "text/css" : "text/html" });
   }
   const method = req.method();
@@ -59,6 +59,7 @@ await context.route("**/*", async (route) => {
   calls.push({ path, method, payload, owner: url.searchParams.get("user_id") });
   const json = (body, status = 200) => route.fulfill({ json: body, status });
   if (path.endsWith("/setup/status")) return json({ setup_required: false });
+  if (path.endsWith("/auth/refresh")) return json({ access_token: account.id, refresh_token: "", user: account });
   if (path.endsWith("/auth/me")) return json(account);
   if (path.endsWith("/auth/device/heartbeat")) return json({ status: "ok" });
   if (path === "/api/v1/config") return json({ app_language: language, app_theme_color: "blue", mcp_servers: {}, multi_agent_roles: {}, agent_tool_allowlist: [] });
@@ -104,7 +105,7 @@ page.setDefaultTimeout(8000);
 const btn = (name, scope = page) => scope.getByRole("button", { name, exact: true });
 const tab = (name) => page.getByRole("tab", { name, exact: true });
 const dialog = page.getByRole("dialog");
-const writes = () => calls.filter(({ method, path }) => method !== "GET" && !path.endsWith("/heartbeat"));
+const writes = () => calls.filter(({ method, path }) => method !== "GET" && !path.endsWith("/heartbeat") && !path.endsWith("/auth/refresh"));
 async function choose(name, option, scope = page) {
   await btn(name, scope).click();
   await scope.getByRole("option", { name: option }).click();

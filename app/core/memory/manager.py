@@ -237,6 +237,8 @@ class MemoryManager:
             if not (workspace_dir / path).is_file():
                 self._pending_embeddings.discard(path)
 
+        from app.core.knowledge.service import KnowledgeService
+
         if self.owner_user_id:
             user_memory_dir = workspace_dir / "memory" / "users" / self.owner_user_id
             if user_memory_dir.exists():
@@ -258,14 +260,8 @@ class MemoryManager:
                     ):
                         continue
                     await self._sync_file(file_path, "memory", "user", self.owner_user_id)
-            user_knowledge_dir = user_workspace / "knowledge"
-            if user_knowledge_dir.exists():
-                for file_path in user_knowledge_dir.rglob("*.md"):
-                    if any(
-                        part.startswith(".") for part in file_path.relative_to(workspace_dir).parts
-                    ):
-                        continue
-                    await self._sync_file(file_path, "knowledge", "user", self.owner_user_id)
+            for file_path in KnowledgeService(str(user_workspace)).markdown_files():
+                await self._sync_file(file_path, "knowledge", "user", self.owner_user_id)
             self._dirty = False
             return
 
@@ -299,10 +295,8 @@ class MemoryManager:
 
                 await self._sync_file(file_path, "memory", scope, user_id)
 
-        knowledge_dir = workspace_dir / "knowledge"
-        if knowledge_dir.exists():
-            for file_path in knowledge_dir.rglob("*.md"):
-                await self._sync_file(file_path, "knowledge", "shared", None)
+        for file_path in KnowledgeService(str(workspace_dir)).markdown_files():
+            await self._sync_file(file_path, "knowledge", "shared", None)
 
         self._dirty = False
 
@@ -323,7 +317,17 @@ class MemoryManager:
         effective_user_id = user_id or self.owner_user_id
         if self.owner_user_id and effective_user_id != self.owner_user_id:
             raise ValueError("Cannot index another user's file")
-        await self._sync_file(resolved, source, scope, effective_user_id, metadata=metadata)
+        # 只规范化受信任的工作区根（例如 macOS /var 别名），保留后续路径的链接信息。
+        lexical = file_path.absolute()
+        original_root = self.config.get_workspace().absolute()
+        relative = (
+            lexical.relative_to(original_root)
+            if lexical.is_relative_to(original_root)
+            else lexical.relative_to(workspace_dir)
+        )
+        await self._sync_file(
+            workspace_dir / relative, source, scope, effective_user_id, metadata=metadata
+        )
 
     async def _sync_file(
         self,
@@ -357,10 +361,19 @@ class MemoryManager:
         user_id: str | None,
         metadata: dict[str, Any] | None = None,
     ) -> None:
-        file_path = file_path.resolve()
-        content = file_path.read_text(encoding="utf-8")
-        file_hash = self._index_hash(content)
         workspace_dir = self.config.get_workspace().resolve()
+        if source == "knowledge":
+            from app.core.knowledge.service import KnowledgeService
+
+            root = workspace_dir / "users" / user_id if user_id else workspace_dir
+            relative = file_path.relative_to(root / "knowledge")
+            content = KnowledgeService(str(root)).read_file(relative.as_posix()).content
+        else:
+            file_path = file_path.resolve()
+            if not file_path.is_relative_to(workspace_dir):
+                raise ValueError("Index path outside workspace")
+            content = file_path.read_text(encoding="utf-8")
+        file_hash = self._index_hash(content)
         rel_path = str(file_path.relative_to(workspace_dir))
 
         stored_hash = self.storage.get_file_hash(rel_path)

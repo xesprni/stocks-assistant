@@ -138,6 +138,7 @@ def test_constant_modules_do_not_depend_on_application_layers():
                 assert all(not alias.name.startswith("app.") for alias in node.names), path
 
 
+@pytest.mark.usefixtures("authorized_test_users")
 def test_real_domain_models_reach_tools_as_json_without_private_fields(tmp_path, monkeypatch):
     portfolio = PortfolioService(str(tmp_path))
     item = portfolio.add_item(

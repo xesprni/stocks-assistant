@@ -38,6 +38,7 @@ export interface Props {
   onSymbolChange: (s: string) => void;
   onBack?: () => void;
   embedded?: boolean;
+  showSessionPicker?: boolean;
 }
 
 export const technicalCopy = catalogsFor("technicalAnalysis");

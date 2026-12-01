@@ -75,9 +75,17 @@ class ChatSessionStore:
             raise ChatSessionNotFound(session_id)
         return self._session_row_to_model(row)
 
-    def get_detail(self, session_id: str) -> ChatSessionDetail:
+    def get_detail(
+        self, session_id: str, *, limit: int | None = None, before_seq: int | None = None
+    ) -> ChatSessionDetail:
         session = ChatSessionDetail.model_validate(self.get_session(session_id))
-        session.messages = self.get_messages(session_id)
+        rows = self.repository.get_messages(
+            session_id, limit=limit + 1 if limit else None, before_seq=before_seq
+        )
+        if limit and len(rows) > limit:
+            rows = rows[1:]
+            session.next_before_seq = rows[0]["seq"]
+        session.messages = [self._message_row_to_model(row) for row in rows]
         session.inputs = [
             ChatInput.model_validate(item) for item in self.repository.list_inputs(session_id)
         ]
@@ -86,6 +94,20 @@ class ChatSessionStore:
     def get_messages(self, session_id: str) -> list[ChatSessionMessage]:
         self.get_session(session_id)
         return [self._message_row_to_model(row) for row in self.repository.get_messages(session_id)]
+
+    def context_messages(self, session_id: str, user_id: str) -> list[ChatSessionMessage]:
+        from app.config import get_effective_settings
+        from app.constants.agent import MAX_HISTORY_CHARS, MAX_HISTORY_MESSAGES
+
+        settings = get_effective_settings(user_id)
+        limit = max(2, min(MAX_HISTORY_MESSAGES, settings.agent_max_context_turns * 2))
+        chars = (
+            min(MAX_HISTORY_CHARS, settings.agent_max_context_tokens * 4)
+            if settings.agent_max_context_tokens > 0
+            else MAX_HISTORY_CHARS
+        )
+        rows = self.repository.get_messages(session_id, limit=limit, char_budget=chars)
+        return [self._message_row_to_model(row) for row in rows]
 
     def append_message(
         self,

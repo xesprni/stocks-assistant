@@ -8,10 +8,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from app.config import get_settings
+from app.constants.security import AUTH_COOKIE_PATH, BROWSER_AUTH_HEADER, REFRESH_COOKIE
 from app.constants.security import (
     AVATAR_DATA_URL_PREFIXES as AVATAR_DATA_URL_PREFIXES,
 )
@@ -28,6 +30,7 @@ from app.constants.security import (
     MAX_AVATAR_BYTES as MAX_AVATAR_BYTES,
 )
 from app.core.app_store import PERMISSION_DESCRIPTIONS, get_app_store
+from app.core.orm.repositories.identity import SetupAlreadyCompletedError
 from app.core.security import (
     ACCESS_TOKEN_MINUTES,
     LOGIN_SESSION_DAYS,
@@ -131,9 +134,58 @@ def _token_response(
     )
 
 
+def _browser_mode(request: Request) -> bool:
+    if request.headers.get(BROWSER_AUTH_HEADER) != "cookie":
+        return False
+    origin = request.headers.get("origin")
+    if origin and (
+        urlsplit(origin).netloc.lower() != request.headers.get("host", "").lower()
+        or urlsplit(origin).scheme
+        not in ({"https"} if request.scope["scheme"] == "https" else {"http", "https"})
+    ):
+        raise HTTPException(status_code=HTTPStatus.FORBIDDEN, detail="Invalid request origin")
+    return True
+
+
+def _deliver_tokens(
+    tokens: AuthTokenResponse, request: Request, response: Response
+) -> AuthTokenResponse:
+    response.headers["Cache-Control"] = "no-store"
+    if _browser_mode(request):
+        # 本地 HTTP 调试使用回环地址；其他主机上的刷新凭据仅随 HTTPS 传输。
+        secure = (
+            request.scope["scheme"] == "https"
+            or request.headers.get("origin", "").startswith("https://")
+            or request.url.hostname
+            not in {
+                "localhost",
+                "127.0.0.1",
+                "::1",
+            }
+        )
+        response.set_cookie(
+            REFRESH_COOKIE,
+            tokens.refresh_token,
+            httponly=True,
+            secure=secure,
+            samesite="strict",
+            path=AUTH_COOKIE_PATH,
+            max_age=REFRESH_TOKEN_DAYS * 86400,
+        )
+        return tokens.model_copy(update={"refresh_token": ""})
+    return tokens
+
+
+def _refresh_credential(request: Request, body_token: str) -> str:
+    if _browser_mode(request):
+        return request.cookies.get(REFRESH_COOKIE) or body_token
+    return body_token
+
+
 def _issue_login_tokens(
     user: dict,
     http_request: Request,
+    response: Response,
     *,
     device_id: str | None = None,
     audit_action: str,
@@ -152,7 +204,9 @@ def _issue_login_tokens(
     refresh_token, _ = create_refresh_token(user["id"], session_id=session["id"], **metadata)
     _enforce_device_limit(user["id"], session["id"])
     get_app_store().audit(user["id"], audit_action, "users", audit_details)
-    return _token_response(user, refresh_token, session_id=session["id"])
+    return _deliver_tokens(
+        _token_response(user, refresh_token, session_id=session["id"]), http_request, response
+    )
 
 
 def _record_response(record: dict, *, current_session_id: str | None = None) -> LoginRecordResponse:
@@ -253,12 +307,17 @@ def _enforce_device_limit(user_id: str, session_id: str) -> None:
 
 
 @router.get("/setup/status", response_model=SetupStatusResponse)
-def setup_status() -> SetupStatusResponse:
-    return SetupStatusResponse(setup_required=not get_app_store().has_users())
+def setup_status(request: Request, response: Response) -> SetupStatusResponse:
+    response.headers["Cache-Control"] = "no-store"
+    return SetupStatusResponse(
+        setup_required=not get_app_store().has_users(),
+        browser_session=bool(request.cookies.get(REFRESH_COOKIE)),
+    )
 
 
 @router.post("/setup", response_model=AuthTokenResponse)
-def setup(request: SetupRequest, http_request: Request) -> AuthTokenResponse:
+def setup(request: SetupRequest, http_request: Request, response: Response) -> AuthTokenResponse:
+    _browser_mode(http_request)
     store = get_app_store()
     if store.has_users():
         raise HTTPException(
@@ -272,7 +331,10 @@ def setup(request: SetupRequest, http_request: Request) -> AuthTokenResponse:
             password_hash=hash_password(request.password),
             display_name=request.display_name,
             role_names=["admin"],
+            first_only=True,
         )
+    except SetupAlreadyCompletedError as exc:
+        raise HTTPException(status_code=HTTPStatus.CONFLICT, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
 
@@ -281,6 +343,7 @@ def setup(request: SetupRequest, http_request: Request) -> AuthTokenResponse:
     return _issue_login_tokens(
         user,
         http_request,
+        response,
         device_id=request.device_id,
         audit_action="auth.setup",
         audit_details={"permissions": list(PERMISSION_DESCRIPTIONS)},
@@ -288,7 +351,8 @@ def setup(request: SetupRequest, http_request: Request) -> AuthTokenResponse:
 
 
 @router.post("/dev-login", response_model=AuthTokenResponse)
-def dev_login(http_request: Request) -> AuthTokenResponse:
+def dev_login(http_request: Request, response: Response) -> AuthTokenResponse:
+    _browser_mode(http_request)
     if not _dev_auth_enabled():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Development auth is disabled"
@@ -327,44 +391,59 @@ def dev_login(http_request: Request) -> AuthTokenResponse:
 
     store.touch_login(user["id"])
     user = store.get_user_by_id(user["id"]) or user
-    return _issue_login_tokens(user, http_request, audit_action="auth.dev_login")
+    return _issue_login_tokens(user, http_request, response, audit_action="auth.dev_login")
 
 
 @router.post("/login", response_model=AuthTokenResponse)
-def login(request: LoginRequest, http_request: Request) -> AuthTokenResponse:
+def login(request: LoginRequest, http_request: Request, response: Response) -> AuthTokenResponse:
+    _browser_mode(http_request)
     with _two_factor_errors():
-        user = authenticate_user(request.username, request.password, request.two_factor_code)
+        user = authenticate_user(
+            request.username,
+            request.password,
+            request.two_factor_code,
+            source=request_ip(http_request),
+        )
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password"
         )
     return _issue_login_tokens(
-        user, http_request, device_id=request.device_id, audit_action="auth.login"
+        user, http_request, response, device_id=request.device_id, audit_action="auth.login"
     )
 
 
 @router.post("/refresh", response_model=AuthTokenResponse)
-def refresh(request: RefreshRequest, http_request: Request) -> AuthTokenResponse:
+def refresh(
+    request: RefreshRequest, http_request: Request, response: Response
+) -> AuthTokenResponse:
     try:
         access_token, refresh_token, user = refresh_tokens(
-            request.refresh_token,
+            _refresh_credential(http_request, request.refresh_token),
             user_agent=http_request.headers.get("user-agent", ""),
             ip_address=request_ip(http_request),
             device_id=resolve_device_id(request.device_id, request=http_request),
         )
     except AuthError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
-    return AuthTokenResponse(
+    tokens = AuthTokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
         expires_in=ACCESS_TOKEN_MINUTES * 60,
         user=UserPublic.model_validate(public_user(user)),
     )
 
+    return _deliver_tokens(tokens, http_request, response)
+
 
 @router.post("/logout")
-def logout(request: LogoutRequest) -> StatusResponse:
-    record = get_app_store().get_refresh_token(hash_refresh_token(request.refresh_token))
+def logout(request: LogoutRequest, http_request: Request, response: Response) -> StatusResponse:
+    token = _refresh_credential(http_request, request.refresh_token)
+    if _browser_mode(http_request):
+        response.delete_cookie(
+            REFRESH_COOKIE, path=AUTH_COOKIE_PATH, httponly=True, samesite="strict"
+        )
+    record = get_app_store().get_refresh_token(hash_refresh_token(token))
     if record and not record.get("revoked_at"):
         if record.get("session_id"):
             get_app_store().revoke_login_session(record["session_id"])

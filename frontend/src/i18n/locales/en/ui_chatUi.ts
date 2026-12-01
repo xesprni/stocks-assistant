@@ -1,4 +1,6 @@
 export default {
+  loadEarlier: "Load earlier messages",
+  retryEarlier: "Retry loading earlier messages",
   "title": "AI Chat",
   "greeting": "What are you researching today, {name}?",
   "greetingAnonymous": "What are you researching today?",

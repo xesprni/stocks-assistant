@@ -47,11 +47,12 @@ def longbridge_config(settings: Any = None, *, localize: bool = True):
     from app.config import get_settings
 
     settings = settings or get_settings()
-    language_options = {}
+    options: dict[str, Any] = {}
     if localize:
-        language_options["language"] = (
-            Language.EN if content_language(settings) == "en" else Language.ZH_CN
-        )
+        options["language"] = Language.EN if content_language(settings) == "en" else Language.ZH_CN
+    else:
+        # 夜盘必须在建立共享行情连接前启用，对所有认证入口使用同一设置。
+        options["enable_overnight"] = True
     if getattr(settings, "longbridge_auth_mode", "apikey") == "oauth":
         from app.core.market.longbridge_oauth import get_oauth
 
@@ -59,7 +60,7 @@ def longbridge_config(settings: Any = None, *, localize: bool = True):
             get_oauth(settings),
             http_url=settings.longbridge_http_url or None,
             quote_ws_url=settings.longbridge_quote_ws_url or None,
-            **language_options,
+            **options,
         )
     if (
         settings.longbridge_app_key
@@ -72,12 +73,10 @@ def longbridge_config(settings: Any = None, *, localize: bool = True):
             settings.longbridge_access_token,
             http_url=settings.longbridge_http_url or None,
             quote_ws_url=settings.longbridge_quote_ws_url or None,
-            **language_options,
+            **options,
         )
     try:
-        environment_config = Config.from_apikey_env()
-        if not localize:
-            return environment_config
+        Config.from_apikey_env()
 
         # SDK 先加载 .env、校验凭据并保留其可选参数默认行为。Rust 加载的环境
         # 不会同步到 Python os.environ，因此只读解析同一文件来获取显式凭据。
@@ -93,7 +92,7 @@ def longbridge_config(settings: Any = None, *, localize: bool = True):
             environment.get(f"LONGBRIDGE_{key}", environment.get(f"LONGPORT_{key}"))
             for key in ("APP_KEY", "APP_SECRET", "ACCESS_TOKEN")
         ]
-        return Config.from_apikey(*credentials, **language_options)
+        return Config.from_apikey(*credentials, **options)
     except Exception as exc:
         raise LongbridgeUnavailableError(
             "Longbridge credentials are not configured. Set LONGBRIDGE_APP_KEY, "

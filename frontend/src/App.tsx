@@ -141,7 +141,7 @@ function ConsoleApp({ userId }: { userId: string }) {
   const configAutosaveRef = useRef<ReturnType<typeof createConfigAutosave> | null>(null);
   const persistConfigRef = useRef(persistConfigChanges);
   persistConfigRef.current = persistConfigChanges;
-  const chatHistory = useConversations();
+  const chatHistory = useConversations(auth.can("chat:read") && page === "overview" && (!isMobileViewport || dashboardChatDrawerOpen));
   const confirmDialog = useConfirmDialog();
   const language = normalizeLanguage(draft?.app_language ?? config?.app_language);
   useThemeColor(draft?.app_theme_color ?? config?.app_theme_color);

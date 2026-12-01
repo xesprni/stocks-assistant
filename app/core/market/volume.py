@@ -15,7 +15,7 @@ from functools import partial
 from http import HTTPStatus
 from io import StringIO
 from itertools import islice, zip_longest
-from threading import Lock
+from threading import Event, Lock
 from time import monotonic
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
@@ -62,6 +62,11 @@ if TYPE_CHECKING:
     from app.core.orm.repositories.app_config import AppConfigRepository
 
 logger = logging.getLogger("stocks-assistant.market.volume")
+
+
+_refresh_pool = ThreadPoolExecutor(
+    max_workers=len(VolumeMarket) + 1, thread_name_prefix="market-refresh"
+)
 
 
 class MarketVolumeUnavailableError(RuntimeError):
@@ -153,6 +158,7 @@ def _cboe_post_close(client: httpx.Client, day: date | None = None) -> _CboeSnap
 
 @dataclass
 class _CboeCloseCache:
+    pending: Event | None = None
     lock: Lock = field(default_factory=Lock)
     snapshot: _CboeSnapshot | None = None
     checked_day: date | None = None
@@ -168,40 +174,26 @@ class _CboeCloseCache:
         if archived >= through:
             return history
 
+        cold = False
         with self.lock:
-            if self.checked_day != through or monotonic() >= self.expires_at:
-                try:
-                    with httpx.Client(
-                        timeout=MARKET_VOLUME_TIMEOUT_SECONDS, follow_redirects=True
-                    ) as client:
-                        latest = _cboe_post_close(client)
-                        if through < now.date() and (
-                            latest is None or latest.as_of.date() > through
-                        ):
-                            latest = _cboe_post_close(client, through)
-                    # 延迟返回的老快照不能覆盖已展示的盘后金额。
-                    if (
-                        latest is not None
-                        and latest.as_of <= now
-                        and (self.snapshot is None or latest.as_of >= self.snapshot.as_of)
-                    ):
-                        self.snapshot = latest
-                except (
-                    httpx.HTTPError,
-                    ValueError,
-                    InvalidOperation,
-                    LookupError,
-                    TypeError,
-                ) as exc:
-                    logger.warning("Cboe post-close turnover unavailable: %s", exc)
-                    self.failed = True
+            expired = self.checked_day != through or monotonic() >= self.expires_at
+            pending = self.pending
+            if expired and pending is None:
+                pending = self.pending = Event()
+                if self.snapshot is not None:
+                    _refresh_pool.submit(self._refresh, now, through, pending)
+                    history.stale = True
                 else:
-                    self.failed = False
-                self.checked_day = through
-                ttl = MARKET_VOLUME_RETRY_SECONDS if self.failed else CBOE_SUMMARY_CACHE_SECONDS
-                self.expires_at = monotonic() + ttl
-            if self.failed:
+                    cold = True
+            elif pending is not None:
                 history.stale = True
+        if pending is not None and self.snapshot is None:
+            if cold:
+                self._refresh(now, through, pending)
+            else:
+                pending.wait()
+        with self.lock:
+            history.stale = history.stale or self.failed or self.pending is not None
             snapshot = self.snapshot
             if snapshot is not None and archived < snapshot.as_of.date() <= through:
                 point = MarketTurnoverPoint(
@@ -211,6 +203,34 @@ class _CboeCloseCache:
                 history.preliminary_as_of = snapshot.as_of
                 history.source_url = CBOE_MARKET_SUMMARY_URL
         return history
+
+    def _refresh(self, now: datetime, through: date, done: Event) -> None:
+        latest = None
+        failed = True
+        try:
+            with httpx.Client(
+                timeout=MARKET_VOLUME_TIMEOUT_SECONDS, follow_redirects=True
+            ) as client:
+                latest = _cboe_post_close(client)
+                if through < now.date() and (latest is None or latest.as_of.date() > through):
+                    latest = _cboe_post_close(client, through)
+            failed = False
+        except (httpx.HTTPError, ValueError, InvalidOperation, LookupError, TypeError) as exc:
+            logger.warning("Cboe post-close turnover unavailable: %s", exc)
+        finally:
+            with self.lock:
+                if (
+                    latest is not None
+                    and latest.as_of <= now
+                    and (self.snapshot is None or latest.as_of >= self.snapshot.as_of)
+                ):
+                    self.snapshot = latest
+                self.failed, self.checked_day = failed, through
+                self.expires_at = monotonic() + (
+                    MARKET_VOLUME_RETRY_SECONDS if failed else CBOE_SUMMARY_CACHE_SECONDS
+                )
+                self.pending = None
+                done.set()
 
 
 def _hk_board_archives(client: httpx.Client, archive: str) -> Iterator[dict[date, _TradingTotals]]:
@@ -393,6 +413,7 @@ def _cn_volumes(client: httpx.Client, now: datetime) -> dict[date, _TradingTotal
 
 @dataclass
 class _MarketCache:
+    pending: Event | None = None
     lock: Lock = field(default_factory=Lock)
     expires_at: float = 0
     requested: int = 0
@@ -448,48 +469,76 @@ class MarketVolumeService:
     def _history(self, market: VolumeMarket, limit: int) -> MarketTradingHistory:
         if not 1 <= limit <= MARKET_VOLUME_SESSIONS:
             raise ValueError("Invalid market volume history length")
-        # 数据是公开的市场统计；每个市场合并并发刷新，慢来源不阻塞其他市场。
         cache = self._markets[market]
-        with cache.lock:
-            requested = (
-                max(cache.requested, limit) if market == VolumeMarket.HK else MARKET_VOLUME_SESSIONS
-            )
-            extend = (
-                cache.response is not None
-                and not cache.response.stale
-                and requested > cache.requested
-            )
-            if monotonic() >= cache.expires_at or extend:
-                try:
-                    response = self._load(market, requested)
-                    if not response.points and cache.response and cache.response.points:
-                        raise ValueError("Missing published market volumes")
-                except (
-                    httpx.HTTPError,
-                    ValueError,
-                    InvalidOperation,
-                    LookupError,
-                    TypeError,
-                    csv.Error,
-                ) as exc:
-                    logger.warning("Market volume unavailable for %s: %s", market, exc)
+        while True:
+            with cache.lock:
+                requested = (
+                    max(cache.requested, limit)
+                    if market == VolumeMarket.HK
+                    else MARKET_VOLUME_SESSIONS
+                )
+                current = cache.response
+                extend = current is not None and not current.stale and requested > cache.requested
+                expired = monotonic() >= cache.expires_at
+                pending = cache.pending
+                if not expired and not extend and pending is None:
+                    if current is None:
+                        raise MarketVolumeUnavailableError(market.value)
+                    break
+                leader = pending is None
+                if pending is None:
+                    pending = cache.pending = Event()
+                # 热缓存立即返回原采集时间与 stale 标记；只有首次加载或扩展历史必须等结果。
+                if current is not None and not extend:
+                    if leader:
+                        _refresh_pool.submit(
+                            self._refresh_history, market, requested, cache, pending
+                        )
+                    current = current.model_copy(update={"stale": True})
+                    break
+            if leader:
+                self._refresh_history(market, requested, cache, pending)
+            else:
+                pending.wait()
+        if len(current.points) <= limit:
+            return current
+        return current.model_copy(update={"points": current.points[-limit:]})
+
+    def _refresh_history(
+        self, market: VolumeMarket, requested: int, cache: _MarketCache, done: Event
+    ) -> None:
+        response = None
+        try:
+            response = self._load(market, requested)
+            if not response.points and cache.response and cache.response.points:
+                raise ValueError("Missing published market volumes")
+            if market == VolumeMarket.CN:
+                self._save_cn_snapshot(response)
+        except (
+            httpx.HTTPError,
+            ValueError,
+            InvalidOperation,
+            LookupError,
+            TypeError,
+            csv.Error,
+        ) as exc:
+            logger.warning("Market volume unavailable for %s: %s", market, exc)
+            response = None
+        finally:
+            previous = cache.response
+            if response is None and previous is None and market == VolumeMarket.CN:
+                previous = self._restore_cn_snapshot()
+            with cache.lock:
+                if response is None:
+                    cache.response = (
+                        previous.model_copy(update={"stale": True}) if previous else None
+                    )
                     cache.expires_at = monotonic() + MARKET_VOLUME_RETRY_SECONDS
-                    if market == VolumeMarket.CN and cache.response is None:
-                        cache.response = self._restore_cn_snapshot()
-                    if cache.response is None:
-                        raise MarketVolumeUnavailableError(market.value) from exc
-                    cache.response = cache.response.model_copy(update={"stale": True})
                 else:
-                    cache.response = response
-                    if market == VolumeMarket.CN:
-                        self._save_cn_snapshot(response)
-                    cache.requested = requested
+                    cache.response, cache.requested = response, requested
                     cache.expires_at = monotonic() + MARKET_VOLUME_CACHE_SECONDS
-            if cache.response is None:
-                raise MarketVolumeUnavailableError(market.value)
-            if len(cache.response.points) <= limit:
-                return cache.response
-            return cache.response.model_copy(update={"points": cache.response.points[-limit:]})
+                cache.pending = None
+                done.set()
 
     def _load(self, market: VolumeMarket, limit: int) -> MarketTradingHistory:
         now = datetime.now(UTC)

@@ -7,7 +7,6 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from cryptography.fernet import Fernet
 from sqlalchemy.orm import Session
 
 from app.core.app_store_defs import CONFIG_ENCRYPTION_KEY, JWT_SECRET_KEY, app_db_path, utc_now
@@ -25,6 +24,7 @@ from app.core.orm.repositories.integrations import IntegrationRepository
 from app.core.orm.repositories.legacy_app_data import LegacyAppDataMigrator
 from app.core.orm.repositories.login_sessions import LoginSessionRepository
 from app.core.orm.repositories.two_factor import TwoFactorRepository
+from app.core.orm.secret_key import initialize_key
 
 
 class AppStoreRepository:
@@ -50,6 +50,10 @@ class AppStoreRepository:
     def _init_seed_data(self) -> None:
         # 角色、密钥和旧配置迁移共用一个事务，任一步失败都回滚首次初始化。
         with session_scope(self.session_factory) as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            session.connection().exec_driver_sql("PRAGMA secure_delete = ON")
+            legacy_key = self.get_system_value(CONFIG_ENCRYPTION_KEY, session=session) is not None
+            self.config.cipher = initialize_key(self.db_path, session)
             self.identity._seed_rbac(session)
             if not self.get_system_value(JWT_SECRET_KEY, session=session):
                 session.add(
@@ -57,17 +61,14 @@ class AppStoreRepository:
                         key=JWT_SECRET_KEY, value=secrets.token_urlsafe(48), updated_at=utc_now()
                     )
                 )
-            if not self.get_system_value(CONFIG_ENCRYPTION_KEY, session=session):
-                session.add(
-                    SystemKV(
-                        key=CONFIG_ENCRYPTION_KEY,
-                        value=Fernet.generate_key().decode("ascii"),
-                        updated_at=utc_now(),
-                    )
-                )
             session.flush()
+            self.jwt_secret = self.get_system_value(JWT_SECRET_KEY, session=session)
             self.config._migrate_plaintext_secrets(session)
             self.config._migrate_subagent_roles_from_config(session)
+        if legacy_key:
+            # 旧密钥所在页已清零，迁移提交后尽早截断本库的旧 WAL 帧。
+            with self.engine.connect() as conn:
+                conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def get_system_value(self, key: str, *, session: Session | None = None) -> str | None:
         return self.config.get_system_value(key, session=session)
@@ -130,6 +131,7 @@ class AppStoreRepository:
         password_hash: str,
         *,
         display_name: str = "",
+        first_only: bool = False,
         avatar_base64: str = "",
         role_names: Iterable[str] | None = None,
         is_active: bool = True,
@@ -138,6 +140,7 @@ class AppStoreRepository:
             username,
             password_hash,
             display_name=display_name,
+            first_only=first_only,
             avatar_base64=avatar_base64,
             role_names=role_names,
             is_active=is_active,

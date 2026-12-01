@@ -6,6 +6,7 @@ import { TECHNICAL_ACTIVE_TAB_STORAGE_KEY } from "@/components/charts/technical-
 import { DEFAULT_MA_PERIODS, MA_PERIODS, MA_SELECTION_STORAGE_KEY, OVERLAY_INDICATORS, SUB_INDICATORS, technicalCopy, type IndicatorKey, type MAPeriod, type Props } from "@/components/charts/technical-settings";
 import { useIsDark } from "@/components/charts/useNativeChartTheme";
 import { readStoredValue, writeStoredValue } from "@/lib/local-storage";
+import type { ChartSession } from "@/types/market";
 import { BarChart2 } from "lucide-react";
 import {
   useEffect,
@@ -14,7 +15,7 @@ import {
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
-export default function TechnicalAnalysis({ language, symbol, onSymbolChange, onBack, embedded = false }: Props) {
+export default function TechnicalAnalysis({ language, symbol, onSymbolChange, onBack, embedded = false, showSessionPicker = false }: Props) {
   const copy = technicalCopy[language];
   const isDark = useIsDark();
   const [displayName, setDisplayName] = useState("");
@@ -36,6 +37,9 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
   const [activeTab, setActiveTab] = useState<"kline" | "intraday" | "capital">(() =>
     readStoredValue(TECHNICAL_ACTIVE_TAB_STORAGE_KEY, ["kline", "intraday", "capital"], "kline"),
   );
+  const [selectedSession, setSelectedSession] = useState<ChartSession>("intraday");
+  const supportsExtended = symbol.toUpperCase().endsWith(".US");
+  const chartSession = supportsExtended ? (showSessionPicker ? selectedSession : "all") : "intraday";
 
   useEffect(() => {
     if (!displayName && symbol) setDisplayName(symbol);
@@ -118,7 +122,7 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
           <div className="technical-tab-bar flex shrink-0 items-center gap-2 border-b border-border bg-background px-3">
             <div className="flex h-9 items-center gap-1 border-b border-border/70">
               <button
-                onClick={() => setActiveTab("kline")}
+                onClick={() => { setActiveTab("kline"); setSelectedSession("intraday"); }}
                 className={`h-9 border-b-2 px-3 text-[11px] font-medium transition-colors ${activeTab === "kline"
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground"
@@ -145,6 +149,21 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
                 {copy.capitalFlow}
               </button>
             </div>
+            {showSessionPicker && supportsExtended && activeTab !== "capital" && (
+              <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="hidden sm:inline">{copy.sessionLabel}</span>
+                <select aria-label={copy.sessionLabel} value={chartSession}
+                  className="h-8 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground focus-visible:outline-ring"
+                  onChange={(event) => {
+                    setSelectedSession(event.currentTarget.value as ChartSession);
+                    setActiveTab("intraday");
+                  }}>
+                  {(["intraday", "pre", "post", "overnight", "all"] as const).map((session) => (
+                    <option key={session} value={session}>{copy.sessions[session]}</option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
 
           {activeTab === "kline" ? (
@@ -206,6 +225,8 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
           ) : activeTab === "intraday" ? (
             /* Intraday mode */
             <IntradayCharts
+              key={symbol}
+              selection={chartSession}
               symbol={symbol}
               copy={copy}
               language={language}

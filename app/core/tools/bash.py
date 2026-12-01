@@ -6,9 +6,11 @@
 import logging
 import math
 import os
+import selectors
 import signal
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
 from app.constants.tools import (
@@ -17,8 +19,10 @@ from app.constants.tools import (
 from app.constants.tools import (
     MAX_LINES as MAX_LINES,
 )
+from app.constants.tools import SHELL_MAX_TIMEOUT_SECONDS
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.call_context import AgentCancelledError, ToolCallContext
+from app.core.tools.process_sandbox import sandboxed_argv
 
 logger = logging.getLogger("stocks-assistant.tools.bash")
 
@@ -57,71 +61,67 @@ class BashTool(BaseTool):
         command = args.get("command", "").strip()
         try:
             timeout = float(args.get("timeout", self.default_timeout))
-            if not math.isfinite(timeout) or timeout <= 0:
+            if not math.isfinite(timeout) or timeout <= 0 or timeout > SHELL_MAX_TIMEOUT_SECONDS:
                 raise ValueError
         except (TypeError, ValueError):
             return ToolResult.fail("Error: timeout must be a finite positive number")
         if not command:
             return ToolResult.fail("Error: command is required")
-        dangerous = ["rm -rf /", "rm -rf /*", "shutdown", "reboot", "mkfs", "dd if=/dev/zero"]
-        if any(p in command.lower() for p in dangerous):
-            return ToolResult.fail("Safety: command blocked")
         process = None
         try:
             context.raise_if_cancelled()
+            cwd = str(Path(self.cwd).resolve(strict=True))
+            argv = sandboxed_argv(["/bin/bash", "--noprofile", "--norc", "-c", command], cwd)
             process = subprocess.Popen(
-                command,
-                shell=True,
-                cwd=self.cwd,
+                argv,
+                cwd=cwd,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                start_new_session=os.name == "posix",
+                stderr=subprocess.STDOUT,
+                env={"HOME": cwd, "PATH": "/usr/bin:/bin", "LANG": "C"},
+                start_new_session=True,
             )
             deadline = time.monotonic() + timeout
-            while True:
-                context.raise_if_cancelled()
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise subprocess.TimeoutExpired(command, timeout)
-                try:
-                    stdout, stderr = process.communicate(timeout=min(0.1, remaining))
-                    break
-                except subprocess.TimeoutExpired:
-                    continue
-            context.raise_if_cancelled()
-            output = stdout
-            if stderr:
-                output += ("\n" + stderr) if stdout else stderr
-            lines = output.split("\n")
-            if len(lines) > MAX_LINES:
-                lines = lines[-MAX_LINES:]
-                output = "\n".join(lines) + f"\n\n[Truncated: showing last {MAX_LINES} lines]"
-            total_bytes = len(output.encode("utf-8"))
-            if total_bytes > MAX_BYTES:
-                output = output[-MAX_BYTES:] + f"\n\n[Truncated to {MAX_BYTES} bytes]"
+            retained = bytearray()
+            total = 0
+            assert process.stdout
+            with process.stdout, selectors.DefaultSelector() as selector:
+                selector.register(process.stdout, selectors.EVENT_READ)
+                while True:
+                    context.raise_if_cancelled()
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    if not selector.select(min(remaining, 0.1)):
+                        continue
+                    chunk = os.read(process.stdout.fileno(), MAX_BYTES)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    retained.extend(chunk)
+                    del retained[:-MAX_BYTES]
+            process.wait(timeout=max(0, deadline - time.monotonic()))
+            output = retained.decode("utf-8", "replace")
+            lines = output.splitlines(keepends=True)
+            output = "".join(lines[-MAX_LINES:])
+            if total > MAX_BYTES or len(lines) > MAX_LINES:
+                output += "\n[Truncated output]"
             if process.returncode != 0:
                 return ToolResult.fail({"output": output, "exit_code": process.returncode})
             return ToolResult.success({"output": output, "exit_code": process.returncode})
         except AgentCancelledError:
-            if process is not None:
-                _stop_process_group(process)
             raise
         except subprocess.TimeoutExpired:
-            if process is not None:
-                _stop_process_group(process)
             return ToolResult.fail(f"Command timed out after {timeout}s")
         except Exception as e:
             return ToolResult.fail(f"Error: {e}")
 
         finally:
-            if process is not None and process.poll() is None:
+            if process is not None:
                 _stop_process_group(process)
 
 
-def _stop_process_group(process: subprocess.Popen[str]) -> None:
+def _stop_process_group(process: subprocess.Popen) -> None:
     """停止整个 shell 进程组，避免只杀 shell 后遗留继续写文件的子进程。"""
     try:
         if os.name == "posix":
@@ -131,7 +131,7 @@ def _stop_process_group(process: subprocess.Popen[str]) -> None:
     except ProcessLookupError:
         pass
     try:
-        process.communicate(timeout=0.3)
+        process.wait(timeout=0.3)
     except subprocess.TimeoutExpired:
         pass
     finally:
@@ -143,4 +143,4 @@ def _stop_process_group(process: subprocess.Popen[str]) -> None:
                 process.kill()
         except ProcessLookupError:
             pass
-        process.communicate()
+        process.wait()

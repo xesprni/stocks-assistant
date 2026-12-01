@@ -36,6 +36,10 @@ class RoleAlreadyExistsError(ValueError):
     """A create-only role request found an existing name."""
 
 
+class SetupAlreadyCompletedError(ValueError):
+    """首次管理员已被其他请求创建。"""
+
+
 class UsernameAlreadyExistsError(ValueError):
     """The login name is already registered."""
 
@@ -96,6 +100,7 @@ class IdentityRepository:
         password_hash: str,
         *,
         display_name: str = "",
+        first_only: bool = False,
         avatar_base64: str = "",
         role_names: Iterable[str] | None = None,
         is_active: bool = True,
@@ -104,6 +109,10 @@ class IdentityRepository:
         user_id = str(uuid.uuid4())
         roles = list(role_names or ["user"])
         with session_scope(self.session_factory) as session:
+            if first_only:
+                session.execute(text("BEGIN IMMEDIATE"))
+                if session.scalar(select(User.id).limit(1)):
+                    raise SetupAlreadyCompletedError("Setup has already been completed")
             user = User(
                 id=user_id,
                 username=username.strip(),
@@ -132,6 +141,31 @@ class IdentityRepository:
                     .on_conflict_do_nothing(index_elements=[UserRole.user_id, UserRole.role_id])
                 )
         return self.get_user_by_id(user_id) or {}
+
+    def get_auth_identity(self, user_id: str) -> dict[str, Any] | None:
+        # 每次授权使用当前角色，查询不加载头像或密码散列。
+        with session_scope(self.session_factory) as session:
+            rows = session.execute(
+                select(User.username, User.display_name, Role.name, RolePermission.permission_key)
+                .select_from(User)
+                .outerjoin(UserRole, User.id == UserRole.user_id)
+                .outerjoin(Role, Role.id == UserRole.role_id)
+                .outerjoin(RolePermission, RolePermission.role_id == Role.id)
+                .where(User.id == user_id, User.is_active == 1)
+            ).all()
+            if not rows:
+                return None
+            permissions = {permission for _, _, _, permission in rows if permission}
+            if "*" in permissions:
+                permissions.update(PERMISSION_DESCRIPTIONS)
+            return {
+                "id": user_id,
+                "is_active": True,
+                "username": rows[0][0],
+                "display_name": rows[0][1],
+                "roles": sorted({role for _, _, role, _ in rows if role}),
+                "permissions": sorted(permissions),
+            }
 
     def get_user_by_username(self, username: str) -> dict[str, Any] | None:
         with session_scope(self.session_factory) as session:

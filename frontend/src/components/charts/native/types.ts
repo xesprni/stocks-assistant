@@ -23,7 +23,7 @@ export interface NativeChartPane {
   label?: string;
   heightWeight: number;
   centerValue?: number;
-  intraday?: { previousClose: number | null; priceSeriesId: string };
+  intraday?: { previousClose: number | null; priceSeriesId: string; priceSeriesIds?: string[] };
   zeroBased?: boolean;
   valueAxis?: {
     range: { min: number; max: number };

@@ -227,7 +227,9 @@ export function NativeStockChart({
       const visible = viewportCount(current);
       const prepended = prev.last === last && times.length > prev.length;
       const appended = prev.first === first && times.length > prev.length && prev.last !== last;
-      if (prepended) {
+      if (dataRef.current.panes[0]?.intraday && current.from === 0 && current.to === prev.length - 1) {
+        viewportRef.current = { from: 0, to: times.length - 1 };
+      } else if (prepended) {
         const added = times.length - prev.length;
         viewportRef.current = { from: current.from + added, to: current.to + added };
       } else if (appended && prev.length - 1 - current.to <= 2) {
@@ -309,8 +311,8 @@ export function NativeStockChart({
     const index = clamp(Math.round(mapper.xToIndex(x)), 0, current.times.length - 1);
     if (current.sessionAxis) {
       const intraday = current.panes.find((pane) => pane.intraday)?.intraday;
-      const price = current.series.find((item) => item.id === intraday?.priceSeriesId);
-      if (price && !price.points[index]) {
+      const ids = intraday?.priceSeriesIds ?? (intraday ? [intraday.priceSeriesId] : []);
+      if (ids.length && !current.series.some((item) => ids.includes(item.id) && item.points[index])) {
         crosshairRef.current = null;
         setTooltipState(null);
         return;

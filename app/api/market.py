@@ -1,6 +1,7 @@
 """Market dashboard API — index quotes, watchlist quotes, and config."""
 
 from http import HTTPStatus
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -146,6 +147,7 @@ def get_candlesticks(
 def get_intraday(
     symbol: str,
     since: int | None = None,
+    trade_sessions: Literal["intraday", "all"] = "intraday",
     current_user: CurrentUser = Depends(require_permissions(Permission.MARKET_READ)),
 ) -> IntradayResponse:
     """拉取今日分时数据。since 可用于增量返回指定时间戳后的数据。"""
@@ -154,6 +156,7 @@ def get_intraday(
         data = service.get_intraday(
             symbol,
             since=since,
+            trade_sessions="all" if trade_sessions == "all" else None,
             settings=get_effective_settings(current_user.id),
             include_session=True,
         )

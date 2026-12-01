@@ -6,12 +6,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, desc, func, select
+from sqlalchemy import delete, desc, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.app_store_defs import LOGIN_DEVICE_ONLINE_SECONDS, json_dumps, utc_now
 from app.core.orm.database import session_scope
-from app.core.orm.models.app import AuditEvent, LoginSession, RefreshToken, User
+from app.core.orm.models.app import AuditEvent, LoginSession, RefreshToken, User, UserTwoFactor
 
 
 def _parse_utc(value: str | None) -> datetime:
@@ -24,6 +24,24 @@ def _parse_utc(value: str | None) -> datetime:
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=UTC)
     return parsed.astimezone(UTC)
+
+
+def _revoke_device_sessions(db: Session, user_id: str, device_id: str, now: str) -> None:
+    # 先撤销当前设备的令牌，再标记会话；两个更新共享事务和相同的筛选范围。
+    active_device = (
+        LoginSession.user_id == user_id,
+        LoginSession.device_id == device_id,
+        LoginSession.revoked_at.is_(None),
+    )
+    db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.session_id.in_(select(LoginSession.id).where(*active_device)),
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
+    db.execute(update(LoginSession).where(*active_device).values(revoked_at=now))
 
 
 class LoginSessionRepository:
@@ -45,21 +63,7 @@ class LoginSessionRepository:
         clean_device_id = (device_id or session_id).strip()[:128] or session_id
         now = utc_now()
         with session_scope(self.session_factory) as session:
-            # 设备维度只保留一个活跃登录，避免同一浏览器反复登录显示成多台设备。
-            old_sessions = session.scalars(
-                select(LoginSession).where(
-                    LoginSession.user_id == user_id,
-                    LoginSession.device_id == clean_device_id,
-                    LoginSession.revoked_at.is_(None),
-                )
-            ).all()
-            for old_session in old_sessions:
-                old_session.revoked_at = now
-                for token in session.scalars(
-                    select(RefreshToken).where(RefreshToken.session_id == old_session.id)
-                ).all():
-                    if not token.revoked_at:
-                        token.revoked_at = now
+            _revoke_device_sessions(session, user_id, clean_device_id, now)
             session.add(
                 LoginSession(
                     id=session_id,
@@ -77,6 +81,87 @@ class LoginSessionRepository:
         if not login_session:
             raise RuntimeError("Failed to create login session")
         return login_session
+
+    def active_session(self, session_id: str, user_id: str) -> bool:
+        with session_scope(self.session_factory) as db:
+            return bool(
+                db.scalar(
+                    select(LoginSession.id).where(
+                        LoginSession.id == session_id,
+                        LoginSession.user_id == user_id,
+                        LoginSession.revoked_at.is_(None),
+                        LoginSession.expires_at > utc_now(),
+                    )
+                )
+            )
+
+    def rotate_refresh(
+        self,
+        old_hash: str,
+        new_hash: str,
+        *,
+        expires: datetime,
+        session_expires: datetime,
+        device_id: str,
+        user_agent: str,
+        ip_address: str,
+    ) -> tuple[str, str]:
+        with session_scope(self.session_factory) as db:
+            # 获取写锁后才验证、消费旧令牌和创建后继；任一步失败均回滚。
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            now = utc_now()
+            old = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == old_hash))
+            if old is None or old.revoked_at or _parse_utc(old.expires_at) <= datetime.now(UTC):
+                raise ValueError("Refresh token is invalid or expired")
+            if not db.scalar(select(User.is_active).where(User.id == old.user_id)):
+                raise ValueError("User is inactive or missing")
+            if old.session_id:
+                login = db.get(LoginSession, old.session_id)
+                if login and _parse_utc(login.expires_at) <= datetime.now(UTC):
+                    raise ValueError("Login session expired; please sign in again")
+                if not login or login.user_id != old.user_id or login.revoked_at:
+                    raise ValueError("Login session is no longer active")
+                login.last_seen_at = now
+                login.last_ip_address = ip_address[:100]
+                if user_agent:
+                    login.user_agent = user_agent[:500]
+                if device_id:
+                    login.device_id = device_id
+            else:
+                factor = db.get(UserTwoFactor, old.user_id)
+                if factor and factor.secret_encrypted:
+                    raise ValueError("Two-factor authentication requires a new login")
+                sid = str(uuid.uuid4())
+                if device_id:
+                    _revoke_device_sessions(db, old.user_id, device_id, now)
+                login = LoginSession(
+                    id=sid,
+                    user_id=old.user_id,
+                    device_id=device_id or sid,
+                    created_at=now,
+                    last_seen_at=now,
+                    expires_at=session_expires.isoformat(),
+                    ip_address=(ip_address or old.ip_address)[:100],
+                    last_ip_address=ip_address[:100],
+                    user_agent=(user_agent or old.user_agent)[:500],
+                )
+                db.add(login)
+                db.flush()
+            successor = str(uuid.uuid4())
+            db.add(
+                RefreshToken(
+                    id=successor,
+                    user_id=old.user_id,
+                    session_id=login.id,
+                    token_hash=new_hash,
+                    expires_at=min(expires, _parse_utc(login.expires_at)).isoformat(),
+                    created_at=now,
+                    user_agent=user_agent[:500],
+                    ip_address=ip_address[:100],
+                )
+            )
+            old.revoked_at, old.replaced_by = now, successor
+            return old.user_id, login.id
 
     def get_login_session(self, session_id: str) -> dict[str, Any] | None:
         with session_scope(self.session_factory) as session:

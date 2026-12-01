@@ -231,7 +231,12 @@ export function drawPaneLegend(
   index: number | null,
   theme: NativeChartTheme,
 ) {
-  const paneSeries = series.filter((item) => item.paneId === layout.id && item.title);
+  const paneSeries = series.filter((item) => {
+    if (item.paneId !== layout.id || !item.title) return false;
+    // 时段图例在图外可换行，画布只显示十字线所在时段的读数。
+    return !layout.intraday?.priceSeriesIds?.includes(item.id) ||
+      (index == null ? item.id === layout.intraday.priceSeriesId : !!item.points[index]);
+  });
   if (!layout.label && paneSeries.length === 0) return;
 
   ctx.save();
@@ -465,7 +470,7 @@ export function drawChart(
     if (!layout || !range) continue;
     if (item.type === "candlestick") drawCandles(ctx, layout, range, xForIndex, baseMapper.spacing, item, theme, from, to);
     if (item.type === "line") {
-      drawLinePath(ctx, layout, range, xForIndex, item, from, to, item === priceLine);
+      drawLinePath(ctx, layout, range, xForIndex, item, from, to, item === priceLine && !item.dashed);
     }
     if (item.type === "histogram") drawHistogram(ctx, layout, range, xForIndex, baseMapper.spacing, item, from, to);
   }

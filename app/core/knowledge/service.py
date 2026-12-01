@@ -9,9 +9,13 @@
 知识库目录结构：workspace/knowledge/**/*.md
 """
 
+import errno
 import logging
 import os
 import re
+import stat
+from contextlib import contextmanager, suppress
+from itertools import islice
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -20,8 +24,14 @@ import httpx
 from app.constants.common import OperationStatus
 from app.constants.knowledge import (
     KNOWLEDGE_FETCH_TIMEOUT_SECONDS,
+    MAX_KNOWLEDGE_DEPTH,
+    MAX_KNOWLEDGE_ENTRIES,
+    MAX_KNOWLEDGE_FILE_BYTES,
     MAX_KNOWLEDGE_FILENAME_CHARS,
+    MAX_KNOWLEDGE_GRAPH_BYTES,
+    MAX_KNOWLEDGE_LINKS,
     MAX_KNOWLEDGE_NAME_ATTEMPTS,
+    MAX_KNOWLEDGE_TITLE_BYTES,
 )
 from app.constants.knowledge import (
     MAX_KNOWLEDGE_CHARS as MAX_KNOWLEDGE_CHARS,
@@ -33,6 +43,7 @@ from app.constants.knowledge import (
     TEXT_EXTENSIONS as TEXT_EXTENSIONS,
 )
 from app.core.html_text import HTMLTextExtractor
+from app.core.public_http import fetch_public
 from app.schemas.knowledge import (
     KnowledgeContent,
     KnowledgeDirectory,
@@ -85,58 +96,121 @@ class KnowledgeService:
     def __init__(self, workspace_root: str):
         self.workspace_root = workspace_root
         self.knowledge_dir = os.path.join(workspace_root, "knowledge")
-        self.knowledge_path = Path(self.knowledge_dir).resolve()
+        self.knowledge_path = Path(self.knowledge_dir).absolute()
+
+    @contextmanager
+    def _directory(self, relative: Path, *, create: bool = False):
+        if (
+            relative.is_absolute()
+            or ".." in relative.parts
+            or len(relative.parts) > MAX_KNOWLEDGE_DEPTH
+        ):
+            raise ValueError("invalid knowledge directory")
+        # 目录描述符固定每一层；即使扫描后有目录被替换为链接，读写也不能离开工作区。
+        flags = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
+        fd = os.open(self.workspace_root, flags)
+        try:
+            for part in ("knowledge", *relative.parts):
+                if create:
+                    with suppress(FileExistsError):
+                        os.mkdir(part, mode=0o700, dir_fd=fd)
+                try:
+                    child = os.open(part, flags, dir_fd=fd)
+                except OSError as exc:
+                    if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
+                        raise ValueError("Invalid knowledge directory") from exc
+                    raise
+                os.close(fd)
+                fd = child
+            yield fd
+        finally:
+            os.close(fd)
+
+    def _entries(self):
+        remaining = MAX_KNOWLEDGE_ENTRIES
+
+        def walk(directory: Path):
+            nonlocal remaining
+            if remaining <= 0:
+                return
+            with self._directory(directory) as fd, os.scandir(fd) as entries:
+                names = sorted(islice(entries, remaining), key=lambda item: item.name)
+                remaining -= len(names)
+                for entry in names:
+                    if entry.name.startswith("."):
+                        continue
+                    rel = directory / entry.name
+                    try:
+                        if (
+                            entry.is_dir(follow_symlinks=False)
+                            and len(rel.parts) <= MAX_KNOWLEDGE_DEPTH
+                        ):
+                            yield rel, None
+                            yield from walk(rel)
+                        elif entry.name.endswith(".md") and entry.is_file(follow_symlinks=False):
+                            yield rel, entry.stat(follow_symlinks=False).st_size
+                    except (OSError, ValueError):
+                        continue
+
+        with suppress(FileNotFoundError, NotADirectoryError, ValueError):
+            yield from walk(Path("."))
+
+    def markdown_files(self):
+        for relative, size in self._entries():
+            if size is not None and size <= MAX_KNOWLEDGE_FILE_BYTES:
+                yield self.knowledge_path / relative
+
+    def _read(self, rel: Path, *, title: bool = False) -> str:
+        if rel.is_absolute() or ".." in rel.parts or not rel.name:
+            raise ValueError("invalid path")
+        with self._directory(rel.parent) as fd:
+            try:
+                handle = os.open(rel.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            except OSError as exc:
+                if isinstance(exc, FileNotFoundError):
+                    raise
+                raise ValueError("Invalid knowledge file") from exc
+            with os.fdopen(handle, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError("Invalid knowledge file")
+                if title:
+                    return (
+                        stream.readline(MAX_KNOWLEDGE_TITLE_BYTES)
+                        .decode("utf-8", "replace")
+                        .strip()
+                    )
+                if info.st_size > MAX_KNOWLEDGE_FILE_BYTES:
+                    raise ValueError("Knowledge file is too large")
+                data = stream.read(MAX_KNOWLEDGE_FILE_BYTES + 1)
+                if len(data) > MAX_KNOWLEDGE_FILE_BYTES:
+                    raise ValueError("Knowledge file is too large")
+                return data.decode("utf-8")
 
     def list_tree(self) -> KnowledgeTree:
-        """获取知识库目录树"""
-        if not os.path.isdir(self.knowledge_dir):
-            return KnowledgeTree(tree=[], stats=KnowledgeStats(pages=0, size=0), enabled=True)
-        stats = KnowledgeStats(pages=0, size=0)
-        root_files, tree = self._scan_dir(self.knowledge_dir, stats, is_root=True)
-        return KnowledgeTree(root_files=root_files, tree=tree, stats=stats, enabled=True)
-
-    def _scan_dir(
-        self, dir_path: str, stats: KnowledgeStats, is_root: bool = False
-    ) -> tuple[list[KnowledgeFileEntry], list[KnowledgeDirectory]]:
-        """递归扫描目录，返回文件列表和子目录树"""
-        files, children = [], []
-        for name in sorted(os.listdir(dir_path)):
-            if name.startswith("."):
-                continue
-            full = os.path.join(dir_path, name)
-            if os.path.isdir(full):
-                sub_files, sub_children = self._scan_dir(full, stats)
-                children.append(
-                    KnowledgeDirectory(dir=name, files=sub_files, children=sub_children)
-                )
-            elif name.endswith(".md"):
-                size = os.path.getsize(full)
-                stats.pages += 1
-                stats.size += size
-                title = name.replace(".md", "")
-                try:
-                    with open(full, encoding="utf-8") as f:
-                        first_line = f.readline().strip()
-                    if first_line.startswith("# "):
-                        title = first_line[2:].strip()
-                except Exception:
-                    pass
-                files.append(KnowledgeFileEntry(name=name, title=title, size=size))
-        return files, children
+        result = KnowledgeTree(
+            root_files=[], tree=[], stats=KnowledgeStats(pages=0, size=0), enabled=True
+        )
+        directories = {Path("."): (result.root_files, result.tree)}
+        for path, size in self._entries():
+            files, children = directories[path.parent]
+            if size is None:
+                directory = KnowledgeDirectory(dir=path.name, files=[], children=[])
+                children.append(directory)
+                directories[path] = (directory.files, directory.children)
+            else:
+                title = path.stem
+                with suppress(OSError, ValueError):
+                    first = self._read(path, title=True)
+                    if first.startswith("# "):
+                        title = first[2:].strip()
+                result.stats.pages += 1
+                result.stats.size += size
+                files.append(KnowledgeFileEntry(name=path.name, title=title, size=size))
+        return result
 
     def read_file(self, rel_path: str) -> KnowledgeContent:
-        """读取知识文件内容（含路径安全检查）"""
-        if not rel_path or ".." in rel_path:
-            raise ValueError("invalid path")
-        full_path = os.path.normpath(os.path.join(self.knowledge_dir, rel_path))
-        allowed = os.path.normpath(self.knowledge_dir)
-        if not full_path.startswith(allowed + os.sep) and full_path != allowed:
-            raise ValueError("path outside knowledge dir")
-        if not os.path.isfile(full_path):
-            raise FileNotFoundError(f"file not found: {rel_path}")
-        with open(full_path, encoding="utf-8") as f:
-            content = f.read()
-        return KnowledgeContent(content=content, path=rel_path)
+        return KnowledgeContent(content=self._read(Path(rel_path)), path=rel_path)
 
     def save_text_file(
         self,
@@ -154,18 +228,28 @@ class KnowledgeService:
 
         safe_name = self._markdown_filename(filename)
         rel_dir = self._safe_directory(directory)
-        rel_path = "/".join([p for p in [rel_dir, safe_name] if p])
-        full_path = self._unique_path(self._resolve_path(rel_path))
-        rel_saved = full_path.relative_to(self.knowledge_path).as_posix()
-
         title = Path(safe_name).stem.replace("-", " ").replace("_", " ").strip() or "Knowledge"
         document = self._format_markdown_document(
             title=title, content=content, source_url=source_url
         )
-        full_path.parent.mkdir(parents=True, exist_ok=True)
-        full_path.write_text(document, encoding="utf-8")
-
-        size = full_path.stat().st_size
+        data = document.encode("utf-8")
+        directory_path = Path(rel_dir)
+        with self._directory(directory_path, create=True) as fd:
+            for index in range(1, MAX_KNOWLEDGE_NAME_ATTEMPTS):
+                name = safe_name if index == 1 else f"{Path(safe_name).stem}-{index}.md"
+                try:
+                    handle = os.open(
+                        name, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY, 0o600, dir_fd=fd
+                    )
+                except FileExistsError:
+                    continue
+                with os.fdopen(handle, "wb") as stream:
+                    stream.write(data)
+                break
+            else:
+                raise ValueError("unable to allocate a unique filename")
+        rel_saved = (directory_path / name).as_posix()
+        size = len(data)
         logger.info("Saved knowledge file: %s", rel_saved)
         return KnowledgeSaveResponse(
             status=OperationStatus.OK, path=rel_saved, size=size, source=source_url
@@ -198,55 +282,13 @@ class KnowledgeService:
         return self.save_text_file(target_name, text, directory, source_url=final_url)
 
     def _fetch_url(self, url: str) -> tuple[str, bytes, str]:
-        with httpx.Client(timeout=KNOWLEDGE_FETCH_TIMEOUT_SECONDS, follow_redirects=True) as client:
-            try:
-                with client.stream(
-                    "GET", url, headers={"User-Agent": "stocks-assistant/knowledge-import"}
-                ) as response:
-                    response.raise_for_status()
-                    chunks: list[bytes] = []
-                    total = 0
-                    for chunk in response.iter_bytes():
-                        total += len(chunk)
-                        if total > MAX_URL_BYTES:
-                            raise ValueError(
-                                f"url content is too large; limit is {MAX_URL_BYTES} bytes"
-                            )
-                        chunks.append(chunk)
-                    return (
-                        response.headers.get("content-type", ""),
-                        b"".join(chunks),
-                        str(response.url),
-                    )
-            except httpx.HTTPError as exc:
-                raise ValueError(f"failed to fetch url: {exc}") from exc
-
-    def _resolve_path(self, rel_path: str) -> Path:
-        rel_path = rel_path.replace("\\", "/").strip().lstrip("/")
-        path = Path(rel_path)
-        if not rel_path or any(part in {"", ".", ".."} for part in path.parts):
-            raise ValueError("invalid path")
-        if path.suffix.lower() != ".md":
-            raise ValueError("knowledge files must be saved as .md")
-        self.knowledge_path.mkdir(parents=True, exist_ok=True)
-        full_path = (self.knowledge_path / path).resolve()
-        if os.path.commonpath([str(self.knowledge_path.resolve()), str(full_path)]) != str(
-            self.knowledge_path.resolve()
-        ):
-            raise ValueError("path outside knowledge dir")
-        return full_path
-
-    def _unique_path(self, full_path: Path) -> Path:
-        if not full_path.exists():
-            return full_path
-        stem = full_path.stem
-        suffix = full_path.suffix
-        parent = full_path.parent
-        for idx in range(2, MAX_KNOWLEDGE_NAME_ATTEMPTS):
-            candidate = parent / f"{stem}-{idx}{suffix}"
-            if not candidate.exists():
-                return candidate
-        raise ValueError("unable to allocate a unique filename")
+        try:
+            response = fetch_public(
+                url, max_bytes=MAX_URL_BYTES, timeout=KNOWLEDGE_FETCH_TIMEOUT_SECONDS
+            )
+        except httpx.HTTPError as exc:
+            raise ValueError(f"Unable to fetch URL: {exc}") from exc
+        return response.headers.get("content-type", ""), response.content, str(response.url)
 
     def _safe_directory(self, directory: str | None) -> str:
         if not directory:
@@ -304,20 +346,25 @@ class KnowledgeService:
             return KnowledgeGraph(nodes=[], links=[])
         nodes, links = {}, []
         link_re = re.compile(r"\[([^\]]*)\]\(([^)]+\.md)\)")
-        for md_file in knowledge_path.rglob("*.md"):
-            rel = str(md_file.relative_to(knowledge_path))
+        budget = MAX_KNOWLEDGE_GRAPH_BYTES
+        for relative, size in self._entries():
+            if size is None or size > min(budget, MAX_KNOWLEDGE_FILE_BYTES):
+                continue
+            budget -= size
+            md_file = knowledge_path / relative
+            rel = relative.as_posix()
             if rel in ("index.md", "log.md"):
                 continue
             parts = rel.split("/")
             category = parts[0] if len(parts) > 1 else "root"
             title = md_file.stem.replace("-", " ").title()
             try:
-                content = md_file.read_text(encoding="utf-8")
+                content = self._read(relative)
                 first_line = content.strip().split("\n")[0]
                 if first_line.startswith("# "):
                     title = first_line[2:].strip()
-                for _, target in link_re.findall(content):
-                    resolved = (md_file.parent / target).resolve()
+                for match in islice(link_re.finditer(content), MAX_KNOWLEDGE_LINKS - len(links)):
+                    resolved = Path(os.path.normpath(md_file.parent / match.group(2)))
                     try:
                         target_rel = str(resolved.relative_to(knowledge_path))
                     except ValueError:

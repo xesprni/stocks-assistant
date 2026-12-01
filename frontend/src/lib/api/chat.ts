@@ -52,6 +52,7 @@ export function mapConversation(session: ChatSessionSummary | ChatSessionDetail)
     createdAt: session.created_at,
     updatedAt: session.updated_at,
     messageCount: session.message_count,
+    nextBeforeSeq: "next_before_seq" in session ? session.next_before_seq : undefined,
     lastMessage: session.last_message,
     activeRun,
     inputs: "inputs" in session ? session.inputs : undefined,
@@ -176,8 +177,9 @@ export async function createChatSession(title?: string) {
   return mapConversation(response);
 }
 
-export async function getChatSession(sessionId: string) {
-  const response = await request<ChatSessionDetail>(`/api/v1/agent/sessions/${sessionId}`);
+export async function getChatSession(sessionId: string, beforeSeq?: number) {
+  const query = beforeSeq === undefined ? "" : `?before_seq=${beforeSeq}`;
+  const response = await request<ChatSessionDetail>(`/api/v1/agent/sessions/${sessionId}${query}`);
   return mapConversation(response);
 }
 

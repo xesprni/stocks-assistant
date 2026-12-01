@@ -13,6 +13,8 @@ from typing import NoReturn
 from sqlalchemy import or_, update
 
 from app.constants.security import (
+    PASSWORD_ACCOUNT_ATTEMPTS,
+    PASSWORD_SOURCE_ATTEMPTS,
     RECOVERY_CODE_BYTES,
     RECOVERY_CODE_COUNT,
     TWO_FACTOR_LOCK_SECONDS,
@@ -20,7 +22,7 @@ from app.constants.security import (
     TWO_FACTOR_SETUP_SECONDS,
 )
 from app.core.app_store import get_app_store, utc_now
-from app.core.orm.models.app import LoginSession, RefreshToken
+from app.core.orm.models.app import LoginAttemptBucket, LoginSession, RefreshToken
 from app.core.orm.repositories.two_factor import TwoFactorAccount
 from app.core.security import hash_password, verify_password
 from app.core.two_factor.totp import generate_secret, matching_step, provisioning_uri
@@ -110,14 +112,39 @@ class TwoFactorService:
             factor.last_used_step = step
             factor.failures = 0
 
-    def authenticate(self, username: str, password: str, code: str | None) -> str | None:
+    def authenticate(
+        self, username: str, password: str, code: str | None, source: str = ""
+    ) -> str | None:
         user = self.store.get_user_by_username(username)
-        if not user or not user["is_active"]:
+        source_key = hashlib.sha256(("source:" + source).encode()).hexdigest()
+        budgets = {source_key: PASSWORD_SOURCE_ATTEMPTS}
+        if user:
+            budgets["user:" + user["id"]] = PASSWORD_ACCOUNT_ATTEMPTS
+        if not self.store.two_factor.reserve_password_attempt(budgets, int(time.time())):
+            raise TwoFactorError(
+                "Too many password attempts; try again later", HTTPStatus.TOO_MANY_REQUESTS
+            )
+        # 密码散列在写事务外校验；短事务内复核密码版本，保证密码更改立即生效。
+        if (
+            not user
+            or not user["is_active"]
+            or not verify_password(password, user["password_hash"])
+        ):
+            self.store.audit(
+                user["id"] if user else None,
+                "auth.password_rejected",
+                "users",
+                {"source": source_key},
+            )
             return None
         with self._account(user["id"]) as account:
-            self._check_lock(account)
-            if not verify_password(password, account.user.password_hash):
+            if account.user.password_hash != user["password_hash"]:
                 return None
+            for key in budgets:
+                bucket = account.session.get(LoginAttemptBucket, key)
+                if bucket and bucket.attempts:
+                    bucket.attempts -= 1
+            self._check_lock(account)
             self._verify(account, code)
             account.user.last_login_at = utc_now()
             account.user.updated_at = utc_now()

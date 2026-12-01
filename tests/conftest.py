@@ -57,3 +57,23 @@ def isolated_mcp_transports(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     finally:
         # 测试不启动 lifespan，也必须等连接线程退出，避免影响后续测试。
         close_mcp_managers()
+
+
+@pytest.fixture
+def authorized_test_users(tmp_path, monkeypatch):
+    """使用真实测试角色，显式为工具/资源生命周期用例提供可授权的身份。"""
+    from sqlalchemy import select
+
+    from app.core import app_store
+    from app.core.orm.database import session_scope
+    from app.core.orm.models.app import Role, User, UserRole
+
+    store = app_store.AppStore(tmp_path / "principals.db")
+    monkeypatch.setattr(app_store, "_app_store", store)
+    with session_scope(store.session_factory) as db:
+        admin = db.scalar(select(Role.id).where(Role.name == "admin"))
+        for uid in ("alice", "user-1", "reconnecting-user", "other-user"):
+            db.add(User(id=uid, username=uid, password_hash="unused", created_at="", updated_at=""))
+            db.flush()
+            db.add(UserRole(user_id=uid, role_id=admin))
+    return store

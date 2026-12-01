@@ -94,6 +94,7 @@ def workspace_settings(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("endpoint", ["chat", "stream"])
+@pytest.mark.usefixtures("authorized_test_users")
 def test_api_resume_recreates_agent_and_reads_persisted_user_file(
     workspace_settings, tmp_path, monkeypatch, endpoint
 ):
@@ -188,6 +189,7 @@ def test_api_resume_recreates_agent_and_reads_persisted_user_file(
     assert not (tmp_path / "research workspace/users/bob" / relative_file).exists()
 
 
+@pytest.mark.usefixtures("authorized_test_users")
 def test_new_bash_process_keeps_disk_files_and_shares_file_tool_workspace(
     workspace_settings, tmp_path, monkeypatch
 ):

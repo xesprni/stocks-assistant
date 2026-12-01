@@ -28,18 +28,42 @@ export const AUTH_RETRY_EXCLUDED_PATHS = new Set([
 // GET 请求在途去重：同一 path 同时只保留一个请求，完成自动清除。
 export const inflightGetRequests = new Map<string, Promise<unknown>>();
 
-export const authSession = new AuthSessionManager({
-  initial: { access_token: readStoredText(ACCESS_TOKEN_KEY), refresh_token: readStoredText(REFRESH_TOKEN_KEY) },
-  persist(tokens) {
-    for (const [key, value] of [[ACCESS_TOKEN_KEY, tokens.access_token], [REFRESH_TOKEN_KEY, tokens.refresh_token]]) {
-      if (value) writeStoredValue(key, value);
-      else removeStoredValue(key);
+// 升级时一次性接管旧令牌；后续刷新凭据只存在于 HttpOnly cookie。
+function takeLegacyCredentials() {
+  const tokens = { access_token: readStoredText(ACCESS_TOKEN_KEY), refresh_token: readStoredText(REFRESH_TOKEN_KEY) };
+  removeStoredValue(ACCESS_TOKEN_KEY);
+  removeStoredValue(REFRESH_TOKEN_KEY);
+  return tokens;
+}
+let activeUserId: string | undefined;
+const ACCOUNT_KEY = "stocks-assistant-browser-account";
+const PENDING_LOGOUT_KEY = "stocks-assistant-logout-pending";
+export function browserLogoutPending() { return readStoredText(PENDING_LOGOUT_KEY) === "1"; }
+export function markBrowserLogoutPending() { writeStoredValue(PENDING_LOGOUT_KEY, "1"); }
+export function finishBrowserLogout() { removeStoredValue(PENDING_LOGOUT_KEY); }
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", event => {
+    if (event.key === ACCOUNT_KEY && event.newValue !== (activeUserId ?? null)) {
+      authSession.clear();
+      window.location.reload();
     }
-  },
-  async refresh(token, signal) {
+  });
+}
+
+// 多标签页共用刷新 cookie，签发、轮换和注销必须按同一顺序完成。
+export async function withBrowserAuthLock<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (globalThis.navigator?.locks) {
+    return await navigator.locks.request("stocks-auth-refresh", { signal }, operation);
+  }
+  return operation();
+}
+
+async function refreshBrowserSession(token: string, signal: AbortSignal) {
+  const rotate = async () => {
+    if (browserLogoutPending()) throw new AuthExpiredError("Signed out");
     const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
-      method: "POST", signal,
-      headers: { "Content-Type": "application/json", [DEVICE_ID_HEADER]: getDeviceId() },
+      method: "POST", signal, credentials: "include",
+      headers: { "Content-Type": "application/json", "X-Auth-Mode": "cookie", [DEVICE_ID_HEADER]: getDeviceId() },
       body: JSON.stringify({ refresh_token: token, device_id: getDeviceId() }),
     });
     if (!response.ok) {
@@ -47,8 +71,25 @@ export const authSession = new AuthSessionManager({
       if (response.status === 401 || response.status === 403) throw new AuthExpiredError(message);
       throw new ApiHttpError(response.status, message);
     }
-    return response.json() as Promise<AuthTokenResponse>;
-  },
+    const next: AuthTokenResponse = await response.json();
+    if (!next.access_token) throw new AuthExpiredError("Authentication required");
+    if (activeUserId && next.user && activeUserId !== next.user.id) throw new AuthExpiredError("Authentication session changed");
+    return next;
+  };
+  return withBrowserAuthLock(rotate, signal);
+}
+
+let bootstrap: Promise<AuthTokenResponse> | undefined;
+export function resumeBrowserSession() {
+  bootstrap ??= refreshBrowserSession(authSession.refreshToken, authSession.signal).finally(() => { bootstrap = undefined; });
+  return bootstrap;
+}
+
+export const authSession = new AuthSessionManager({
+  initial: takeLegacyCredentials(),
+  cookieRefresh: true,
+  persist() {},
+  refresh: refreshBrowserSession,
   onExpired: notifyAuthExpired,
 });
 
@@ -80,6 +121,8 @@ export function getDeviceId() {
 }
 
 export function setAuthTokens(tokens: { access_token: string; refresh_token: string }) {
+  activeUserId = (tokens as Partial<AuthTokenResponse>).user?.id;
+  if (activeUserId) writeStoredValue(ACCOUNT_KEY, activeUserId);
   authSession.replace(tokens);
   inflightGetRequests.clear();
 }
@@ -91,6 +134,8 @@ export function restoreAuthTokens(tokens: { access_token: string; refresh_token:
 }
 
 export function clearAuthTokens() {
+  activeUserId = undefined;
+  removeStoredValue(ACCOUNT_KEY);
   authSession.clear();
   inflightGetRequests.clear();
 }
@@ -117,6 +162,7 @@ export function authHeaders(init?: RequestInit) {
   const headers = new Headers(init?.headers);
   const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   if (!isFormData && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  headers.set("X-Auth-Mode", "cookie");
   headers.set(DEVICE_ID_HEADER, getDeviceId());
   if (authSession.accessToken) headers.set("Authorization", `Bearer ${authSession.accessToken}`);
   return headers;
@@ -130,11 +176,18 @@ export function sessionSignal(signal?: AbortSignal | null) {
 export async function authenticatedFetch(path: string, init?: RequestInit, generation = authSession.generation): Promise<Response> {
   authSession.assertCurrent(generation);
   const signal = sessionSignal(init?.signal);
+  const issuesCookie = init?.method === "POST" &&
+    (path === "/api/v1/auth/login" || path === "/api/v1/auth/dev-login" || path === "/api/v1/auth/setup");
   for (let attempt = 0; attempt < 2; attempt += 1) {
     signal.throwIfAborted();
     authSession.assertCurrent(generation);
     const access = authSession.accessToken;
-    const response = await waitWithSignal(fetch(`${API_BASE}${path}`, { ...init, signal, headers: authHeaders(init) }), signal);
+    const send = () => fetch(`${API_BASE}${path}`, { credentials: "include", ...init, signal, headers: authHeaders(init) });
+    const response = await waitWithSignal(issuesCookie ? withBrowserAuthLock(async () => {
+      const issued = await send();
+      if (issued.ok) finishBrowserLogout();
+      return issued;
+    }, signal) : send(), signal);
     authSession.assertCurrent(generation);
     if (response.status !== 401 || attempt > 0 || AUTH_RETRY_EXCLUDED_PATHS.has(path)) return response;
     await response.body?.cancel();

@@ -10,7 +10,9 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.constants.knowledge import MAX_URL_BYTES
 from app.constants.tools import WEB_REQUEST_TIMEOUT_SECONDS
+from app.core.public_http import fetch_public
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.evidence import (
     evidence_for_source,
@@ -44,15 +46,7 @@ class WebFetchTool(BaseTool):
         if parsed.scheme not in ("http", "https"):
             return ToolResult.fail("Error: URL must start with http:// or https://")
         try:
-            resp = httpx.get(
-                url,
-                headers={
-                    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
-                },
-                timeout=WEB_REQUEST_TIMEOUT_SECONDS,
-                follow_redirects=True,
-            )
-            resp.raise_for_status()
+            resp = fetch_public(url, max_bytes=MAX_URL_BYTES, timeout=WEB_REQUEST_TIMEOUT_SECONDS)
             html = resp.text
             title = self._extract_title(html)
             text = self._extract_text(html)

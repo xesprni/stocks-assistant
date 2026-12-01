@@ -55,7 +55,6 @@ DEFAULT_MULTI_AGENT_SAFE_TOOLS = [
 ]
 
 DEFAULT_AGENT_TOOL_ALLOWLIST = [
-    "bash",
     "web_search",
     "web_fetch",
     "read_file",
@@ -114,8 +113,6 @@ USER_CONFIG_KEYS = {
     "llm_api_key",
     "llm_api_base",
     "llm_model",
-    "llm_codex_auth_file",
-    "llm_codex_api_base",
     "llm_codex_model",
     "llm_temperature",
     "llm_max_output_tokens",
@@ -126,8 +123,6 @@ USER_CONFIG_KEYS = {
     "embedding_api_base",
     "embedding_model",
     "embedding_provider",
-    "embedding_codex_auth_file",
-    "embedding_codex_api_base",
     "embedding_codex_model",
     "telegram_enabled",
     "telegram_bot_token",
@@ -141,8 +136,6 @@ USER_CONFIG_KEYS = {
     "longbridge_oauth_client_id",
     "longbridge_app_secret",
     "longbridge_access_token",
-    "longbridge_http_url",
-    "longbridge_quote_ws_url",
     "search_api_url",
     "search_api_key",
     "app_language",

@@ -6,6 +6,8 @@ still read by the app-level migration, but runtime reads/writes use SQLite.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import threading
 from pathlib import Path
@@ -25,8 +27,28 @@ class MCPTokenStore:
         self._dir = Path(workspace_dir).expanduser() / "mcp"
         self._path = self._dir / "oauth_tokens.json"
         self._user_id = user_id or ""
+        self._destinations: dict[str, str] = {}
         self._lock = threading.RLock()
         self._cache: dict[str, Any] | None = None
+
+    def bind_destinations(self, servers: dict[str, dict[str, Any]]) -> None:
+        with self._lock:
+            self._cache = None
+            self._destinations = {}
+            for name, server in servers.items():
+                auth = server.get("auth")
+                routes = (
+                    {
+                        k: auth.get(k)
+                        for k in ("client_id", "token_url", "token_endpoint", "redirect_uri")
+                    }
+                    if isinstance(auth, dict)
+                    else {}
+                )
+                address = json.dumps(
+                    [server.get("url"), server.get("transport"), routes], sort_keys=True
+                )
+                self._destinations[name] = name + "@" + hashlib.sha256(address.encode()).hexdigest()
 
     def _load(self) -> dict[str, Any]:
         """Load all token entries from SQLite into a small process cache."""
@@ -60,7 +82,9 @@ class MCPTokenStore:
         sanitized = self._sanitize(data)
         for server_name, entry in sanitized.items():
             if isinstance(entry, dict):
-                get_app_store().set_mcp_oauth_entry(server_name, entry, user_id=self._user_id)
+                get_app_store().set_mcp_oauth_entry(
+                    self._destinations.get(server_name, server_name), entry, user_id=self._user_id
+                )
         self._cache = sanitized
 
     def _entry(self, server_name: str) -> dict[str, Any]:
@@ -69,7 +93,7 @@ class MCPTokenStore:
             from app.core.app_store import get_app_store
 
             data[server_name] = get_app_store().get_mcp_oauth_entry(
-                server_name, user_id=self._user_id
+                self._destinations.get(server_name, server_name), user_id=self._user_id
             )
         return data.get(server_name, {})
 
@@ -131,5 +155,7 @@ class MCPTokenStore:
             data.pop(server_name, None)
             from app.core.app_store import get_app_store
 
-            get_app_store().clear_mcp_oauth_entry(server_name, user_id=self._user_id)
+            get_app_store().clear_mcp_oauth_entry(
+                self._destinations.get(server_name, server_name), user_id=self._user_id
+            )
             self._cache = data

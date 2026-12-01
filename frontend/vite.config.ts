@@ -14,7 +14,8 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: "http://127.0.0.1:8001",
-        changeOrigin: true,
+        // 浏览器 cookie 接口使用原始 Host 和 Origin 校验同源。
+        changeOrigin: false,
       },
     },
   },

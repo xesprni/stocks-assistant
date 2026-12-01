@@ -14,7 +14,6 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.app_store_defs import (
-    CONFIG_ENCRYPTION_KEY,
     SENSITIVE_CONFIG_KEYS,
     is_encrypted_payload,
     json_dumps,
@@ -49,6 +48,7 @@ class AppConfigRepository:
 
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self.session_factory = session_factory
+        self.cipher: Fernet
 
     def get_system_value(self, key: str, *, session: Session | None = None) -> str | None:
         if session is not None:
@@ -68,12 +68,7 @@ class AppConfigRepository:
             )
 
     def _fernet(self, session: Session) -> Fernet:
-        key = self.get_system_value(CONFIG_ENCRYPTION_KEY, session=session)
-        if not key:
-            key = Fernet.generate_key().decode("ascii")
-            session.add(SystemKV(key=CONFIG_ENCRYPTION_KEY, value=key, updated_at=utc_now()))
-            session.flush()
-        return Fernet(key.encode("ascii"))
+        return self.cipher
 
     def _encrypt_json_value(self, session: Session, value: Any) -> dict[str, str]:
         if is_encrypted_payload(value):
@@ -178,14 +173,15 @@ class AppConfigRepository:
         return False
 
     def _migrate_plaintext_secrets(self, session: Session) -> None:
-        for row in session.scalars(select(AppConfig)).all():
-            value = json_loads(row.value_json)
-            if not self._value_needs_secret_migration(row.key, value):
-                continue
-            encoded = self._encode_config_value(session, row.key, value)
-            if encoded != value:
-                row.value_json = json_dumps(encoded)
-                row.updated_at = utc_now()
+        for model in (AppConfig, UserConfig):
+            for row in session.scalars(select(model)).all():
+                value = json_loads(row.value_json)
+                if not self._value_needs_secret_migration(row.key, value):
+                    continue
+                encoded = self._encode_config_value(session, row.key, value)
+                if encoded != value:
+                    row.value_json = json_dumps(encoded)
+                    row.updated_at = utc_now()
 
         for row in session.scalars(select(MCPOAuthToken)).all():
             entry = json_loads(row.entry_json, {})

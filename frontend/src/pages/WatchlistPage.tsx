@@ -15,6 +15,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { WatchlistGroupsDrawer } from "@/components/WatchlistGroupsDrawer";
+import { SessionQuotes } from "@/components/charts/SessionQuotes";
 import { useWatchlistController } from "@/hooks/useWatchlistController";
 import { useWatchlistGroups } from "@/hooks/useWatchlistGroups";
 import type { AppLanguage } from "@/i18n";
@@ -67,6 +68,7 @@ function loadStoredWatchlistRefreshSeconds() {
 
 function SortableWatchlistItem({
   item,
+  language,
   editing,
   busy,
   sortingEnabled,
@@ -77,6 +79,7 @@ function SortableWatchlistItem({
   copy,
 }: {
   item: WatchlistItem;
+  language: AppLanguage;
   editing: boolean;
   busy: boolean;
   sortingEnabled: boolean;
@@ -183,6 +186,7 @@ function SortableWatchlistItem({
           showDelete
         />
       </div>
+      <SessionQuotes quote={item} language={language} />
     </div>
   );
 }
@@ -426,7 +430,7 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
           <TabsContent value={String(group)} data-history-scroll="watchlist" className="mt-0 min-h-0 max-h-[320px] flex-1 overflow-y-auto p-2 lg:max-h-none">
             {!isLoading && !visibleItems.length && items.length > 0 ? <SoftState icon={<Search className="size-6" />}>
               <span className="block">{copy.localNoMatch}</span><Button variant="ghost" size="sm" className="mt-2" onClick={resetFilters}>{copy.resetFilters}</Button>
-            </SoftState> : <ManageList activeDragItem={activeDragItem} activeDragSize={activeDragSize} activeSymbol={activeSymbol}
+            </SoftState> : <ManageList language={language} activeDragItem={activeDragItem} activeDragSize={activeDragSize} activeSymbol={activeSymbol}
               commonLoading={common.loading} copy={copy} isLoading={isLoading} items={visibleItems} editing={editing} busy={mutating} sortingEnabled={editing && !savingOrder && sort === "manual"}
               onDelete={handleDelete} onDragCancel={cancelDrag} onDragEnd={handleDragEnd} onDragStart={handleDragStart}
               onOpenFinancials={onOpenFinancials} onSelect={handleSelect} sensors={sensors} />}
@@ -434,7 +438,7 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
           </Tabs>
         </aside>
         <div className="watchlist-analysis-shell finance-module flex min-h-[560px] min-w-0 flex-col overflow-hidden overscroll-x-contain rounded-md border border-border/80 bg-card/45 sm:min-h-[640px] lg:min-h-0">
-          {activeSymbol ? <TechnicalAnalysis embedded language={language} symbol={activeSymbol} onSymbolChange={handleSelect} /> :
+          {activeSymbol ? <TechnicalAnalysis embedded showSessionPicker language={language} symbol={activeSymbol} onSymbolChange={handleSelect} /> :
             <SoftState icon={<Star className="size-8" />}><span className="block font-medium">{copy.emptyTitle}</span><span className="mt-1 block text-xs">{copy.emptyHint}</span></SoftState>}
         </div>
       </div>
@@ -458,6 +462,7 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
 }
 
 function ManageList({
+  language,
   activeDragItem,
   activeDragSize,
   activeSymbol,
@@ -477,6 +482,7 @@ function ManageList({
   busy,
 }: {
   activeDragItem: WatchlistItem | null;
+  language: AppLanguage;
   activeDragSize: DragPreviewSize | null;
   activeSymbol: string;
   commonLoading: string;
@@ -511,6 +517,7 @@ function ManageList({
         <div className="grid gap-1">
           {items.map((item) => (
             <SortableWatchlistItem
+              language={language}
               sortingEnabled={sortingEnabled}
               editing={editing}
               busy={busy}
