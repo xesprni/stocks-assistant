@@ -227,6 +227,7 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
             <IntradayCharts
               key={symbol}
               selection={chartSession}
+              fromRegularOpen={supportsExtended && !showSessionPicker}
               symbol={symbol}
               copy={copy}
               language={language}

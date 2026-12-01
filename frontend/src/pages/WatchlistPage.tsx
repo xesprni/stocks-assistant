@@ -177,6 +177,7 @@ function SortableWatchlistItem({
           <p className={cn("mt-0.5 text-[11px]", (quoteNumber(item.change_rate) ?? 0) > 0 ? "text-[var(--color-up)]" : (quoteNumber(item.change_rate) ?? 0) < 0 ? "text-[var(--color-down)]" : "text-muted-foreground")}>
             {quoteNumber(item.change_rate) == null ? "—" : `${quoteNumber(item.change_rate)! > 0 ? "+" : ""}${quoteNumber(item.change_rate)!.toFixed(2)}%`}
           </p>
+          <SessionQuotes quote={item} language={language} />
         </div>
         <RowActions
           copy={copy}
@@ -186,7 +187,6 @@ function SortableWatchlistItem({
           showDelete
         />
       </div>
-      <SessionQuotes quote={item} language={language} />
     </div>
   );
 }

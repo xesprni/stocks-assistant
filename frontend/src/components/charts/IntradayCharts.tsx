@@ -34,12 +34,14 @@ import {
 export function IntradayCharts({
   symbol,
   selection = "intraday",
+  fromRegularOpen = false,
   copy,
   language,
   isDark,
 }: {
   symbol: string;
   selection?: ChartSession;
+  fromRegularOpen?: boolean;
   copy: TechnicalCopy;
   language: AppLanguage;
   isDark: boolean;
@@ -122,9 +124,10 @@ export function IntradayCharts({
 
     inFlightRef.current = true;
     setLoading(true);
-    getIntraday(requestSymbol, since, requestSessions)
+    getIntraday(requestSymbol, since, requestSessions, fromRegularOpen ? "regular_open" : "trading_day")
       .then((res) => {
         if (requestSeqRef.current !== requestId || symbolRef.current !== requestSymbol) return;
+        if (fromRegularOpen && since != null && !res.trading_date) return;
         const bars = parseIntraday(res.bars);
         if (res.trading_date && tradingDateRef.current && res.trading_date < tradingDateRef.current) return;
         const zone = res.session?.time_zone ?? session?.time_zone;
@@ -153,7 +156,7 @@ export function IntradayCharts({
           setLoading(false);
         }
       });
-  }, [applyBars, copy.noData, language, requestSessions, session, symbol]);
+  }, [applyBars, copy.noData, fromRegularOpen, language, requestSessions, session, symbol]);
 
   useEffect(() => {
     barsRef.current = [];
@@ -166,7 +169,7 @@ export function IntradayCharts({
     tradingDateRef.current = null;
     setLastUpdated("");
     load("full");
-  }, [symbol, requestSessions]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [symbol, requestSessions, fromRegularOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -224,7 +227,7 @@ export function IntradayCharts({
       {bars.some((bar) => bar.session !== "intraday") && <div className="px-3 py-1"><SessionLegend bars={bars} language={language} theme={theme} /></div>}
       {error && bars.length > 0 && <p role="status" className="px-3 py-1 text-xs text-destructive">{error}</p>}
       {!bars.length ? <p role="status" className="grid flex-1 place-items-center p-6 text-sm text-muted-foreground">
-        {loading ? copy.loading : error || copy.sessionEmpty}
+        {loading ? copy.loading : error || (fromRegularOpen ? copy.regularSessionEmpty : copy.sessionEmpty)}
       </p> : <NativeStockChart
         times={times}
         sessionAxis={sessionAxis}

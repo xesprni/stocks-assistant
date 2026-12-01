@@ -213,7 +213,8 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
     loadedView.current = view;
 
     const loader: Promise<DetailChartData> = request.kind === "intraday"
-      ? getIntraday(row.symbol, null, row.symbol.endsWith(".US") ? "all" : "intraday").then((response) => ({
+      ? getIntraday(row.symbol, null, row.symbol.endsWith(".US") ? "all" : "intraday",
+          row.symbol.endsWith(".US") ? "regular_open" : "trading_day").then((response) => ({
         bars: parseIntraday(response.bars), previousClose: positivePrice(response.prev_close),
         session: response.session, tradingDate: response.trading_date,
       }))
@@ -325,7 +326,7 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
           </div>
         ) : bars.length === 0 ? (
           <div className="flex h-full items-center justify-center p-3">
-            <InlineState>{labels.empty}</InlineState>
+            <InlineState>{range === "1D" && row.symbol.endsWith(".US") ? technical.regularSessionEmpty : labels.empty}</InlineState>
           </div>
         ) : (
           <NativeStockChart

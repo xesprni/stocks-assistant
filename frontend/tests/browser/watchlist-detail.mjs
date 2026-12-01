@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 
+const regularOpen = Date.parse("2026-11-30T09:30:00-05:00") / 1000;
+const nightOpen = Date.parse("2026-11-30T20:00:00-05:00") / 1000;
+const nightNow = nightOpen + 90 * 60;
 const rows = [
   { symbol: "700.HK", name: "腾讯控股", category: "H", currency: "HKD", last_done: "600", change_rate: "1.5" },
-  { symbol: "AAPL.US", name: "Apple", category: "US", currency: "USD", last_done: "220", change_rate: "1.1",
-    post_market_quote: { last_done: "225", change_rate: "2.27%" } },
+  { symbol: "AAPL.US", name: "Apple", category: "US", currency: "USD", last_done: "207", change_rate: "-10%",
+    pre_market_quote: { last_done: "222", change_rate: "-3.48%", timestamp: regularOpen - 60 },
+    post_market_quote: { last_done: "210", change_rate: "1.45%", timestamp: nightOpen - 60 },
+    overnight_quote: { last_done: "211.70", change_rate: "2.27%", timestamp: nightNow },
+    active_session: { trade_session: "overnight", opens_at: nightOpen, closes_at: nightOpen + 470 * 60 } },
 ];
 const section = (items = [], data = {}) => ({ items, data, available: true, total: items.length, error: null });
 const source = "https://filings.example.invalid";
@@ -55,6 +61,7 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
       await context.route("**/*", routeFixture);
       await context.route(source + "/**", route => route.fulfill({ contentType: "text/html", body: "Fixture original" }));
       const page = await context.newPage();
+      await page.clock.setFixedTime(new Date(nightNow * 1000));
       page.setDefaultTimeout(10_000);
       const errors = [], detailRequests = [];
       page.on("pageerror", error => errors.push(error.message));
@@ -71,10 +78,10 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
         const symbol = new URL(route.request().url()).searchParams.get("symbol");
         if (symbol !== "AAPL.US") return route.fulfill({ json: { symbol, bars: [] } });
         assert.equal(new URL(route.request().url()).searchParams.get("trade_sessions"), "all");
-        const open = Date.parse("2026-11-30T09:30:00-05:00") / 1000;
+        assert.equal(new URL(route.request().url()).searchParams.get("window"), "regular_open");
+        const open = regularOpen;
         const sessions = [
-          ["overnight", -810, -340, 229, 226], ["pre", -330, 0, 226, 222],
-          ["intraday", 0, 390, 222, 207], ["post", 390, 630, 207, 225],
+          ["intraday", 0, 390, 222, 207], ["overnight", 630, 721, 210, 211.70],
         ];
         const bars = sessions.flatMap(([trade_session, begin, end, first, last]) =>
           Array.from({ length: end - begin }, (_, i) => {
@@ -177,10 +184,10 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
         await select("AAPL.US").click();
         await page.locator(".dashboard-secondary-column").getByText("207 (-10%)", { exact: true }).waitFor();
         const detail = page.locator(".dashboard-secondary-column");
-        await detail.locator("dl").filter({ hasText: "盘后" }).getByText("+2.27%", { exact: true }).waitFor();
-        for (const label of ["夜盘", "盘前", "盘中", "盘后"]) {
-          await detail.getByRole("group", { name: "交易时段" }).getByText(label, { exact: true }).waitFor();
-        }
+        await detail.locator("dl").filter({ hasText: "夜盘" }).getByText("+2.27%", { exact: true }).waitFor();
+        const priceColumn = select("AAPL.US").locator("div.text-right");
+        assert.deepEqual(await priceColumn.locator("dl dt").allTextContents(), ["夜盘"]);
+        assert.deepEqual(await detail.getByRole("group", { name: "交易时段" }).locator("span").allTextContents(), ["盘中", "夜盘"]);
         assert.equal(await detail.getByRole("combobox", { name: "交易时段" }).count(), 0);
         await detail.getByRole("button", { name: "1天", exact: true }).scrollIntoViewIfNeeded();
         await detail.screenshot({ path: "/tmp/stocks-detail-extended-sessions.png" });

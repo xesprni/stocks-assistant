@@ -44,6 +44,12 @@ class SessionQuote(BaseModel):
     change_rate: str | None = None
 
 
+class IntradayPeriod(BaseModel):
+    opens_at: int
+    closes_at: int
+    trade_session: QuoteSession = QuoteSession.REGULAR
+
+
 class QuoteItem(SessionQuote):
     """单条行情数据。"""
 
@@ -54,6 +60,7 @@ class QuoteItem(SessionQuote):
     pre_market_quote: SessionQuote | None = None
     post_market_quote: SessionQuote | None = None
     overnight_quote: SessionQuote | None = None
+    active_session: IntradayPeriod | None = None
 
 
 class MarketQuotesResponse(BaseModel):
@@ -131,12 +138,6 @@ class IntradayItem(BaseModel):
     turnover: str
     avg_price: str
     trade_session: QuoteSession | None = QuoteSession.REGULAR
-
-
-class IntradayPeriod(BaseModel):
-    opens_at: int
-    closes_at: int
-    trade_session: QuoteSession = QuoteSession.REGULAR
 
 
 class IntradaySession(BaseModel):

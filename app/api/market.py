@@ -148,16 +148,20 @@ def get_intraday(
     symbol: str,
     since: int | None = None,
     trade_sessions: Literal["intraday", "all"] = "intraday",
+    window: Literal["trading_day", "regular_open"] = "trading_day",
     current_user: CurrentUser = Depends(require_permissions(Permission.MARKET_READ)),
 ) -> IntradayResponse:
     """拉取今日分时数据。since 可用于增量返回指定时间戳后的数据。"""
     service = get_market_service()
     try:
+        settings = get_effective_settings(current_user.id)
+        if window == "regular_open":
+            return service.get_intraday_from_regular_open(symbol, since=since, settings=settings)
         data = service.get_intraday(
             symbol,
             since=since,
             trade_sessions="all" if trade_sessions == "all" else None,
-            settings=get_effective_settings(current_user.id),
+            settings=settings,
             include_session=True,
         )
     except LongbridgeUnavailableError as exc:

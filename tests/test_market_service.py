@@ -187,6 +187,173 @@ class FakeMarketService(MarketService):
 
 
 class MarketServiceConfigTest(unittest.TestCase):
+    def test_one_day_starts_at_last_regular_open_and_appends_sunday_night_and_monday_pre(self):
+        zone = ZoneInfo("America/New_York")
+        friday = datetime(2026, 11, 27, 9, 30, tzinfo=zone)
+        sunday_night = datetime(2026, 11, 29, 20, 0, tzinfo=zone)
+        pre = datetime(2026, 11, 30, 4, 0, tzinfo=zone)
+        opening = pre.replace(hour=9, minute=30)
+        previous = SimpleNamespace(
+            timestamp=friday - timedelta(days=2), close="98", turnover="980", volume=10
+        )
+        start = SimpleNamespace(timestamp=friday, close="101", turnover="1010", volume=10)
+        close = SimpleNamespace(
+            timestamp=friday.replace(hour=12, minute=59), close="105", turnover="1050", volume=10
+        )
+        night = SimpleNamespace(timestamp=sunday_night, price="106", avg_price="106")
+        before = SimpleNamespace(timestamp=pre, price="107", avg_price="107")
+        ctx = Mock()
+        ctx.quote.return_value = [
+            SimpleNamespace(
+                symbol="SKHY.US", timestamp=close.timestamp, last_done="105", prev_close="100"
+            )
+        ]
+        ctx.candlesticks.return_value = [previous, start, close]
+        ctx.intraday.return_value = [night, before]
+        with tempfile.TemporaryDirectory() as tmp:
+            service = FakeMarketService(tmp, ctx)
+            chart = service.get_intraday_from_regular_open("skhy.us")
+            self.assertEqual(chart.trading_date, friday.date())
+            self.assertEqual(chart.prev_close, "100")
+            self.assertEqual([b.price for b in chart.bars], ["101", "105", "106", "107"])
+            self.assertEqual(
+                [b.trade_session for b in chart.bars], ["intraday", "intraday", "overnight", "pre"]
+            )
+            self.assertEqual(chart.bars[1].avg_price, "103")
+            self.assertEqual(
+                [p.opens_at for p in chart.session.periods],
+                [int(t.timestamp()) for t in (friday, sunday_night, pre)],
+            )
+            # 某些标的进入盘前后，今日分时只留有盘前点。
+            ctx.intraday.return_value = [before]
+            night_candle = SimpleNamespace(
+                timestamp=sunday_night, close="106", trade_session="TradeSession.Overnight"
+            )
+            ctx.candlesticks.side_effect = [[previous, start, close], [night_candle]]
+            result = service.get_intraday_from_regular_open(
+                "SKHY.US", since=int(sunday_night.timestamp())
+            )
+            self.assertEqual([b.price for b in result.bars], ["106", "107"])
+            self.assertEqual(result.trading_date, friday.date())
+            # 新的常规时段有首笔成交后切换窗口，盘后和开盘前的旧分钟都不进入新图。
+            regular = SimpleNamespace(timestamp=opening, price="110")
+            post = SimpleNamespace(timestamp=opening.replace(hour=16, minute=0), price="114")
+            ctx.intraday.side_effect = lambda symbol, *sessions: (
+                [night, before, regular, post] if sessions else [regular]
+            )
+            ctx.candlesticks.reset_mock()
+            ctx.quote.return_value = [
+                SimpleNamespace(
+                    symbol="SKHY.US", timestamp=opening, last_done="110", prev_close="105"
+                )
+            ]
+            next_day = service.get_intraday_from_regular_open("SKHY.US")
+            self.assertEqual(next_day.trading_date, opening.date())
+            self.assertEqual([b.price for b in next_day.bars], ["110"])
+            self.assertEqual(next_day.prev_close, "105")
+            ctx.candlesticks.assert_not_called()
+
+    def test_night_without_a_regular_anchor_leaves_the_one_day_chart_empty(self):
+        night = datetime(2026, 11, 30, 21, 30, tzinfo=ZoneInfo("America/New_York"))
+        ctx = Mock()
+        ctx.quote.return_value = []
+        ctx.intraday.side_effect = lambda symbol, *sessions: (
+            [SimpleNamespace(timestamp=night, price="134.42")] if sessions else []
+        )
+        ctx.candlesticks.side_effect = RuntimeError("no minute history")
+        with tempfile.TemporaryDirectory() as tmp:
+            chart = FakeMarketService(tmp, ctx).get_intraday_from_regular_open("SKHY.US")
+        self.assertIsNone(chart.trading_date)
+        self.assertEqual(chart.bars, [])
+
+    def test_secondary_quote_requires_a_trade_in_the_current_exchange_session(self):
+        zone = ZoneInfo("America/New_York")
+        monday = datetime(2026, 11, 30, 0, 0, tzinfo=zone)
+        ctx = Mock()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("app.core.market.longbridge_data.datetime", wraps=datetime) as clock,
+        ):
+            service = FakeMarketService(tmp, ctx)
+            for now, tick, field, expected in [
+                (
+                    monday.replace(hour=1),
+                    monday - timedelta(hours=3),
+                    "overnight_quote",
+                    "overnight",
+                ),
+                (
+                    monday.replace(hour=3, minute=50),
+                    monday.replace(hour=3),
+                    "overnight_quote",
+                    None,
+                ),
+                (monday.replace(hour=4), monday.replace(hour=4), "pre_market_quote", "pre"),
+                (
+                    monday.replace(hour=9, minute=30),
+                    monday.replace(hour=9),
+                    "pre_market_quote",
+                    None,
+                ),
+                (monday.replace(hour=21), monday.replace(hour=20), "overnight_quote", "overnight"),
+                (monday.replace(hour=21), monday - timedelta(hours=3), "overnight_quote", None),
+                (
+                    monday - timedelta(days=2, hours=2),
+                    monday - timedelta(days=2, hours=3),
+                    "overnight_quote",
+                    None,
+                ),
+            ]:
+                with self.subTest(now=now, tick=tick):
+                    clock.now.return_value = now
+                    ctx.quote.return_value = [
+                        SimpleNamespace(
+                            symbol="AAPL.US",
+                            last_done="100",
+                            **{
+                                field: SimpleNamespace(
+                                    timestamp=tick, last_done="101", prev_close="99"
+                                )
+                            },
+                        )
+                    ]
+                    q = service._fetch_quotes(["AAPL.US"])[0]
+                    self.assertEqual(q.last_done, "100")
+                    self.assertEqual(
+                        q.active_session.trade_session if q.active_session else None, expected
+                    )
+
+        # 真正的半日市在 13:00 至 17:00 展示盘后，避免旧快照延续到晚间。
+        class Clock(datetime):
+            current = datetime(2026, 11, 27, 13, 15, tzinfo=zone)
+
+            @classmethod
+            def now(cls, tz=None):
+                return cls.current.astimezone(tz)
+
+        half = Clock.current.date()
+        ctx.trading_days.return_value = SimpleNamespace(trading_days=[], half_trading_days=[half])
+        ctx.quote.return_value = [
+            SimpleNamespace(
+                symbol="AAPL.US",
+                post_market_quote=SimpleNamespace(timestamp=Clock.current, last_done="101"),
+            )
+        ]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("app.core.market.longbridge_data.datetime", Clock),
+        ):
+            service = FakeMarketService(tmp, ctx)
+            q = service._fetch_quotes(["AAPL.US"])[0]
+            self.assertEqual(q.active_session.trade_session, "post")
+            self.assertEqual(
+                q.active_session.closes_at,
+                int(Clock.current.replace(hour=17, minute=0).timestamp()),
+            )
+            Clock.current = Clock.current.replace(hour=17)
+            self.assertIsNone(service._fetch_quotes(["AAPL.US"])[0].active_session)
+            ctx.trading_days.assert_called_once()
+
     def test_full_us_chart_keeps_one_trading_day_across_midnight_and_quotes_separate(self):
         zone = ZoneInfo("America/New_York")
         opening = datetime(2026, 12, 1, 9, 30, tzinfo=zone)

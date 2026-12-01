@@ -1,5 +1,5 @@
 import { ChartHoverCard } from "./ChartHoverCard";
-import { sessionColor, sessionOrder } from "./intraday-model";
+import { sessionColor } from "./intraday-model";
 import { formatIntradayPrice } from "./native/format";
 import type { NativeChartTheme, NativeChartTooltipState } from "./native/types";
 import type { ParsedIntradayBar } from "./technical-data";
@@ -14,7 +14,7 @@ export function SessionLegend({ bars, theme, language }: {
   const copy = getMessages(language).technicalAnalysis;
   return (
     <div role="group" aria-label={copy.sessionLabel} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-      {sessionOrder.filter((kind) => present.has(kind)).map((kind) => (
+      {Array.from(present, (kind) => (
         <span className="inline-flex items-center gap-1.5" key={kind}>
           <i aria-hidden="true" className="w-4 border-t-2" style={{
             borderColor: sessionColor(kind, theme), borderStyle: kind === "intraday" ? "solid none none" : "dashed none none",

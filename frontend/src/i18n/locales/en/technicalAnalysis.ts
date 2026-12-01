@@ -18,6 +18,7 @@ export default {
   "sessionLabel": "Trading session",
   "sessions": { "intraday": "Regular", "pre": "Pre-market", "post": "After-hours", "overnight": "Overnight", "all": "All sessions", "unknown": "Unconfirmed session" },
   "sessionEmpty": "No intraday data for this session",
+  "regularSessionEmpty": "Minute prices for the latest regular session are unavailable",
   "capitalFlow": "Flow",
   "subIndicators": "Sub",
   "overlays": "Overlay",

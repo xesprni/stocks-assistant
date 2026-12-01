@@ -25,6 +25,7 @@ export interface ExtendedQuotes {
   pre_market_quote?: SessionQuote | null;
   post_market_quote?: SessionQuote | null;
   overnight_quote?: SessionQuote | null;
+  active_session?: IntradayPeriod | null;
 }
 
 export interface QuoteItem extends ExtendedQuotes {
@@ -103,9 +104,15 @@ export interface IntradayItem {
   trade_session?: QuoteSession | null;
 }
 
+export interface IntradayPeriod {
+  opens_at: number;
+  closes_at: number;
+  trade_session?: QuoteSession;
+}
+
 export interface IntradaySession {
   time_zone: string;
-  periods: { opens_at: number; closes_at: number; trade_session?: QuoteSession }[];
+  periods: IntradayPeriod[];
 }
 
 export interface IntradayResponse {

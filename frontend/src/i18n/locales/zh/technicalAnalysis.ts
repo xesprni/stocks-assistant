@@ -18,6 +18,7 @@ export default {
   "sessionLabel": "交易时段",
   "sessions": { "intraday": "盘中", "pre": "盘前", "post": "盘后", "overnight": "夜盘", "all": "全时段", "unknown": "时段未确认" },
   "sessionEmpty": "该时段暂无分时数据",
+  "regularSessionEmpty": "暂未取得最近盘中的分时数据",
   "capitalFlow": "资金",
   "subIndicators": "副图",
   "overlays": "叠加",

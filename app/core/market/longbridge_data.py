@@ -23,8 +23,11 @@ from app.constants.market import (
     TEMPERATURE_MARKETS,
     TEMPERATURE_RETRY_DELAYS_SECONDS,
     TEMPERATURE_RETRY_JITTER_SECONDS,
+    US_HALF_DAY_CLOSE,
     US_MARKET_TIMEZONE,
+    US_OVERNIGHT_OPEN,
     US_REGULAR_CLOSE,
+    US_REGULAR_MINUTE_COUNT,
     QuoteSession,
 )
 from app.core.market.errors import (
@@ -32,7 +35,15 @@ from app.core.market.errors import (
     longbridge_error_code,
     raise_if_token_expired,
 )
-from app.core.market.intraday import session_period, us_quote_session, us_trading_date
+from app.core.market.intraday import (
+    candle_minutes,
+    extended_quote_period,
+    regular_open_window,
+    session_period,
+    session_snapshot,
+    us_quote_session,
+    us_trading_date,
+)
 from app.core.market.longbridge_context import content_language, create_http_client
 from app.core.market.technical_indicators import calculate_technical_indicators
 from app.core.market.utils import (
@@ -80,6 +91,7 @@ class LongbridgeMarketDataMixin:
     """Longbridge SDK quote/market-data methods shared by APIs and builtin tools."""
 
     _us_schedule: tuple[str | None, date, IntradaySession] | None = None
+    _us_quote_calendar: tuple[str | None, date, TradingDays] | None = None
 
     def _quote_context(self, settings: Any = None):
         from app.core.market.longbridge_context import get_cached_context
@@ -242,6 +254,8 @@ class LongbridgeMarketDataMixin:
             bars = [bar for bar in bars if us_trading_date(bar.timestamp) == trading_date]
         # 一个快照同时提供常规昨收和各时段报价；附加请求失败不阻断图表。
         quote = self._fetch_intraday_quote(ctx, symbol)
+        if include_session and quote:
+            self._mark_active_quotes([quote], settings)
         prev_close = quote.prev_close if quote else None
         if (
             trading_date
@@ -277,6 +291,99 @@ class LongbridgeMarketDataMixin:
             session=session,
             bars=bars,
         )
+
+    def _mark_active_quotes(self, quotes: list[QuoteItem], settings: Any) -> None:
+        now = datetime.now(ZoneInfo(US_MARKET_TIMEZONE))
+        now_stamp = int(now.timestamp())
+        day = us_trading_date(now_stamp)
+        if day.weekday() >= 5:
+            return
+        us_quotes = [q for q in quotes if q.symbol.endswith(".US")]
+        half_day = False
+        if US_HALF_DAY_CLOSE <= now.time() < US_OVERNIGHT_OPEN:
+            # 只有可能展示今日盘后快照时才查半日市，公共日历按接入点和日期复用。
+            if not any(
+                q.post_market_quote
+                and q.post_market_quote.last_done
+                and q.post_market_quote.timestamp
+                and us_trading_date(q.post_market_quote.timestamp) == day
+                for q in us_quotes
+            ):
+                return
+            source = getattr(settings, "longbridge_quote_ws_url", None)
+            cached = self._us_quote_calendar
+            if not cached or cached[:2] != (source, day):
+                try:
+                    calendar = self.get_trading_days(
+                        "US", day.isoformat(), day.isoformat(), settings
+                    )
+                except LongbridgeUnavailableError:
+                    return
+                self._us_quote_calendar = (source, day, calendar)
+            else:
+                calendar = cached[2]
+            half_day = day.isoformat() in calendar.half_trading_days
+            if not half_day and day.isoformat() not in calendar.trading_days:
+                return
+        period = extended_quote_period(now, half_day)
+        if period:
+            for quote in us_quotes:
+                snapshot = session_snapshot(quote, period.trade_session)
+                # 相同时段名可能来自前一交易日；只展示本次时段内真实成交的快照。
+                if (
+                    snapshot
+                    and snapshot.last_done
+                    and snapshot.timestamp
+                    and period.opens_at <= snapshot.timestamp <= now_stamp
+                ):
+                    quote.active_session = period
+
+    def get_intraday_from_regular_open(
+        self,
+        symbol: str,
+        since: int | None = None,
+        settings: Any = None,
+    ) -> Intraday:
+        symbol = canonical_symbol(symbol)
+        if not symbol.endswith(".US"):
+            return self.get_intraday(symbol, since=since, settings=settings, include_session=True)
+        chart = self.get_intraday(
+            symbol, trade_sessions="all", settings=settings, include_session=True
+        )
+        kinds = {bar.trade_session for bar in chart.bars}
+        history: list[IntradayItem] = []
+        if QuoteSession.REGULAR not in kinds:
+            # 夜盘开始时 SDK 的今日分时已翻日。最近的常规一分钟 K 线可以跨周末、假日补回完整盘中。
+            try:
+                candles = self.get_candlesticks(
+                    symbol, "1MIN", US_REGULAR_MINUTE_COUNT, "none", settings=settings
+                )
+                history = candle_minutes(candles.bars, regular_only=True)
+            except LongbridgeUnavailableError:
+                logger.debug("Regular minute candles unavailable for %s", symbol, exc_info=True)
+            if not history:
+                try:
+                    ctx = self._quote_context(settings=settings)
+                    history = [self._serialize_intraday_line(item) for item in ctx.intraday(symbol)]
+                except Exception:
+                    logger.debug("Regular minutes unavailable for %s", symbol, exc_info=True)
+            if QuoteSession.PRE in kinds and QuoteSession.OVERNIGHT not in kinds:
+                # 有的分时源到盘前只返回盘前分钟，用带时段标签的分钟 K 线补回同一晚的夜盘。
+                try:
+                    candles = self.get_candlesticks(
+                        symbol, "1MIN", MAX_CANDLESTICK_COUNT, "none", "all", settings
+                    )
+                    history.extend(
+                        bar
+                        for bar in candle_minutes(candles.bars, regular_only=False)
+                        if bar.trade_session == QuoteSession.OVERNIGHT
+                        and us_trading_date(bar.timestamp) == chart.trading_date
+                    )
+                except LongbridgeUnavailableError:
+                    logger.debug(
+                        "Overnight minute candles unavailable for %s", symbol, exc_info=True
+                    )
+        return regular_open_window(chart, history, since)
 
     def _intraday_session(
         self,

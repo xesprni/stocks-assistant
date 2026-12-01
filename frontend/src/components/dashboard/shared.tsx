@@ -109,8 +109,8 @@ export const QuoteRow = memo(function QuoteRow({
             <Icon className="size-3.5" />
             <span>{formatPercent(row.change_rate, language)}</span>
           </div>
+          <SessionQuotes quote={row} language={language} />
         </div>
-        <div className="col-span-full empty:hidden"><SessionQuotes quote={row} language={language} /></div>
       </button>
       {onOpenChart ? (
         <Button

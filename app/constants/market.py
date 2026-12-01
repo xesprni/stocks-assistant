@@ -35,6 +35,11 @@ US_REGULAR_CLOSE = time(16)
 US_OVERNIGHT_OPEN = time(20)
 US_PRE_MARKET_OPEN = time(4)
 US_REGULAR_OPEN = time(9, 30)
+US_OVERNIGHT_CLOSE = time(3, 50)
+US_HALF_DAY_CLOSE = time(13)
+US_HALF_DAY_POST_CLOSE = time(17)
+# 一次覆盖常规交易的 390 分钟及可能单列的收盘分钟。
+US_REGULAR_MINUTE_COUNT = 391
 
 
 class QuoteSession(StrEnum):
@@ -163,6 +168,7 @@ WATCHLIST_QUOTE_FIELDS = (
     "pre_market_quote",
     "post_market_quote",
     "overnight_quote",
+    "active_session",
 )
 
 

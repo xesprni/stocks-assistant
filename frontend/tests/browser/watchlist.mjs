@@ -82,9 +82,11 @@ async function route(route) {
         }
       }
       return json({ prev_close: "119.500", trading_date: "2026-11-30", bars: bars.filter((bar) => bar.timestamp >= since),
-        quote: { last_done: "127.410", change_rate: "6.62%", overnight_quote: { last_done: "125.58", prev_close: "125", change_rate: "0.46%" },
+        quote: { last_done: "127.410", change_rate: "6.62%",
+          active_session: { trade_session: "post", opens_at: sessionOpen + 390 * 60, closes_at: sessionOpen + 630 * 60 },
+          overnight_quote: { last_done: "125.58", prev_close: "125", change_rate: "0.46%" },
           pre_market_quote: { last_done: "126.58", prev_close: "125.58", change_rate: "0.80%" },
-          post_market_quote: { last_done: "130.58", prev_close: "127.410", change_rate: "2.49%" } },
+          post_market_quote: { last_done: "130.58", prev_close: "127.410", change_rate: "2.49%", timestamp: sessionOpen + 400 * 60 } },
         session: since ? null : { time_zone: "America/New_York", periods: sessions.map(([trade_session, start, end]) =>
           ({ opens_at: sessionOpen + start * 60, closes_at: sessionOpen + end * 60, trade_session })) },
       });
@@ -427,6 +429,7 @@ try {
   });
   await intraday.screenshot({ path: "/tmp/stocks-intraday-opening-mobile.png" });
   const sessionPicker = page.getByRole("combobox", { name: "交易时段" });
+  await page.clock.setFixedTime(new Date((sessionOpen + 410 * 60) * 1000));
   assert.equal(await sessionPicker.inputValue(), "intraday");
   const autoRefresh = page.locator(".technical-intraday-panel input[type=checkbox]");
   await autoRefresh.uncheck();
@@ -436,7 +439,7 @@ try {
       ?.some((text) => text.startsWith(label)), kind === "all" ? "价格" : label);
     const panel = page.locator(".technical-intraday-panel");
     assert.equal(await panel.locator("strong").textContent(), "127.41");
-    assert.equal(await panel.locator("dl dt").count(), 3);
+    assert.deepEqual(await panel.locator("dl dt").allTextContents(), ["盘后"]);
   }
   assert.equal(await autoRefresh.isChecked(), false);
   await page.locator(".technical-analysis-root").screenshot({ path: "/tmp/stocks-extended-company-mobile.png" });

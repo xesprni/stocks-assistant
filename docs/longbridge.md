@@ -107,11 +107,11 @@ openapi-trade.longbridge.com
 
 ### 分时图时段
 
-美股以常规时段报价为主。长桥连接在 API Key、OAuth 和环境凭据三种入口启用夜盘。报价中的 `pre_market_quote`、`post_market_quote` 和 `overnight_quote` 提供各自的最新价、成交时间和基准价。报价行的涨跌幅以该时段的 `prev_close` 计算，只展示有价格的时段。[官方实时报价](https://open.longbridge.com/zh-CN/docs/quote/pull/quote) · [夜盘行情配置](https://open.longbridge.com/zh-CN/docs/qa/broker)
+美股以盘中报价为主。长桥连接在 API Key、OAuth 和环境凭据三种入口启用夜盘。盘中价格下方只展示当前延长时段内有成交的快照，涨跌幅按该快照的 `prev_close` 计算。`active_session` 给出美东时段的起止时间，半日市盘后按长桥交易日历判定，页面在时段结束时移除该行。[官方实时报价](https://open.longbridge.com/zh-CN/docs/quote/pull/quote) · [美股时段与半日市](https://longbridge.com/hk/zh-CN/support/topics/us-trade/29gat9a)
 
 `GET /api/v1/market/intraday` 默认查询盘中，传入 `trade_sessions=all` 可读取美股全时段。美东 20:00 开始的夜盘归入次一交易日，`trading_date` 标记该交易日。首次加载和交易日切换时，响应包含交易所时区与可用时段表。SDK 5.6.1 的分时点没有时段字段，服务据交易所时段表标记 `trade_session`，休市回看或时段表缺失时再与盘中分钟比对，以识别提前收盘。无法确认归属的样本保留为空标签。[当日交易时段](https://open.longbridge.com/zh-CN/docs/market/trade-session) · [分钟分时数据](https://open.longbridge.com/zh-CN/docs/quote/pull/intraday) · [夜盘交易日归属](https://longbridge.com/hk/zh-CN/support/topics/marketdataandtrading/Overnight20230922)
 
-首页个股详情的「1天」直接展示全时段，盘中使用实线，延长时段使用带名称的虚线。公司列表以「盘中」为默认时段，可用下拉框切换盘前、盘后、夜盘或全时段。两处横轴均按交易所时间展示，午休折叠，未成交的分钟留白。
+首页个股详情的「1天」和从详情打开的美股分时图使用 `window=regular_open`。横轴从最近有成交的常规开盘开始，盘中用实线，随后发生的夜盘、盘前用虚线。下一次常规开盘有成交后，图表切换到新的盘中。该视图的 `trading_date` 是盘中所属日期，涨跌幅基准为这次盘中的昨收价。长桥今日分时翻日后，用最近的常规一分钟 K 线补齐上一段盘中，交易间隔按时段折叠。公司列表按下拉框选择盘中、盘前、盘后、夜盘或全时段。[长桥分钟 K 线](https://open.longbridge.com/zh-CN/docs/quote/pull/candlestick)
 
 ### 项目内容语言
 

@@ -1,17 +1,28 @@
 """用交易所时间和长桥的盘中数据标记美股分时。"""
 
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from app.constants.market import (
+    US_HALF_DAY_CLOSE,
+    US_HALF_DAY_POST_CLOSE,
     US_MARKET_TIMEZONE,
+    US_OVERNIGHT_CLOSE,
     US_OVERNIGHT_OPEN,
     US_PRE_MARKET_OPEN,
     US_REGULAR_CLOSE,
     US_REGULAR_OPEN,
     QuoteSession,
 )
-from app.schemas.market import IntradayPeriod
+from app.schemas.market import (
+    IntradayItem,
+    IntradayPeriod,
+    IntradaySession,
+    QuoteItem,
+    SessionQuote,
+)
+from app.schemas.market_data import Candle, Intraday
 
 
 def us_trading_date(timestamp: int) -> date:
@@ -49,3 +60,128 @@ def us_quote_session(timestamp: int, periods: list[IntradayPeriod]) -> QuoteSess
     ):
         return QuoteSession.POST
     return None
+
+
+def extended_quote_period(now: datetime, half_day: bool) -> IntradayPeriod | None:
+    zone = ZoneInfo(US_MARKET_TIMEZONE)
+    local = now.astimezone(zone)
+    day = us_trading_date(int(local.timestamp()))
+    if day.weekday() >= 5:
+        return None
+    clock = local.time()
+    close = US_HALF_DAY_CLOSE if half_day else US_REGULAR_CLOSE
+    post_close = US_HALF_DAY_POST_CLOSE if half_day else US_OVERNIGHT_OPEN
+    if clock >= US_OVERNIGHT_OPEN or clock < US_OVERNIGHT_CLOSE:
+        return session_period(
+            day, zone, QuoteSession.OVERNIGHT, US_OVERNIGHT_OPEN, US_OVERNIGHT_CLOSE
+        )
+    if US_PRE_MARKET_OPEN <= clock < US_REGULAR_OPEN:
+        return session_period(day, zone, QuoteSession.PRE, US_PRE_MARKET_OPEN, US_REGULAR_OPEN)
+    if close <= clock < post_close:
+        return session_period(day, zone, QuoteSession.POST, close, post_close)
+    return None
+
+
+def session_snapshot(quote: QuoteItem, kind: QuoteSession) -> SessionQuote | None:
+    match kind:
+        case QuoteSession.PRE:
+            return quote.pre_market_quote
+        case QuoteSession.POST:
+            return quote.post_market_quote
+        case QuoteSession.OVERNIGHT:
+            return quote.overnight_quote
+        case _:
+            return None
+
+
+def candle_minutes(candles: list[Candle], *, regular_only: bool) -> list[IntradayItem]:
+    minutes: list[IntradayItem] = []
+    previous: tuple[date, QuoteSession] | None = None
+    volume = turnover = Decimal(0)
+    for candle in sorted(candles, key=lambda bar: bar.timestamp):
+        kind = (candle.trade_session or "").lower()
+        if not regular_only and kind not in QuoteSession:
+            continue
+        session = QuoteSession.REGULAR if regular_only else QuoteSession(kind)
+        if candle.timestamp <= 0 or Decimal(candle.close) <= 0:
+            continue
+        key = (us_trading_date(candle.timestamp), session)
+        if key != previous:
+            volume = turnover = Decimal(0)
+            previous = key
+        # 历史分钟 K 线没有均价，用该时段真实成交额和成交量累算。
+        shares, amount = Decimal(candle.volume), Decimal(candle.turnover)
+        if shares > 0 and amount > 0:
+            turnover += amount
+            volume += shares
+        minutes.append(
+            IntradayItem(
+                timestamp=candle.timestamp,
+                price=candle.close,
+                volume=candle.volume,
+                turnover=candle.turnover,
+                trade_session=session,
+                avg_price=str(turnover / volume) if volume else "0",
+            )
+        )
+    return minutes
+
+
+def regular_open_window(
+    chart: Intraday, history: list[IntradayItem], since: int | None
+) -> Intraday:
+    # 同一分钟以原始分时覆盖历史 K 线，保留长桥实时均价和最新成交量。
+    by_time = {bar.timestamp: bar for bar in [*history, *chart.bars]}
+    ordered = [by_time[stamp] for stamp in sorted(by_time)]
+    last_regular = next(
+        (bar for bar in reversed(ordered) if bar.trade_session == QuoteSession.REGULAR), None
+    )
+    zone = ZoneInfo(US_MARKET_TIMEZONE)
+    periods: list[IntradayPeriod] = []
+    bars: list[IntradayItem] = []
+    anchor = None
+    if last_regular:
+        anchor = us_trading_date(last_regular.timestamp)
+        opens_at = int(datetime.combine(anchor, US_REGULAR_OPEN, zone).timestamp())
+        # 夜盘的长桥交易日已是次日，展示窗口仍从最近的实际盘中开盘延伸到盘前。
+        bars = [
+            bar
+            for bar in ordered
+            if (bar.trade_session == QuoteSession.REGULAR and bar.timestamp >= opens_at)
+            or (
+                bar.trade_session in (QuoteSession.OVERNIGHT, QuoteSession.PRE)
+                and bar.timestamp > last_regular.timestamp
+            )
+        ]
+        published = chart.session.periods if chart.session else []
+        regular = next(
+            (
+                p
+                for p in published
+                if p.trade_session == QuoteSession.REGULAR and p.opens_at == opens_at
+            ),
+            None,
+        )
+        periods.append(
+            regular or IntradayPeriod(opens_at=opens_at, closes_at=last_regular.timestamp)
+        )
+        for kind in (QuoteSession.OVERNIGHT, QuoteSession.PRE):
+            group = [bar for bar in bars if bar.trade_session == kind]
+            if group:
+                periods.append(
+                    IntradayPeriod(
+                        trade_session=kind,
+                        opens_at=group[0].timestamp,
+                        closes_at=group[-1].timestamp,
+                    )
+                )
+    return Intraday(
+        symbol=chart.symbol,
+        source=chart.source,
+        trade_sessions=chart.trade_sessions,
+        quote=chart.quote,
+        bars=[bar for bar in bars if since is None or bar.timestamp >= since],
+        trading_date=anchor,
+        prev_close=chart.quote.prev_close if chart.quote else None,
+        session=IntradaySession(time_zone=zone.key, periods=periods),
+    )

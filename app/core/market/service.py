@@ -155,6 +155,7 @@ class MarketService(LongbridgeMarketDataMixin):
             row.name = normalized_name_map.get(quote.symbol, "")
             row.category = normalized_category_map.get(quote.symbol, "")
             results.append(row)
+        self._mark_active_quotes(results, settings)
         return results
 
     def _serialize_static_info(self, item: Any) -> SecurityStaticInfo:
