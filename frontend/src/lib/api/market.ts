@@ -65,6 +65,11 @@ export function getCandlesticks(symbol: string, period: "1D" | "1W" | "1M", coun
   return request<CandlesticksResponse>(`/api/v1/market/candlesticks?${params.toString()}`, init);
 }
 
+export function getHistoricalIntraday(symbol: string, tradingDate: string, init?: RequestInit) {
+  const params = new URLSearchParams({ symbol, trading_date: tradingDate });
+  return request<IntradayResponse>(`/api/v1/market/intraday/history?${params.toString()}`, init);
+}
+
 export function getIntraday(symbol: string, since?: number | null, sessions: "intraday" | "all" = "intraday", window: "trading_day" | "regular_open" = "trading_day") {
   const params = new URLSearchParams({ symbol });
   if (sessions === "all") params.set("trade_sessions", sessions);

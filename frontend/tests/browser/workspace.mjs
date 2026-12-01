@@ -298,6 +298,7 @@ async function readTheme() {
       accent: styles.getPropertyValue("--accent").trim(),
       ring: styles.getPropertyValue("--ring").trim(),
       background: mark.backgroundColor, foreground: mark.color,
+      workspaceBackground: getComputedStyle(document.querySelector(".app-main-stage")).backgroundColor,
       market: ["--color-up", "--color-down", "--color-up-chart", "--color-down-chart", "--chart-blue"].map((key) => styles.getPropertyValue(key).trim()),
     };
   });
@@ -327,6 +328,7 @@ async function checkThemePreferences() {
       await page.getByRole("button", { name: "保存中", exact: true }).waitFor({ state: "hidden" });
       assert.equal(config.app_theme_color, color, "Every theme choice must persist to the account API");
       const current = await readTheme();
+      if (current.dark) assert.equal(current.workspaceBackground, "rgb(0, 0, 0)", `${color} must keep the dark workspace pure black`);
       assert.equal(current.primary, current.accent);
       assert.equal(current.primary, current.ring);
       assert.deepEqual(current.market, baseline.market, "Theme accents must not recolor market directions or indicators");

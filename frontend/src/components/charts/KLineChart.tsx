@@ -1,6 +1,7 @@
 import { formatTemplate } from "@/i18n";
 import { ChartHoverCard } from "@/components/charts/ChartHoverCard";
 import { ChipDistributionPanel } from "@/components/charts/ChipDistributionPanel";
+import { HistoricalIntradayDialog } from "@/components/charts/HistoricalIntradayDialog";
 import { buildKLineChartModel } from "@/components/charts/kline-model";
 import {
   NativeStockChart,
@@ -55,11 +56,13 @@ export function KLineChart({
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot);
   const matches = state.symbol === symbol && state.period === period;
   const loading = !matches || state.loading;
-  const bars = useMemo(() => matches ? parseBars(state.bars) : [], [matches, state.bars]);
+  const bars = useMemo(() => matches ? parseBars(state.bars, state.timeZone) : [], [matches, state.bars, state.timeZone]);
+  const [historicalDate, setHistoricalDate] = useState<string | null>(null);
   const [visiblePriceRange, setVisiblePriceRange] = useState<{ min: number; max: number } | null>(null);
   useEffect(() => {
     writeStoredValue(TECHNICAL_KLINE_PERIOD_STORAGE_KEY, period);
     setVisiblePriceRange(null);
+    setHistoricalDate(null);
     controller.activate(symbol, period);
     return () => controller.dispose();
   }, [controller, period, symbol]);
@@ -69,6 +72,7 @@ export function KLineChart({
     [activeIndicators, activeMAPeriods, bars, theme],
   );
   const times = useMemo(() => bars.map((bar) => bar.time), [bars]);
+  const openIntraday = (time: number) => setHistoricalDate(new Date(time * 1000).toISOString().slice(0, 10));
   const formatCrosshairValueLabel = useCallback((state: NativeCrosshairValueState) => {
     if (state.paneId !== "price") return null;
     const rate = changeRate(state.value, bars[state.index - 1]?.close);
@@ -138,6 +142,9 @@ export function KLineChart({
             })}
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-2">
+            {period === "1D" && bars.length > 0 && (
+              <span className="text-[10px] text-muted-foreground">{copy.dailyIntradayHint}</span>
+            )}
             {loading && (
               <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
                 <RefreshCw size={10} className="animate-spin" />{copy.loading}
@@ -161,12 +168,18 @@ export function KLineChart({
           onVisibleRangeChange={handleVisibleRangeChange}
           onNearStart={controller.loadMore}
           onNearEnd={controller.refresh}
+          onCandleDoubleClick={period === "1D" ? openIntraday : undefined}
+          interactionHint={period === "1D" ? copy.dailyIntradayHint : undefined}
           renderTooltip={renderTooltip}
           enableTouchCrosshairHaptics
           className="technical-native-chart min-h-[440px] flex-1 lg:min-h-0"
         />
       </div>
       <ChipDistributionPanel bars={bars} period={period} language={language} loading={loading} visibleRange={visiblePriceRange} />
+      {historicalDate && matches && period === "1D" && (
+        <HistoricalIntradayDialog key={`${symbol}:${historicalDate}`} symbol={symbol} tradingDate={historicalDate}
+          language={language} theme={theme} onClose={() => setHistoricalDate(null)} />
+      )}
     </div>
   );
 }

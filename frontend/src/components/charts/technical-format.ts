@@ -49,6 +49,7 @@ export function formatHoverTime(time: number, language: AppLanguage, intraday = 
     });
   }
   return date.toLocaleDateString(locale, {
+    timeZone: "UTC",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",

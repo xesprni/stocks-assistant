@@ -187,7 +187,99 @@ class FakeMarketService(MarketService):
 
 
 class MarketServiceConfigTest(unittest.TestCase):
-    def test_one_day_starts_at_last_regular_open_and_appends_sunday_night_and_monday_pre(self):
+    def test_historical_intraday_matches_exchange_date_session_and_previous_close(self):
+        zone = ZoneInfo("America/New_York")
+        opening = datetime(2026, 11, 27, 9, 30, tzinfo=zone)
+        day = opening.date()
+
+        def minute(stamp, price, kind="Intraday"):
+            return SimpleNamespace(
+                timestamp=stamp,
+                close=str(price),
+                volume=10,
+                turnover=str(price * 10),
+                trade_session=f"TradeSession.{kind}",
+            )
+
+        ctx = Mock()
+        ctx.history_candlesticks_by_date.return_value = [
+            minute(opening.replace(hour=12, minute=59), 105),
+            minute(opening, 99),
+            minute(opening, 101),
+            minute(opening.replace(hour=13), 110, "Post"),
+            minute(opening + timedelta(days=3), 108),
+        ]
+        ctx.history_candlesticks_by_offset.return_value = [
+            minute(opening, 105),
+            minute(opening - timedelta(days=2), 98),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            service = FakeMarketService(tmp, ctx)
+            chart = service.get_historical_intraday("aapl.us", day)
+        args = ctx.history_candlesticks_by_date.call_args.args
+        self.assertEqual(
+            tuple(map(str, args)),
+            (
+                "AAPL.US",
+                "Period.Min_1",
+                "AdjustType.NoAdjust",
+                str(day),
+                str(day),
+                "TradeSessions.Intraday",
+            ),
+        )
+        offset = ctx.history_candlesticks_by_offset.call_args.args
+        self.assertEqual(
+            (str(offset[1]), str(offset[2]), *offset[3:]),
+            (
+                "Period.Day",
+                "AdjustType.NoAdjust",
+                False,
+                2,
+                datetime.combine(day, time.min),
+            ),
+        )
+        self.assertEqual(chart.trading_date, day)
+        self.assertEqual(chart.session.time_zone, zone.key)
+        self.assertEqual(chart.prev_close, "98")
+        self.assertEqual([b.price for b in chart.bars], ["101", "105"])
+        self.assertEqual([b.avg_price for b in chart.bars], ["101", "103"])
+        ctx.quote.assert_not_called()
+        ctx.intraday.assert_not_called()
+        ctx.trading_session.assert_not_called()
+
+    def test_historical_intraday_handles_empty_day_and_missing_reference(self):
+        zone = ZoneInfo("Asia/Hong_Kong")
+        opening = datetime(2026, 11, 30, 9, 30, tzinfo=zone)
+        ctx = Mock()
+        ctx.history_candlesticks_by_date.return_value = []
+        with tempfile.TemporaryDirectory() as tmp:
+            service = FakeMarketService(tmp, ctx)
+            empty = service.get_historical_intraday("0700.hk", opening.date())
+            self.assertEqual(
+                (empty.symbol, empty.trading_date, empty.bars),
+                (
+                    "700.HK",
+                    opening.date(),
+                    [],
+                ),
+            )
+            ctx.history_candlesticks_by_offset.assert_not_called()
+            ctx.history_candlesticks_by_date.return_value = [
+                SimpleNamespace(timestamp=opening, close="10", volume=100, turnover="1000"),
+            ]
+            ctx.history_candlesticks_by_offset.side_effect = RuntimeError("no daily history")
+            chart = service.get_historical_intraday("0700.hk", opening.date())
+            self.assertEqual(chart.session.time_zone, zone.key)
+            self.assertEqual([bar.price for bar in chart.bars], ["10"])
+            self.assertIsNone(chart.prev_close)
+            ctx.history_candlesticks_by_date.side_effect = RuntimeError("history unavailable")
+            with self.assertRaisesRegex(LongbridgeUnavailableError, "history unavailable"):
+                service.get_historical_intraday("0700.hk", opening.date())
+        ctx.quote.assert_not_called()
+        ctx.intraday.assert_not_called()
+
+    def test_one_day_extends_friday_regular_with_post_and_sunday_night_until_monday_open(self):
         zone = ZoneInfo("America/New_York")
         friday = datetime(2026, 11, 27, 9, 30, tzinfo=zone)
         sunday_night = datetime(2026, 11, 29, 20, 0, tzinfo=zone)
@@ -198,7 +290,24 @@ class MarketServiceConfigTest(unittest.TestCase):
         )
         start = SimpleNamespace(timestamp=friday, close="101", turnover="1010", volume=10)
         close = SimpleNamespace(
-            timestamp=friday.replace(hour=12, minute=59), close="105", turnover="1050", volume=10
+            timestamp=friday.replace(hour=12, minute=59),
+            close="105",
+            turnover="1050",
+            volume=10,
+            trade_session="TradeSession.Intraday",
+        )
+        post_open = SimpleNamespace(
+            timestamp=friday.replace(hour=13, minute=0),
+            close="105.25",
+            trade_session="TradeSession.Post",
+        )
+        post_end = SimpleNamespace(
+            timestamp=friday.replace(hour=16, minute=59),
+            close="105.50",
+            trade_session="TradeSession.Post",
+        )
+        night_candle = SimpleNamespace(
+            timestamp=sunday_night, close="106", trade_session="TradeSession.Overnight"
         )
         night = SimpleNamespace(timestamp=sunday_night, price="106", avg_price="106")
         before = SimpleNamespace(timestamp=pre, price="107", avg_price="107")
@@ -208,34 +317,50 @@ class MarketServiceConfigTest(unittest.TestCase):
                 symbol="SKHY.US", timestamp=close.timestamp, last_done="105", prev_close="100"
             )
         ]
-        ctx.candlesticks.return_value = [previous, start, close]
-        ctx.intraday.return_value = [night, before]
+        ctx.candlesticks.side_effect = [
+            [previous, start, close],
+            [close, post_open, post_end, night_candle],
+        ]
+        ctx.intraday.return_value = [night]
         with tempfile.TemporaryDirectory() as tmp:
             service = FakeMarketService(tmp, ctx)
             chart = service.get_intraday_from_regular_open("skhy.us")
             self.assertEqual(chart.trading_date, friday.date())
             self.assertEqual(chart.prev_close, "100")
-            self.assertEqual([b.price for b in chart.bars], ["101", "105", "106", "107"])
             self.assertEqual(
-                [b.trade_session for b in chart.bars], ["intraday", "intraday", "overnight", "pre"]
+                [b.price for b in chart.bars], ["101", "105", "105.25", "105.50", "106"]
+            )
+            self.assertEqual(
+                [b.trade_session for b in chart.bars],
+                ["intraday", "intraday", "post", "post", "overnight"],
             )
             self.assertEqual(chart.bars[1].avg_price, "103")
+            self.assertEqual(chart.bars[-1].avg_price, "106")
             self.assertEqual(
                 [p.opens_at for p in chart.session.periods],
-                [int(t.timestamp()) for t in (friday, sunday_night, pre)],
+                [int(t.timestamp()) for t in (friday, post_open.timestamp, sunday_night)],
             )
-            # 某些标的进入盘前后，今日分时只留有盘前点。
+            ctx.history_candlesticks_by_date.assert_not_called()
+            # 盘前只返回盘前点，近期全时段 K 线又截掉了盘后开头，须按周五补回。
             ctx.intraday.return_value = [before]
-            night_candle = SimpleNamespace(
-                timestamp=sunday_night, close="106", trade_session="TradeSession.Overnight"
+            recent = [
+                post_end,
+                night_candle,
+                SimpleNamespace(timestamp=pre, close="107", trade_session="TradeSession.Pre"),
+            ]
+            ctx.candlesticks.side_effect = [[previous, start, close], recent] * 2
+            ctx.history_candlesticks_by_date.return_value = [close, post_open, post_end]
+            before_open = service.get_intraday_from_regular_open("SKHY.US")
+            self.assertEqual([b.price for b in before_open.bars], [b.price for b in chart.bars])
+            self.assertEqual(
+                ctx.history_candlesticks_by_date.call_args.args[3:5], (friday.date(), friday.date())
             )
-            ctx.candlesticks.side_effect = [[previous, start, close], [night_candle]]
             result = service.get_intraday_from_regular_open(
                 "SKHY.US", since=int(sunday_night.timestamp())
             )
-            self.assertEqual([b.price for b in result.bars], ["106", "107"])
+            self.assertEqual([b.price for b in result.bars], ["106"])
             self.assertEqual(result.trading_date, friday.date())
-            # 新的常规时段有首笔成交后切换窗口，盘后和开盘前的旧分钟都不进入新图。
+            # 新的常规时段有首笔成交后切换窗口，只接上这一天自己的盘后。
             regular = SimpleNamespace(timestamp=opening, price="110")
             post = SimpleNamespace(timestamp=opening.replace(hour=16, minute=0), price="114")
             ctx.intraday.side_effect = lambda symbol, *sessions: (
@@ -249,9 +374,44 @@ class MarketServiceConfigTest(unittest.TestCase):
             ]
             next_day = service.get_intraday_from_regular_open("SKHY.US")
             self.assertEqual(next_day.trading_date, opening.date())
-            self.assertEqual([b.price for b in next_day.bars], ["110"])
+            self.assertEqual([b.price for b in next_day.bars], ["110", "114"])
+            self.assertEqual([b.trade_session for b in next_day.bars], ["intraday", "post"])
             self.assertEqual(next_day.prev_close, "105")
             ctx.candlesticks.assert_not_called()
+
+    def test_one_day_recovers_scoped_minutes_when_only_the_night_feed_is_live(self):
+        zone = ZoneInfo("America/New_York")
+        opening = datetime(2026, 11, 30, 9, 30, tzinfo=zone)
+        post = opening.replace(hour=16)
+        night = opening.replace(hour=20)
+        ctx = Mock()
+        ctx.quote.return_value = [
+            SimpleNamespace(
+                symbol="AAPL.US",
+                timestamp=opening,
+                prev_close="100",
+                last_done="102",
+            )
+        ]
+        ctx.intraday.side_effect = lambda symbol, *sessions: (
+            [SimpleNamespace(timestamp=night, price="106")] if sessions else []
+        )
+        ctx.candlesticks.side_effect = RuntimeError("recent candles unavailable")
+        ctx.history_candlesticks_by_date.return_value = [
+            SimpleNamespace(timestamp=opening, close="102", trade_session="TradeSession.Intraday"),
+            SimpleNamespace(timestamp=post, close="104", trade_session="TradeSession.Post"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            chart = FakeMarketService(tmp, ctx).get_intraday_from_regular_open("AAPL.US")
+        self.assertEqual(chart.trading_date, opening.date())
+        self.assertEqual(
+            [(bar.trade_session, bar.price) for bar in chart.bars],
+            [
+                ("intraday", "102"),
+                ("post", "104"),
+                ("overnight", "106"),
+            ],
+        )
 
     def test_night_without_a_regular_anchor_leaves_the_one_day_chart_empty(self):
         night = datetime(2026, 11, 30, 21, 30, tzinfo=ZoneInfo("America/New_York"))

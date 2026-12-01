@@ -111,7 +111,9 @@ openapi-trade.longbridge.com
 
 `GET /api/v1/market/intraday` 默认查询盘中，传入 `trade_sessions=all` 可读取美股全时段。美东 20:00 开始的夜盘归入次一交易日，`trading_date` 标记该交易日。首次加载和交易日切换时，响应包含交易所时区与可用时段表。SDK 5.6.1 的分时点没有时段字段，服务据交易所时段表标记 `trade_session`，休市回看或时段表缺失时再与盘中分钟比对，以识别提前收盘。无法确认归属的样本保留为空标签。[当日交易时段](https://open.longbridge.com/zh-CN/docs/market/trade-session) · [分钟分时数据](https://open.longbridge.com/zh-CN/docs/quote/pull/intraday) · [夜盘交易日归属](https://longbridge.com/hk/zh-CN/support/topics/marketdataandtrading/Overnight20230922)
 
-首页个股详情的「1天」和从详情打开的美股分时图使用 `window=regular_open`。横轴从最近有成交的常规开盘开始，盘中用实线，随后发生的夜盘、盘前用虚线。下一次常规开盘有成交后，图表切换到新的盘中。该视图的 `trading_date` 是盘中所属日期，涨跌幅基准为这次盘中的昨收价。长桥今日分时翻日后，用最近的常规一分钟 K 线补齐上一段盘中，交易间隔按时段折叠。公司列表按下拉框选择盘中、盘前、盘后、夜盘或全时段。[长桥分钟 K 线](https://open.longbridge.com/zh-CN/docs/quote/pull/candlestick)
+首页个股详情的「1天」和从详情打开的美股分时图使用 `window=regular_open`。横轴从最近有成交的常规开盘开始，盘中用实线，随后发生的盘后、夜盘分别用不同颜色的虚线。盘前继续显示这三段已有成交，直到下一次常规开盘有成交后切换到新的一天。该视图的 `trading_date` 是盘中所属日期，涨跌幅基准为这次盘中的昨收价。长桥今日分时换日后，以带时段标签的一分钟 K 线补齐行情。最近 1000 根已截断盘后时，按盘中所属交易日补取，交易间隔按时段折叠。公司列表按下拉框选择盘中、盘前、盘后、夜盘或全时段。[长桥分钟 K 线](https://open.longbridge.com/zh-CN/docs/quote/pull/candlestick) · [长桥历史 K 线](https://open.longbridge.com/zh-CN/docs/quote/pull/history-candlestick)
+
+日 K 图上双击某一交易日可回看当天盘中分时。`GET /api/v1/market/intraday/history` 接收 `symbol` 和交易所当地日期 `trading_date`，用该日不复权的一分钟 K 线绘图，并按成交额和成交量累计均价。涨跌幅相对前一有成交日的不复权收盘价计算。可回看的分钟历史范围取决于标的和账户行情权限。[长桥历史 K 线](https://open.longbridge.com/zh-CN/docs/quote/pull/history-candlestick)
 
 ### 项目内容语言
 

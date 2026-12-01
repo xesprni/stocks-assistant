@@ -40,6 +40,8 @@ US_HALF_DAY_CLOSE = time(13)
 US_HALF_DAY_POST_CLOSE = time(17)
 # 一次覆盖常规交易的 390 分钟及可能单列的收盘分钟。
 US_REGULAR_MINUTE_COUNT = 391
+# 向前取日 K 时，起始日自身也可能在返回结果内。
+PREVIOUS_CLOSE_BAR_COUNT = 2
 
 
 class QuoteSession(StrEnum):

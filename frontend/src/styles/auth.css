@@ -72,8 +72,8 @@
   padding: clamp(1.75rem, 3.6vw, 3.2rem);
   color: var(--instrument-text);
   background-color: var(--instrument-ink);
-  background-image: linear-gradient(90deg, rgb(212 235 249 / 0.038) 1px, transparent 1px),
-    linear-gradient(rgb(212 235 249 / 0.038) 1px, transparent 1px);
+  background-image: linear-gradient(90deg, var(--instrument-grid) 1px, transparent 1px),
+    linear-gradient(var(--instrument-grid) 1px, transparent 1px);
   background-size: 2rem 2rem;
   background-position: center;
 }
@@ -99,7 +99,7 @@
 
 .clock-ticks {
   inset: 3%;
-  background: repeating-conic-gradient(from -0.22deg, #89a7b9 0 0.45deg, transparent 0.45deg 3.75deg);
+  background: repeating-conic-gradient(from -0.22deg, var(--instrument-tick-minor) 0 0.45deg, transparent 0.45deg 3.75deg);
   mask: radial-gradient(closest-side, transparent calc(100% - 5px), black calc(100% - 5px));
 }
 
@@ -107,7 +107,7 @@
   position: absolute;
   inset: 3%;
   border-radius: 50%;
-  background: repeating-conic-gradient(from -0.42deg, #bfd3df 0 0.85deg, transparent 0.85deg 15deg);
+  background: repeating-conic-gradient(from -0.42deg, var(--instrument-tick-major) 0 0.85deg, transparent 0.85deg 15deg);
   mask: radial-gradient(closest-side, transparent calc(100% - 12px), black calc(100% - 12px));
   content: "";
 }

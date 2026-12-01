@@ -199,7 +199,7 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
   const labels = getMessages(language).dashboard.chart;
   const technical = getMessages(language).technicalAnalysis;
   const loadedView = useRef("");
-  const quoteTime = range === "1D" ? Math.max(row.timestamp ?? 0, row.pre_market_quote?.timestamp ?? 0,
+  const quoteTime = range === "1D" ? Math.max(row.timestamp ?? 0,
     row.post_market_quote?.timestamp ?? 0, row.overnight_quote?.timestamp ?? 0) : 0;
   useErrorToast(error, row.symbol);
 

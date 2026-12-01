@@ -3,9 +3,13 @@ import type { QuoteSession } from "@/types/market";
 
 // ── Data helpers ───────────────────────────────────────────────────────────────
 
-export function parseBars(bars: CandlestickItem[]) {
+export function parseBars(bars: CandlestickItem[], timeZone = "UTC") {
+  // 日、周、月 K 以市场交易日作横轴。统一编码为 UTC 零点，保证刻度、浮层与分时请求指向同一天。
+  const calendar = new Intl.DateTimeFormat("sv-SE", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+  });
   return bars.map((b) => ({
-    time: b.timestamp,
+    time: Date.parse(calendar.format(b.timestamp * 1000) + "T00:00:00Z") / 1000,
     open: parseFloat(b.open),
     high: parseFloat(b.high),
     low: parseFloat(b.low),

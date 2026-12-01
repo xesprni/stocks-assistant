@@ -16,6 +16,8 @@ export function NativeStockChart({
   onVisibleRangeChange,
   onNearStart,
   onNearEnd,
+  onCandleDoubleClick,
+  interactionHint,
   formatCrosshairValueLabel,
   renderTooltip,
   enableTouchCrosshairHaptics = false,
@@ -257,7 +259,7 @@ export function NativeStockChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panes, cachedSeries, theme, sessionAxis]);
 
-  const pointFromEvent = (event: PointerEvent<HTMLCanvasElement> | WheelEvent) => {
+  const pointFromEvent = (event: Pick<MouseEvent, "clientX" | "clientY">) => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect?.width || !rect.height) return { x: 0, y: 0 };
     const { width, height } = sizeRef.current;
@@ -267,6 +269,16 @@ export function NativeStockChart({
   const paneForY = (y: number) => {
     const layout = layoutsRef.current.find((pane) => y >= pane.y && y <= pane.y + pane.height);
     return layout?.id ?? null;
+  };
+
+  const candleAt = ({ x, y }: ChartPoint) => {
+    const current = dataRef.current;
+    const candles = current.series.find((item) => item.type === "candlestick");
+    const pane = layoutsRef.current.find((item) => item.id === candles?.paneId);
+    if (!candles || !pane || x < pane.x || x >= pane.axisX ||
+        y < pane.y + pane.legendHeight || y >= pane.y + pane.height) return null;
+    const mapper = createXMapper(pane, normalizeViewport(viewportRef.current, current.times.length));
+    return candles.points[Math.round(mapper.xToIndex(x))]?.time ?? null;
   };
 
   const paneValueForY = (paneId: string | null, y: number) => {
@@ -443,9 +455,20 @@ export function NativeStockChart({
     <div ref={containerRef} className={["native-stock-chart", className].filter(Boolean).join(" ")} style={{ minWidth: 0, position: "relative" }}>
       <canvas
         ref={canvasRef}
+        title={interactionHint}
+        aria-label={interactionHint}
+        tabIndex={onCandleDoubleClick ? -1 : undefined}
         className="native-stock-chart-canvas absolute inset-0 block h-full w-full"
         style={{ cursor: dragRef.current ? "grabbing" : "crosshair", touchAction: "none" }}
         onContextMenu={(event) => event.preventDefault()}
+        onDoubleClick={(event) => {
+          if (!onCandleDoubleClick || event.button !== 0) return;
+          const time = candleAt(pointFromEvent(event));
+          if (time != null) {
+            event.currentTarget.focus({ preventScroll: true });
+            onCandleDoubleClick(time);
+          }
+        }}
         onPointerDown={(event) => {
           event.preventDefault();
           if (dataRef.current.times.length === 0) return;

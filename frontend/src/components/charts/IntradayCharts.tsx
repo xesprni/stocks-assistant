@@ -1,8 +1,7 @@
 import { formatTemplate } from "@/i18n";
-import { IntradayTooltip, SessionLegend } from "@/components/charts/IntradayReadout";
+import { IntradayPlot } from "@/components/charts/IntradayPlot";
+import { SessionLegend } from "@/components/charts/IntradayReadout";
 import { SessionQuotes, sessionQuoteField } from "@/components/charts/SessionQuotes";
-import { buildIntradayChartModel, buildIntradayTimeline } from "@/components/charts/intraday-model";
-import { NativeStockChart, type NativeChartTooltipState } from "@/components/charts/NativeStockChart";
 import { formatNumeric, parseNumber, rateTone, toneClass } from "@/components/dashboard/model";
 import {
   clampIntradayRefreshSeconds,
@@ -104,14 +103,6 @@ export function IntradayCharts({
     allBars.filter((bar) => bar.session === selection), [allBars, selection]);
   const prevClose = selection === "all" || selection === "intraday" ? regularClose :
     positivePrice(quote?.[sessionQuoteField[selection]]?.prev_close);
-  const chartModel = useMemo(() => buildIntradayChartModel(bars, theme, prevClose, {
-    price: copy.price, average: copy.averagePrice, volume: copy.volume, sessions: copy.sessions,
-  }), [bars, theme, prevClose, copy]);
-  const { times, sessionAxis } = useMemo(() => buildIntradayTimeline(bars, session, selection), [bars, session, selection]);
-  const renderTooltip = useCallback((state: NativeChartTooltipState) => {
-    const bar = bars.find((point) => point.time === state.time);
-    return <IntradayTooltip bar={bar} state={state} close={prevClose} timeZone={session?.time_zone} language={language} />;
-  }, [bars, prevClose, session, language]);
 
   const load = useCallback((mode: "full" | "incremental" = "incremental") => {
     if (!symbol) return;
@@ -228,14 +219,14 @@ export function IntradayCharts({
       {error && bars.length > 0 && <p role="status" className="px-3 py-1 text-xs text-destructive">{error}</p>}
       {!bars.length ? <p role="status" className="grid flex-1 place-items-center p-6 text-sm text-muted-foreground">
         {loading ? copy.loading : error || (fromRegularOpen ? copy.regularSessionEmpty : copy.sessionEmpty)}
-      </p> : <NativeStockChart
-        times={times}
-        sessionAxis={sessionAxis}
-        panes={chartModel.panes}
-        series={chartModel.series}
+      </p> : <IntradayPlot
+        bars={bars}
+        prevClose={prevClose}
+        session={session}
+        selection={selection}
+        language={language}
         theme={theme}
         fitKey={`${symbol}:${selection}:${fitKey}`}
-        renderTooltip={renderTooltip}
         className="technical-native-chart min-h-[500px] w-full flex-1 lg:min-h-0"
       />}
     </div>

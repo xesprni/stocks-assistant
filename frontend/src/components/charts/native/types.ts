@@ -169,6 +169,8 @@ export interface NativeStockChartProps {
   onVisibleRangeChange?: (range: NativeVisibleRange | null) => void;
   onNearStart?: () => void;
   onNearEnd?: () => void;
+  onCandleDoubleClick?: (time: number) => void;
+  interactionHint?: string;
   formatCrosshairValueLabel?: (state: NativeCrosshairValueState) => string | null | undefined;
   renderTooltip?: (state: NativeChartTooltipState) => ReactNode;
   enableTouchCrosshairHaptics?: boolean;

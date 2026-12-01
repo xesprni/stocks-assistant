@@ -94,18 +94,32 @@ def session_snapshot(quote: QuoteItem, kind: QuoteSession) -> SessionQuote | Non
             return None
 
 
-def candle_minutes(candles: list[Candle], *, regular_only: bool) -> list[IntradayItem]:
+def candle_minutes(
+    candles: list[Candle], *, regular_only: bool, time_zone: str = US_MARKET_TIMEZONE
+) -> list[IntradayItem]:
+    zone = ZoneInfo(time_zone)
     minutes: list[IntradayItem] = []
     previous: tuple[date, QuoteSession] | None = None
     volume = turnover = Decimal(0)
-    for candle in sorted(candles, key=lambda bar: bar.timestamp):
+    by_time = {
+        bar.timestamp: bar
+        for bar in candles
+        if not regular_only or (bar.trade_session or "").lower() in ("", QuoteSession.REGULAR)
+    }
+    for stamp in sorted(by_time):
+        candle = by_time[stamp]
         kind = (candle.trade_session or "").lower()
         if not regular_only and kind not in QuoteSession:
             continue
         session = QuoteSession.REGULAR if regular_only else QuoteSession(kind)
         if candle.timestamp <= 0 or Decimal(candle.close) <= 0:
             continue
-        key = (us_trading_date(candle.timestamp), session)
+        day = (
+            us_trading_date(stamp)
+            if session == QuoteSession.OVERNIGHT
+            else datetime.fromtimestamp(stamp, zone).date()
+        )
+        key = (day, session)
         if key != previous:
             volume = turnover = Decimal(0)
             previous = key
@@ -143,14 +157,21 @@ def regular_open_window(
     if last_regular:
         anchor = us_trading_date(last_regular.timestamp)
         opens_at = int(datetime.combine(anchor, US_REGULAR_OPEN, zone).timestamp())
-        # 夜盘的长桥交易日已是次日，展示窗口仍从最近的实际盘中开盘延伸到盘前。
+        latest_day = us_trading_date(ordered[-1].timestamp)
+        # 盘后属于盘中当天，随后的夜盘在长桥已归入下一交易日。
         bars = [
             bar
             for bar in ordered
             if (bar.trade_session == QuoteSession.REGULAR and bar.timestamp >= opens_at)
             or (
-                bar.trade_session in (QuoteSession.OVERNIGHT, QuoteSession.PRE)
+                bar.trade_session == QuoteSession.POST
                 and bar.timestamp > last_regular.timestamp
+                and datetime.fromtimestamp(bar.timestamp, zone).date() == anchor
+            )
+            or (
+                bar.trade_session == QuoteSession.OVERNIGHT
+                and bar.timestamp > last_regular.timestamp
+                and us_trading_date(bar.timestamp) == latest_day
             )
         ]
         published = chart.session.periods if chart.session else []
@@ -165,7 +186,7 @@ def regular_open_window(
         periods.append(
             regular or IntradayPeriod(opens_at=opens_at, closes_at=last_regular.timestamp)
         )
-        for kind in (QuoteSession.OVERNIGHT, QuoteSession.PRE):
+        for kind in (QuoteSession.POST, QuoteSession.OVERNIGHT):
             group = [bar for bar in bars if bar.trade_session == kind]
             if group:
                 periods.append(

@@ -92,6 +92,7 @@ export interface CandlestickItem {
 export interface CandlesticksResponse {
   symbol: string;
   period: string;
+  time_zone?: string | null;
   bars: CandlestickItem[];
 }
 

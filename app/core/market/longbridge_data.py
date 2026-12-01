@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, time
 from random import uniform
 from time import sleep
 from typing import Any
@@ -20,6 +20,7 @@ from app.constants.market import (
     MARKET_TEMPERATURE_PATH,
     MAX_CANDLESTICK_COUNT,
     MAX_TRADE_COUNT,
+    PREVIOUS_CLOSE_BAR_COUNT,
     TEMPERATURE_MARKETS,
     TEMPERATURE_RETRY_DELAYS_SECONDS,
     TEMPERATURE_RETRY_JITTER_SECONDS,
@@ -52,6 +53,7 @@ from app.core.market.utils import (
     change_value,
     date_iso,
     enum_name,
+    market_time_zone,
     normalize_symbols,
     stringify,
     timestamp,
@@ -161,6 +163,7 @@ class LongbridgeMarketDataMixin:
             source="Longbridge QuoteContext.candlesticks",
             symbol=symbol,
             period=period_name,
+            time_zone=market_time_zone(symbol),
             adjust_type=adjust_name,
             trade_sessions=trade_sessions_name,
             bars=bars,
@@ -206,12 +209,80 @@ class LongbridgeMarketDataMixin:
             source="Longbridge QuoteContext.history_candlesticks_by_date",
             symbol=symbol,
             period=period_name,
+            time_zone=market_time_zone(symbol),
             start=start_date.isoformat() if start_date else None,
             end=end_date.isoformat() if end_date else None,
             adjust_type=adjust_name,
             trade_sessions=trade_sessions_name,
             bars=bars,
         )
+
+    def get_historical_intraday(
+        self, symbol: str, trading_date: date, settings: Any = None
+    ) -> Intraday:
+        """按交易所当地日期回看常规时段的一分钟行情。"""
+        day = trading_date.isoformat()
+        history = self.get_history_candlesticks(
+            symbol, "1MIN", day, day, "none", "intraday", settings
+        )
+        zone = ZoneInfo(market_time_zone(history.symbol))
+        candles = [
+            bar
+            for bar in history.bars
+            if bar.timestamp > 0
+            and datetime.fromtimestamp(bar.timestamp, zone).date() == trading_date
+        ]
+        bars = candle_minutes(candles, regular_only=True, time_zone=zone.key)
+        prev_close = (
+            self._historical_previous_close(history.symbol, trading_date, zone, settings)
+            if bars
+            else None
+        )
+        return Intraday(
+            source=history.source,
+            symbol=history.symbol,
+            trade_sessions=history.trade_sessions,
+            trading_date=trading_date,
+            prev_close=prev_close,
+            # 历史时段按实际分钟铺图，避免将今天的作息套到半日市或午休。
+            session=IntradaySession(time_zone=zone.key, periods=[]),
+            bars=bars,
+        )
+
+    def _historical_previous_close(
+        self, symbol: str, day: date, zone: ZoneInfo, settings: Any
+    ) -> str | None:
+        try:
+            from longbridge.openapi import AdjustType, Period
+
+            # 长桥偏移查询使用市场当地日期。取邻近日 K，可跨周末、假期和停牌找昨收。
+            ctx = self._quote_context(settings=settings)
+            raw = ctx.history_candlesticks_by_offset(
+                symbol,
+                Period.Day,
+                AdjustType.NoAdjust,
+                False,
+                PREVIOUS_CLOSE_BAR_COUNT,
+                datetime.combine(day, time.min),
+            )
+            candles = (self._serialize_candlestick(item) for item in raw)
+            previous = max(
+                (
+                    bar
+                    for bar in candles
+                    if bar.timestamp > 0
+                    and datetime.fromtimestamp(bar.timestamp, zone).date() < day
+                ),
+                key=lambda bar: bar.timestamp,
+                default=None,
+            )
+            return previous.close if previous else None
+        except Exception as exc:
+            raise_if_token_expired(exc)
+            logger.debug(
+                "Historical previous close unavailable for %s on %s", symbol, day, exc_info=True
+            )
+            return None
 
     def get_intraday(
         self,
@@ -367,23 +438,82 @@ class LongbridgeMarketDataMixin:
                     history = [self._serialize_intraday_line(item) for item in ctx.intraday(symbol)]
                 except Exception:
                     logger.debug("Regular minutes unavailable for %s", symbol, exc_info=True)
-            if QuoteSession.PRE in kinds and QuoteSession.OVERNIGHT not in kinds:
-                # 有的分时源到盘前只返回盘前分钟，用带时段标签的分钟 K 线补回同一晚的夜盘。
-                try:
-                    candles = self.get_candlesticks(
-                        symbol, "1MIN", MAX_CANDLESTICK_COUNT, "none", "all", settings
-                    )
-                    history.extend(
-                        bar
-                        for bar in candle_minutes(candles.bars, regular_only=False)
-                        if bar.trade_session == QuoteSession.OVERNIGHT
-                        and us_trading_date(bar.timestamp) == chart.trading_date
-                    )
-                except LongbridgeUnavailableError:
-                    logger.debug(
-                        "Overnight minute candles unavailable for %s", symbol, exc_info=True
-                    )
+        last_regular = max(
+            (
+                bar.timestamp
+                for bar in [*history, *chart.bars]
+                if bar.trade_session == QuoteSession.REGULAR and bar.timestamp > 0
+            ),
+            default=None,
+        )
+        missing_quote_time = max(
+            (
+                snapshot.timestamp
+                for kind in (QuoteSession.POST, QuoteSession.OVERNIGHT)
+                if chart.quote
+                and kind not in kinds
+                and (snapshot := session_snapshot(chart.quote, kind))
+                and snapshot.timestamp
+            ),
+            default=0,
+        )
+        if (
+            last_regular is None
+            or not chart.bars
+            or missing_quote_time > last_regular
+            or (chart.trading_date and chart.trading_date > us_trading_date(last_regular))
+        ):
+            history.extend(self._us_window_history(chart, last_regular, settings))
         return regular_open_window(chart, history, since)
+
+    def _us_window_history(
+        self, chart: Intraday, last_regular: int | None, settings: Any
+    ) -> list[IntradayItem]:
+        # 换日后的今日分时可能只有夜盘或盘前。用有时段标签的真实成交补回盘后和夜盘。
+        symbol = chart.symbol
+        recent: list[IntradayItem] = []
+        try:
+            candles = self.get_candlesticks(
+                symbol, "1MIN", MAX_CANDLESTICK_COUNT, "none", "all", settings
+            )
+            recent = candle_minutes(candles.bars, regular_only=False)
+        except LongbridgeUnavailableError:
+            logger.debug("Extended minute candles unavailable for %s", symbol, exc_info=True)
+
+        # 常规分钟源缺失时，报价日期只用于定位请求，图表仍以实际盘中成交为起点。
+        anchor_stamp = last_regular or next(
+            (
+                bar.timestamp
+                for bar in reversed(recent)
+                if bar.trade_session == QuoteSession.REGULAR
+            ),
+            chart.quote.timestamp if chart.quote else None,
+        )
+        if anchor_stamp and (
+            last_regular is None or not recent or recent[0].timestamp > last_regular
+        ):
+            # 活跃标的到次日盘前时，最近 1000 根可能已截断前一段盘后。按盘中所属日补齐。
+            anchor_day = us_trading_date(anchor_stamp).isoformat()
+            try:
+                prior = self.get_history_candlesticks(
+                    symbol, "1MIN", anchor_day, anchor_day, "none", "all", settings
+                )
+                recent = [*candle_minutes(prior.bars, regular_only=False), *recent]
+            except LongbridgeUnavailableError:
+                logger.debug(
+                    "Historical session minutes unavailable for %s on %s",
+                    symbol,
+                    anchor_day,
+                    exc_info=True,
+                )
+        if last_regular is None:
+            return recent
+        return [
+            bar
+            for bar in recent
+            if bar.timestamp > last_regular
+            and bar.trade_session in (QuoteSession.POST, QuoteSession.OVERNIGHT)
+        ]
 
     def _intraday_session(
         self,

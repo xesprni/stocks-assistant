@@ -59,9 +59,7 @@ export function buildIntradayTimeline(
   };
 }
 
-export const sessionOrder = ["overnight", "pre", "intraday", "post", "unknown"] as const;
-
-export function sessionColor(kind: typeof sessionOrder[number], theme: NativeChartTheme) {
+export function sessionColor(kind: NonNullable<ParsedIntradayBar["session"]>, theme: NativeChartTheme) {
   if (kind === "intraday") return theme.blue;
   if (kind === "overnight") return theme.purple;
   if (kind === "post") return theme.text;
@@ -81,15 +79,15 @@ export function buildIntradayChartModel(
 ): { panes: NativeChartPane[]; series: NativeChartSeries[] } {
   const closes = bars.map((bar) => bar.price);
   const previousClose = positivePrice(prevClose);
-  const priceLines = sessionOrder.flatMap((kind) => {
+  const sessionsInTimeOrder = new Set(bars.map((bar) => bar.session ?? "intraday"));
+  const priceLines = Array.from(sessionsInTimeOrder, (kind) => {
     const group = bars.filter((bar) => (bar.session ?? "intraday") === kind);
-    if (!group.length) return [];
     const regular = kind === "intraday";
     const title = regular ? price : sessions?.[kind] ?? kind;
-    return [{
+    return {
       ...makeLineSeries(regular ? "price" : kind, "price", title, sessionColor(kind, theme), group, group.map((bar) => bar.price), !regular),
       smooth: true, lineWidth: regular ? 2 : 1.5,
-    }];
+    };
   });
   const latestSession = bars[bars.length - 1]?.session;
   const primary = priceLines.find((line) => line.id === "price") ?? priceLines.find((line) => line.id === latestSession);

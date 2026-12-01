@@ -136,13 +136,13 @@
   }
 
   .dark {
-    --material-structural: hsl(240 4% 10%);
-    --material-bar: hsl(240 4% 10%);
-    --material-popover: hsl(240 4% 13%);
-    --material-sheet: hsl(240 4% 12%);
-    --control-bg: hsl(240 4% 18%);
-    --panel-bg: hsl(240 4% 11%);
-    --tile-bg: hsl(240 4% 15%);
+    --material-structural: hsl(var(--card));
+    --material-bar: hsl(var(--card));
+    --material-popover: hsl(var(--popover));
+    --material-sheet: hsl(var(--popover));
+    --control-bg: hsl(var(--muted));
+    --panel-bg: hsl(var(--card));
+    --tile-bg: hsl(var(--muted));
   }
 
   .app-header,
@@ -165,9 +165,9 @@
   }
 
   .dark {
-    --border: 240 5% 58%;
-    --input: 240 5% 64%;
-    --muted-foreground: 240 5% 78%;
+    --border: 0 0% 58%;
+    --input: 0 0% 64%;
+    --muted-foreground: 0 0% 78%;
   }
 
   :focus-visible {

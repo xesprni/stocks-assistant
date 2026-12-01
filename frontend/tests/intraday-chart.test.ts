@@ -4,7 +4,7 @@ import { buildIntradayChartModel, buildIntradayTimeline } from "../src/component
 import { formatIntradayPrice, formatTimeLabel, intradayPercentLabel } from "../src/components/charts/native/format";
 import { cacheSeries, visiblePaneRange } from "../src/components/charts/native/geometry";
 import type { NativeChartTheme } from "../src/components/charts/native/types";
-import { mergeIntradayBars, parseIntraday } from "../src/components/charts/technical-data";
+import { mergeIntradayBars, parseBars, parseIntraday } from "../src/components/charts/technical-data";
 
 const theme: NativeChartTheme = {
   background: "white", text: "black", mutedText: "gray", border: "gray", grid: "gray",
@@ -12,6 +12,19 @@ const theme: NativeChartTheme = {
   orange: "orange", purple: "purple", yellow: "yellow",
 };
 const open = Date.parse("2026-11-30T09:30:00-05:00") / 1000;
+
+test("daily candles use the same exchange date on the axis and for historical drilldown", () => {
+  for (const [timeZone, raw, day] of [
+    ["Asia/Hong_Kong", "2026-11-29T16:00:00Z", "2026-11-30"],
+    ["America/New_York", "2026-11-30T21:00:00Z", "2026-11-30"],
+    ["America/New_York", "2026-03-09T04:00:00Z", "2026-03-09"],
+  ]) {
+    const [bar] = parseBars([{ timestamp: Date.parse(raw) / 1000, open: "1", high: "1",
+      low: "1", close: "1", volume: "1", turnover: "1" }], timeZone);
+    assert.equal(new Date(bar.time * 1000).toISOString().slice(0, 10), day);
+    assert.equal(formatTimeLabel(bar.time, false), day.slice(5));
+  }
+});
 function samples(prices: number[]) {
   return prices.map((price, i) => ({ time: open + i * 60, price, avg_price: price, volume: 100 }));
 }
@@ -102,4 +115,27 @@ test("extended curves carry separate styles and keep real time slots across midn
   assert.equal(buildIntradayTimeline([bars[1]], data, "pre").times.length, 1);
   const afterMidnight = { ...bars[0], time: open - 8 * 3600 };
   assert.equal(mergeIntradayBars([bars[0]], [afterMidnight], data.time_zone, true).bars.length, 2);
+});
+
+test("a regular-open day plots Friday's post-market and Sunday night in sequence", () => {
+  const friday = Date.parse("2026-11-27T09:30:00-05:00") / 1000;
+  const afterClose = Date.parse("2026-11-27T13:00:00-05:00") / 1000;
+  const night = Date.parse("2026-11-29T20:00:00-05:00") / 1000;
+  const overnightEnd = Date.parse("2026-11-30T03:49:00-05:00") / 1000;
+  const periods = [
+    { trade_session: "intraday" as const, opens_at: friday, closes_at: afterClose - 60 },
+    { trade_session: "post" as const, opens_at: afterClose, closes_at: afterClose + 60 },
+    { trade_session: "overnight" as const, opens_at: night, closes_at: overnightEnd },
+  ];
+  const bars = periods.flatMap((period) => [period.opens_at, period.closes_at].map((time) => ({
+    time, price: 102, volume: 10, session: period.trade_session,
+  })));
+  const { times, sessionAxis } = buildIntradayTimeline(bars, { time_zone: "America/New_York", periods });
+  assert.deepEqual(sessionAxis?.ticks, [friday, afterClose, night, overnightEnd]);
+  assert.equal(times[times.indexOf(night) - 1], afterClose + 60);
+  assert.equal(times.at(-1), overnightEnd);
+  const { series, panes } = buildIntradayChartModel(bars, theme, 100);
+  const prices = series.filter((line) => panes[0].intraday?.priceSeriesIds?.includes(line.id));
+  assert.deepEqual(prices.map(({ id, dashed }) => [id, dashed]), [["price", false], ["post", true], ["overnight", true]]);
+  assert.notEqual(prices[1].color, prices[2].color);
 });

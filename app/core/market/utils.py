@@ -7,6 +7,9 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.constants.market import (
+    INTRADAY_MARKETS,
+)
+from app.constants.market import (
     SYMBOL_ALIASES as SYMBOL_ALIASES,
 )
 
@@ -18,6 +21,11 @@ def canonical_symbol(symbol: Any) -> str:
     if separator and suffix == "HK" and base.isdigit():
         return f"{int(base)}.HK"
     return normalized
+
+
+def market_time_zone(symbol: str) -> str:
+    venue = INTRADAY_MARKETS.get(symbol.rpartition(".")[2])
+    return venue[1] if venue else "UTC"
 
 
 def normalize_symbol_map(symbol_map: dict | None) -> dict:

@@ -1,5 +1,6 @@
 """Market dashboard API — index quotes, watchlist quotes, and config."""
 
+from datetime import date
 from http import HTTPStatus
 from typing import Literal
 
@@ -167,6 +168,21 @@ def get_intraday(
     except LongbridgeUnavailableError as exc:
         raise HTTPException(status_code=HTTPStatus.SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     return IntradayResponse.model_validate(data)
+
+
+@router.get("/intraday/history", response_model=IntradayResponse)
+def get_historical_intraday(
+    symbol: str,
+    trading_date: date,
+    current_user: CurrentUser = Depends(require_permissions(Permission.MARKET_READ)),
+) -> IntradayResponse:
+    """拉取所选交易日的盘中分时。"""
+    try:
+        return get_market_service().get_historical_intraday(
+            symbol, trading_date, settings=get_effective_settings(current_user.id)
+        )
+    except LongbridgeUnavailableError as exc:
+        raise HTTPException(status_code=HTTPStatus.SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
 
 @router.get("/capital-flow", response_model=CapitalFlowResponse)

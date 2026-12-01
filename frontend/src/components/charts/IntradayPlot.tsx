@@ -1,0 +1,32 @@
+import { useCallback, useMemo } from "react";
+import { IntradayTooltip } from "@/components/charts/IntradayReadout";
+import { buildIntradayChartModel, buildIntradayTimeline } from "@/components/charts/intraday-model";
+import { NativeStockChart, type NativeChartTheme, type NativeChartTooltipState } from "@/components/charts/NativeStockChart";
+import type { ParsedIntradayBar } from "@/components/charts/technical-data";
+import { getMessages, type AppLanguage } from "@/i18n";
+import type { ChartSession, IntradaySession } from "@/types/market";
+
+export function IntradayPlot({ bars, prevClose, session, selection, theme, language, fitKey, className, showMacd = true }: {
+  bars: ParsedIntradayBar[];
+  prevClose: number | null;
+  session?: IntradaySession | null;
+  selection: ChartSession;
+  theme: NativeChartTheme;
+  language: AppLanguage;
+  fitKey: string;
+  className: string;
+  showMacd?: boolean;
+}) {
+  const copy = getMessages(language).technicalAnalysis;
+  const model = useMemo(() => buildIntradayChartModel(bars, theme, prevClose, {
+    price: copy.price, average: copy.averagePrice, volume: copy.volume, sessions: copy.sessions, showMacd,
+  }), [bars, theme, prevClose, copy, showMacd]);
+  const { times, sessionAxis } = useMemo(() => buildIntradayTimeline(bars, session, selection), [bars, session, selection]);
+  const renderTooltip = useCallback((state: NativeChartTooltipState) => (
+    <IntradayTooltip bar={bars.find((bar) => bar.time === state.time)} state={state} close={prevClose}
+      timeZone={session?.time_zone} language={language} />
+  ), [bars, prevClose, session, language]);
+
+  return <NativeStockChart times={times} sessionAxis={sessionAxis} panes={model.panes} series={model.series}
+    theme={theme} fitKey={fitKey} renderTooltip={renderTooltip} className={className} />;
+}

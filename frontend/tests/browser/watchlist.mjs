@@ -18,6 +18,7 @@ const initialItems = [stock(1, "AAPL.US", "US", "苹果 Apple", "2.50%"), stock(
   stock(3, "NVDA.US", "US", "英伟达 Nvidia", "-1.23%"), stock(4, "700.HK", "H", "腾讯控股", "0.42%")];
 let items = [...initialItems], groups = [{ id: 1, name: "核心关注", item_ids: [1, 4] }], flowMode = "data", candleCountLimit = 1000, candleMode = "data";
 let failReorder = false;
+let historyMode = "data";
 const sessionOpen = Date.parse("2026-11-30T09:30:00-05:00") / 1000;
 const openingPrices = [126.62, 127.49, 127.58, 128.32, 128.12, 128.89, 128.72, 128.65,
   128.30, 128.68, 128.38, 128.04, 127.61, 128.03, 128.12, 127.98, 128.46, 128.41,
@@ -25,7 +26,7 @@ const openingPrices = [126.62, 127.49, 127.58, 128.32, 128.12, 128.89, 128.72, 1
 const calls = [], errors = [], failures = [];
 const origin = "http://watchlist.test";
 const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, timezoneId: "Asia/Hong_Kong" });
 async function route(route) {
   const request = route.request(), url = new URL(request.url());
   const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -53,11 +54,20 @@ async function route(route) {
     else groups = groups.map((group) => group.id !== id ? group : { ...group, ...(groupRoute[2] ? { item_ids: payload.item_ids } : { name: payload.name }) });
     return json({ groups });
   }
-  if (url.pathname === "/api/v1/market/candlesticks") return json({ bars: Array.from({ length: Math.min(Number(url.searchParams.get("count")), candleCountLimit) }, (_, i) => {
+  if (url.pathname === "/api/v1/market/candlesticks") return json({ time_zone: url.searchParams.get("symbol")?.endsWith(".HK") ? "Asia/Hong_Kong" : "America/New_York", bars: Array.from({ length: Math.min(Number(url.searchParams.get("count")), candleCountLimit) }, (_, i) => {
     if (candleMode === "flat") return { timestamp: 1720000000 + i * 86400, open: "100", high: "100", low: "100", close: "100", volume: "10000", turnover: "1000000" };
     const close = 100 + Math.sin(i / 7) * 8 + i / 10;
     return { timestamp: 1720000000 + i * 86400, open: String(close - 1), high: String(close + 3), low: String(close - 3), close: String(close), volume: candleMode === "zero" ? "0" : String(10000 + i * 700), turnover: "1000000" };
   }) });
+  if (url.pathname === "/api/v1/market/intraday/history") {
+    if (historyMode === "error") return json({ detail: "Minute history unavailable" }, 503);
+    const day = url.searchParams.get("trading_date");
+    const start = Date.parse(`${day}T15:00:00Z`) / 1000;
+    return json({ symbol: url.searchParams.get("symbol"), trading_date: day, prev_close: "100",
+      session: { time_zone: "America/New_York", periods: [] }, bars: historyMode === "empty" ? [] :
+        [102, 103, 104].map((price, i) => ({ timestamp: start + i * 60, price: String(price), volume: "10",
+          turnover: String(price * 10), avg_price: String(102 + i / 2), trade_session: "intraday" })) });
+  }
   if (url.pathname === "/api/v1/market/intraday") {
     let amount = 0, shares = 0;
     const bars = openingPrices.map((price, i) => {
@@ -168,7 +178,7 @@ async function maLines(expected) {
 async function painted(selector) {
   await page.waitForFunction((selector) => {
     const canvas = document.querySelector(selector);
-    if (!canvas) return false;
+    if (!canvas?.width || !canvas.height) return false;
     const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
     const colors = new Set();
     for (let index = 0; index < data.length; index += 40) colors.add(`${data[index]},${data[index + 1]},${data[index + 2]},${data[index + 3]}`);
@@ -213,6 +223,39 @@ try {
   page = await context.newPage(); page.on("pageerror", (error) => errors.push(error.message)); page.setDefaultTimeout(8000);
   await page.goto(origin); await waitRows(4);
   await maLines([5, 10, 20]);
+  const dailyCanvas = page.locator(".technical-native-chart canvas");
+  const historyCalls = () => calls.filter((call) => call.path.endsWith("/intraday/history"));
+  const point = { x: 110, y: 65 };
+  await dailyCanvas.hover({ position: point });
+  await page.mouse.wheel(0, -260);
+  const hoveredDate = dailyCanvas.locator("..").locator(".pointer-events-none .font-mono").first();
+  await hoveredDate.waitFor();
+  const readDay = async () => (await hoveredDate.innerText()).replaceAll("/", "-");
+  await dailyCanvas.click({ position: point });
+  assert.equal(historyCalls().length, 0);
+  const day = await readDay();
+  const originalCanvas = await dailyCanvas.elementHandle();
+  const historyDialog = page.getByRole("dialog", { name: `AAPL.US · ${day} 盘中分时` });
+  await dailyCanvas.dblclick({ position: point });
+  await historyDialog.getByRole("button", { name: "返回日K" }).waitFor();
+  await painted('[role="dialog"] canvas');
+  assert.deepEqual(historyCalls().at(-1).params, { symbol: "AAPL.US", trading_date: day });
+  assert.equal(await historyDialog.getByRole("checkbox").count(), 0);
+  assert.equal(calls.filter((call) => call.path.endsWith("/market/intraday")).length, 0);
+  await page.keyboard.press("Escape");
+  await historyDialog.waitFor({ state: "hidden" });
+  assert.ok(await originalCanvas.evaluate((el) => el === document.querySelector(".technical-native-chart canvas")));
+  await dailyCanvas.hover({ position: point });
+  assert.equal(await readDay(), day, "closing the intraday chart keeps the same candle under the pointer");
+  historyMode = "error";
+  await dailyCanvas.dblclick({ position: point });
+  await historyDialog.getByRole("alert").waitFor();
+  historyMode = "empty";
+  await historyDialog.getByRole("button", { name: "重试" }).click();
+  await historyDialog.getByText("该交易日暂无盘中分时数据").waitFor();
+  await historyDialog.getByRole("button", { name: "返回日K" }).click();
+  historyMode = "data";
+  await page.getByRole("button", { name: "日K", exact: true }).hover();
   // Keep the same fractional CSS size while moving the chart between displays.
   const chartSize = await page.addStyleTag({content: ".technical-native-chart { flex: none !important; width: 513.375px !important; height: 253.625px !important; min-height: 0 !important; }"});
   const display = await context.newCDPSession(page);
@@ -268,6 +311,11 @@ try {
   await maLines([5, 10, 20, 120, 250]);
   await page.getByRole("button", { name: "周K", exact: true }).click();
   await chips.getByText("样本：250根周K", { exact: true }).waitFor();
+  const historyCount = historyCalls().length;
+  await dailyCanvas.dblclick({ position: point });
+  assert.equal(historyCalls().length, historyCount);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await page.getByRole("button", { name: "周K", exact: true }).hover();
   assert.doesNotMatch(await page.getByRole("button", { name: "MA120", exact: true }).textContent(), /半年线/);
   await maLines([5, 10, 20, 120, 250]);
   await page.getByRole("button", { name: "日K", exact: true }).click();
@@ -386,6 +434,13 @@ try {
   await page.goto(origin);
   await page.getByRole("slider", { name: "查看筹码价位", exact: true }).waitFor();
   await checkMobileMAs(mobile);
+  const touchCanvas = page.locator(".technical-native-chart canvas");
+  await touchCanvas.tap({ position: { x: 50, y: 42 } });
+  await touchCanvas.tap({ position: { x: 50, y: 42 } });
+  const touchDialog = page.getByRole("dialog", { name: /盘中分时/ });
+  await touchDialog.getByRole("button", { name: "返回日K" }).waitFor({ timeout: 4000 });
+  await painted('[role="dialog"] canvas');
+  await touchDialog.getByRole("button", { name: "返回日K" }).tap();
   for (const [width, height] of [[844, 390], [667, 375], [568, 320]]) {
     await page.setViewportSize({ width, height });
     await contained(".technical-chip-panel", 150);

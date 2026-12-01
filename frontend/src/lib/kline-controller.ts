@@ -2,7 +2,7 @@ import { RequestScope } from "@/lib/request-scope";
 import type { CandlestickItem, CandlesticksResponse } from "@/types/app";
 
 export type KLinePeriod = "1D" | "1W" | "1M";
-type State = { symbol: string; period: KLinePeriod; bars: CandlestickItem[]; loading: boolean };
+type State = { symbol: string; period: KLinePeriod; bars: CandlestickItem[]; timeZone?: string; loading: boolean };
 type LoadBars = (symbol: string, period: KLinePeriod, count: number, init: RequestInit) => Promise<CandlesticksResponse>;
 // 预留均线起算历史，使 MA250 首次打开时已有有效曲线。
 const INITIAL_COUNT = 500;
@@ -25,7 +25,7 @@ export class KLineController {
     this.pending = false;
     this.exhausted = false;
     // K 线和筹码共用同一份样本，切标的/周期时不能残留旧成本统计。
-    this.patch({ symbol, period, bars: [], loading: Boolean(symbol) });
+    this.patch({ symbol, period, bars: [], timeZone: undefined, loading: Boolean(symbol) });
     if (symbol) void this.load(INITIAL_COUNT, false);
   }
   dispose() { this.scope.reset(""); }
@@ -44,7 +44,7 @@ export class KLineController {
       const response = await this.loadBars(this.state.symbol, this.state.period, count, { signal: request.signal });
       if (!request.isCurrent()) return;
       if (more && response.bars.length <= this.state.bars.length) this.exhausted = true;
-      else this.patch({ bars: response.bars }); // 同一根 K 线的收盘价/成交量也可能更新。
+      else this.patch({ bars: response.bars, timeZone: response.time_zone ?? undefined }); // 同一根 K 线的收盘价/成交量也可能更新。
     } catch {
       // 追加或刷新失败保留已有样本；首次失败保持空态，允许下次刷新。
     } finally {

@@ -81,7 +81,7 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
         assert.equal(new URL(route.request().url()).searchParams.get("window"), "regular_open");
         const open = regularOpen;
         const sessions = [
-          ["intraday", 0, 390, 222, 207], ["overnight", 630, 721, 210, 211.70],
+          ["intraday", 0, 390, 222, 207], ["post", 390, 630, 207, 210], ["overnight", 630, 721, 210, 211.70],
         ];
         const bars = sessions.flatMap(([trade_session, begin, end, first, last]) =>
           Array.from({ length: end - begin }, (_, i) => {
@@ -187,7 +187,7 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
         await detail.locator("dl").filter({ hasText: "夜盘" }).getByText("+2.27%", { exact: true }).waitFor();
         const priceColumn = select("AAPL.US").locator("div.text-right");
         assert.deepEqual(await priceColumn.locator("dl dt").allTextContents(), ["夜盘"]);
-        assert.deepEqual(await detail.getByRole("group", { name: "交易时段" }).locator("span").allTextContents(), ["盘中", "夜盘"]);
+        assert.deepEqual(await detail.getByRole("group", { name: "交易时段" }).locator("span").allTextContents(), ["盘中", "盘后", "夜盘"]);
         assert.equal(await detail.getByRole("combobox", { name: "交易时段" }).count(), 0);
         await detail.getByRole("button", { name: "1天", exact: true }).scrollIntoViewIfNeeded();
         await detail.screenshot({ path: "/tmp/stocks-detail-extended-sessions.png" });
@@ -198,7 +198,9 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
         assert.equal(await nav.getByRole("link", { name: "相关新闻" }).getAttribute("href"), "/security/AAPL.US/news");
         await nav.getByRole("link", { name: "技术图表" }).click();
         await page.getByRole("button", { name: "分时", exact: true }).click();
-        await page.getByRole("group", { name: "交易时段" }).getByText("夜盘", { exact: true }).waitFor();
+        const chartSessions = page.getByRole("group", { name: "交易时段" });
+        await chartSessions.getByText("夜盘", { exact: true }).waitFor();
+        assert.deepEqual(await chartSessions.locator("span").allTextContents(), ["盘中", "盘后", "夜盘"]);
         assert.equal(await page.getByRole("combobox", { name: "交易时段" }).count(), 0);
         await page.goBack();
         await nav.waitFor();

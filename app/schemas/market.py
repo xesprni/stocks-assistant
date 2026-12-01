@@ -126,6 +126,7 @@ class CandlesticksResponse(BaseModel):
 
     symbol: str
     period: str
+    time_zone: str | None = None
     bars: list[CandlestickItem]
 
 

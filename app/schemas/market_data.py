@@ -44,6 +44,7 @@ class Candlesticks(BaseModel):
     source: str
     symbol: str
     period: str
+    time_zone: str | None = None
     adjust_type: str
     trade_sessions: str | None
     bars: list[Candle]
