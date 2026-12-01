@@ -20,6 +20,7 @@ import { useAuth } from "@/lib/auth";
 import { toDraft } from "@/lib/config";
 import { createConfigAutosave, type ConfigSaveState } from "@/lib/config-autosave";
 import { CONFIG_PAYLOAD_KEYS_BY_DRAFT_KEY, PERSONAL_CONFIG_PAYLOAD_KEYS } from "@/lib/config-fields";
+import { ChartIndicatorContext } from "@/lib/chart-indicator-context";
 import { parseJsonObject } from "@/lib/json";
 import { readStoredText, readStoredValue, writeStoredBoolean, writeStoredValue } from "@/lib/local-storage";
 import { PageViewContext } from "@/lib/page-view";
@@ -33,6 +34,7 @@ import type {
   ConfigDraft,
   LongbridgeOAuthStatus
 } from "@/types/app";
+import type { ChartIndicatorPreferences } from "@/types/market";
 import type { EffectiveTheme, Page, Theme } from "@/types/ui";
 import {
   Loader2,
@@ -147,6 +149,21 @@ function ConsoleApp({ userId }: { userId: string }) {
   useThemeColor(draft?.app_theme_color ?? config?.app_theme_color);
   const ui = i18n[language];
   const marketSettings = useMarketConfig(language, auth.can("market:read"), auth.can("market:write"));
+  const savedIndicators = config?.chart_indicators;
+  const [savingIndicators, setSavingIndicators] = useState(false);
+  const indicatorPreferences = useMemo(() => ({
+    preferences: savedIndicators ?? {},
+    saving: savingIndicators,
+    save: savedIndicators ? async (preferences: ChartIndicatorPreferences) => {
+      setSavingIndicators(true);
+      try {
+        const saved = await saveConfig({ chart_indicators: preferences });
+        configAutosaveRef.current?.acceptSavedPatch({ chart_indicators: saved.chart_indicators });
+      } finally {
+        setSavingIndicators(false);
+      }
+    } : null,
+  }), [savedIndicators, savingIndicators]);
   const configSuccessRef = useRef(() => showConfigToast("success", ui.config.saved));
   configSuccessRef.current = () => showConfigToast("success", ui.config.saved);
   const configErrorRef = useRef((caught: unknown) => {
@@ -584,6 +601,7 @@ function ConsoleApp({ userId }: { userId: string }) {
               tabIndex={-1}
             >
               <PageViewContext.Provider key={visit.entry.key} value={visit.view}>
+                <ChartIndicatorContext.Provider value={indicatorPreferences}>
                 <Suspense fallback={<PageFallback />}>
                   {!activePage ? (
                     <section className="grid min-h-[min(32rem,70dvh)] place-items-center" role="status">
@@ -709,6 +727,7 @@ function ConsoleApp({ userId }: { userId: string }) {
                     />
                   ) : null}
                 </Suspense>
+                </ChartIndicatorContext.Provider>
               </PageViewContext.Provider>
             </main>
           </div>

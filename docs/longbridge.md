@@ -95,6 +95,10 @@ openapi-trade.longbridge.com
 
 ## SDK 
 
+### 自选股公司名称搜索
+
+「添加公司」使用 `QuoteContext.security_list(market)` 读取所选市场的证券目录，匹配长桥提供的简体中文、繁体中文及英文名称。全市场搜索覆盖 `Market.US`、`Market.HK` 和 `Market.CN`。调用时省略交易时段类别，目录按凭据和市场缓存一小时。名称命中后仅为展示结果批量获取基础资料和报价，完整股票代码可直接查询。[长桥证券目录](https://open.longbridge.com/docs/cli/market-data/security-list) · [官方 MCP 的 SDK 调用](https://github.com/longbridge/longbridge-mcp/blob/main/src/tools/quote.rs)
+
 ### 首页市场温度与个股资金流向
 
 长桥当前温度接口支持 US、HK、CN、SG。工作台向 `GET /v1/quote/market_temperature` 传入所选市场的大写代码。SH、SZ 和 A 映射到 CN。官方 HTTP 示例中的 `updated_at` 是整数 Unix 秒。对照实测，Python SDK 5.6.1 的 `QuoteContext.market_temperature(Market.CN)` 遇到整数时间会报 `expected a string`，接收到数字字符串时才会生成 `datetime` 类型的 `timestamp`。[官方市场温度与响应示例](https://open.longbridge.com/zh-CN/docs/market/market-temperature) · [市场代码与别名](https://open.longbridge.com/zh-CN/docs/cli/market-data/market-temp)

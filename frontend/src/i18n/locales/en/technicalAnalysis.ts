@@ -1,4 +1,24 @@
 export default {
+  "settings": {
+    "title": "Indicator settings",
+    "hint": "Parameters and line styles are saved to your account and apply to all symbols.",
+    "indicator": "Select indicator",
+    "parameters": "Calculation parameters",
+    "lines": "Line styles",
+    "averagePeriod": "Moving average period {number}",
+    "paramNames": {
+      "period": "Lookback period", "fast": "Fast period", "slow": "Slow period", "signal": "Signal moving average period",
+      "smoothK": "K smoothing period", "smoothD": "D smoothing period", "adxPeriod": "ADX smoothing period",
+      "adxrLag": "ADXR lag", "deviationPeriod": "Standard deviation period", "multiplier": "Standard deviation multiplier"
+    },
+    "visible": "Show {line}", "color": "Color", "positiveColor": "Positive bar color", "negativeColor": "Negative bar color",
+    "upColor": "Up color", "downColor": "Down color",
+    "reset": "Reset this indicator",
+    "periodError": "Enter a whole period between 1 and {max}.", "multiplierError": "Enter a multiplier greater than 0 and no more than {max}.",
+    "macdOrderError": "The fast period must be shorter than the slow period.",
+    "obvHint": "OBV accumulates signed volume and has no lookback period.",
+    "volHint": "Volume bars show the volume for each candle or minute."
+  },
   "title": "Technical Analysis",
   "watchlist": "Watchlist",
   "noData": "No data",

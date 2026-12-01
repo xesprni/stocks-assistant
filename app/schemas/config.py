@@ -32,6 +32,7 @@ from app.constants.configuration import (
 from app.constants.notifications import TELEGRAM_MESSAGE_LIMIT
 from app.core.llm.model_defaults import normalize_reasoning_effort
 from app.schemas.base import AppModel as BaseModel
+from app.schemas.chart_indicators import ChartIndicatorPreferences
 from app.schemas.notifications import TelegramPhotos
 
 
@@ -92,6 +93,7 @@ class AppConfig(BaseModel):
     workspace_dir: str
     app_language: str = "zh"
     app_theme_color: ThemeColor = DEFAULT_APP_THEME_COLOR
+    chart_indicators: ChartIndicatorPreferences = Field(default_factory=dict)
     auth_max_devices_per_user: int = DEFAULT_AUTH_MAX_DEVICES_PER_USER
     agent_max_steps: int
     agent_max_context_tokens: int
@@ -198,6 +200,7 @@ class ConfigUpdate(BaseModel):
     workspace_dir: str | None = None
     app_language: str | None = None
     app_theme_color: ThemeColor | None = None
+    chart_indicators: ChartIndicatorPreferences | None = None
     auth_max_devices_per_user: int | None = Field(
         default=None, ge=1, le=MAX_AUTH_MAX_DEVICES_PER_USER
     )

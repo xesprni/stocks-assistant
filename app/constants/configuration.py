@@ -140,6 +140,7 @@ USER_CONFIG_KEYS = {
     "search_api_key",
     "app_language",
     "app_theme_color",
+    "chart_indicators",
     "agent_max_steps",
     "agent_max_context_tokens",
     "agent_max_context_turns",
@@ -163,6 +164,7 @@ USER_CONFIG_KEYS = {
 ALWAYS_USER_CONFIG_KEYS = {
     "app_language",
     "app_theme_color",
+    "chart_indicators",
     "knowledge_enabled",
     "memory_enabled",
     "scheduler_enabled",
@@ -358,6 +360,7 @@ _PUBLIC_CONFIG_FIELDS = (
     "workspace_dir",
     "app_language",
     "app_theme_color",
+    "chart_indicators",
     "auth_max_devices_per_user",
     "agent_max_steps",
     "agent_max_context_tokens",

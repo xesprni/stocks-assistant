@@ -4,9 +4,12 @@ import {
   type NativeChartTheme
 } from "@/components/charts/NativeStockChart";
 import { parseBars } from "@/components/charts/technical-data";
-import { maDefinitions, type IndicatorKey, type MAPeriod, type SubIndicatorKey } from "@/components/charts/technical-settings";
+import { OVERLAY_INDICATORS, type IndicatorKey, type MAPeriod } from "@/components/charts/technical-settings";
+import { EMPTY_CHART_PREFERENCES, INDICATOR_DEFINITIONS, resolveIndicator } from "@/lib/chart-indicator-settings";
+import type { ChartIndicatorKey, ChartIndicatorPreferences } from "@/types/market";
 import {
   calcATR,
+  calcBBI,
   calcBBIBOLL,
   calcBollinger,
   calcCCI,
@@ -91,129 +94,131 @@ export function makeHistogramSeries(
   };
 }
 
+// 一条输出只有在显示时才进入 series，图例、十字光标和坐标范围都使用同一份结果。
+function indicatorPlot(
+  key: ChartIndicatorKey, paneId: string, bars: { time: number }[], theme: NativeChartTheme,
+  preferences: ChartIndicatorPreferences, legacyMA?: ReadonlySet<number>,
+) {
+  const { params, lines } = resolveIndicator(key, preferences, theme, legacyMA);
+  const series: NativeChartSeries[] = [];
+  function line(id: string, values: (number | null)[], dashed = false) {
+    const style = lines[id];
+    if (style.visible) series.push(makeLineSeries(id, paneId, style.title, style.color, bars, values, dashed));
+  }
+  function histogram(id: string, values: (number | null)[]) {
+    const style = lines[id];
+    if (style.visible) series.push(makeHistogramSeries(id, paneId, style.title, bars, values,
+      value => colorWithAlpha(value >= 0 ? style.color : style.negativeColor!, 0.62)));
+  }
+  return { params, lines, series, line, histogram };
+}
+
+function addMacd(plot: ReturnType<typeof indicatorPlot>, closes: number[]) {
+  const { fast, slow, signal } = plot.params;
+  const macd = calcMACD(closes, fast, slow, signal);
+  plot.histogram("macd-hist", macd.map(point => point?.histogram ?? null));
+  plot.line("macd", macd.map(point => point?.macd ?? null));
+  plot.line("macd-signal", macd.map(point => point?.signal ?? null));
+}
+
+export function macdChartSeries(
+  bars: { time: number }[], closes: number[], theme: NativeChartTheme, preferences: ChartIndicatorPreferences,
+) {
+  const plot = indicatorPlot("MACD", "macd", bars, theme, preferences);
+  addMacd(plot, closes);
+  return plot.series;
+}
+
+const INDICATOR_ORDER: IndicatorKey[] = [
+  "MA", "VOLMA", "BOLL", "BBI", "BBIBOLL", "EMA", "MACD", "KDJ", "RSI", "CCI", "WR", "DMI", "OSC", "ATR", "OBV", "ROC",
+];
+
 export function buildKLineChartModel(
   bars: ParsedKLineBar[],
-  activeIndicators: Set<IndicatorKey>,
+  activeIndicators: ReadonlySet<IndicatorKey>,
   activeMAPeriods: ReadonlySet<MAPeriod>,
   theme: NativeChartTheme,
+  preferences: ChartIndicatorPreferences = EMPTY_CHART_PREFERENCES,
 ): { panes: NativeChartPane[]; series: NativeChartSeries[] } {
-  const closes = bars.map((bar) => bar.close);
-  const highs = bars.map((bar) => bar.high);
-  const lows = bars.map((bar) => bar.low);
+  const closes = bars.map(bar => bar.close);
+  const highs = bars.map(bar => bar.high);
+  const lows = bars.map(bar => bar.low);
+  const volumes = bars.map(bar => bar.volume);
   const panes: NativeChartPane[] = [
     { id: "price", label: "PRICE", heightWeight: 3 },
     { id: "volume", label: "VOL", heightWeight: 0.72 },
   ];
-  const series: NativeChartSeries[] = [
-    {
-      id: "candles",
-      paneId: "price",
-      title: "OHLC",
-      type: "candlestick",
-      data: bars.map((bar) => ({
-        time: bar.time,
-        open: bar.open,
-        high: bar.high,
-        low: bar.low,
-        close: bar.close,
-      })),
-    },
-    makeHistogramSeries("volume", "volume", "VOL", bars, bars.map((bar) => bar.volume), (_value, index) =>
-      bars[index].close >= bars[index].open ? colorWithAlpha(theme.up, 0.36) : colorWithAlpha(theme.down, 0.36),
-    ),
-  ];
+  const series: NativeChartSeries[] = [{
+    id: "candles", paneId: "price", title: "OHLC", type: "candlestick",
+    data: bars.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })),
+  }];
+  const volume = resolveIndicator("VOL", preferences, theme).lines.volume;
+  if (volume.visible) series.push(makeHistogramSeries("volume", "volume", volume.title, bars, volumes, (_, i) =>
+    colorWithAlpha(bars[i].close >= bars[i].open ? volume.color : volume.negativeColor!, 0.36)));
 
-  if (activeIndicators.has("MA")) {
-    for (const { period, color } of maDefinitions(theme)) {
-      if (activeMAPeriods.has(period) && bars.length >= period) {
-        series.push(makeLineSeries(`ma${period}`, "price", `MA${period}`, color, bars, calcMA(closes, period)));
-      }
-    }
-  }
-  if (activeIndicators.has("VOLMA")) {
-    const volumes = bars.map((bar) => bar.volume);
-    series.push(
-      makeLineSeries("volma5", "volume", "VOL MA5", theme.orange, bars, calcMA(volumes, 5)),
-      makeLineSeries("volma10", "volume", "VOL MA10", theme.blue, bars, calcMA(volumes, 10)),
-    );
-  }
-
-  if (activeIndicators.has("BOLL")) {
-    const boll = calcBollinger(closes);
-    series.push(
-      makeLineSeries("boll-upper", "price", "BOLL U", theme.yellow, bars, boll.map((point) => point?.upper ?? null)),
-      makeLineSeries("boll-middle", "price", "BOLL M", theme.mutedText, bars, boll.map((point) => point?.middle ?? null), true),
-      makeLineSeries("boll-lower", "price", "BOLL L", theme.yellow, bars, boll.map((point) => point?.lower ?? null)),
-    );
-  }
-
-  if (activeIndicators.has("BBIBOLL")) {
-    const bbiboll = calcBBIBOLL(closes);
-    series.push(
-      makeLineSeries("bbiboll-upper", "price", "BBI U", theme.orange, bars, bbiboll.map((point) => point?.upper ?? null), true),
-      makeLineSeries("bbiboll-middle", "price", "BBI M", theme.blue, bars, bbiboll.map((point) => point?.middle ?? null)),
-      makeLineSeries("bbiboll-lower", "price", "BBI L", theme.orange, bars, bbiboll.map((point) => point?.lower ?? null), true),
-    );
-  }
-
-  if (activeIndicators.has("EMA")) {
-    series.push(
-      makeLineSeries("ema12", "price", "EMA12", theme.orange, bars, calcEMAValues(closes, 12)),
-      makeLineSeries("ema26", "price", "EMA26", theme.purple, bars, calcEMAValues(closes, 26)),
-    );
-  }
-
-  for (const key of ["MACD", "KDJ", "RSI", "CCI", "WR", "DMI", "OSC", "ATR", "OBV", "ROC"] as SubIndicatorKey[]) {
+  for (const key of INDICATOR_ORDER) {
     if (!activeIndicators.has(key)) continue;
-    const paneId = key.toLowerCase();
-    panes.push({ id: paneId, label: key, heightWeight: 0.9 });
-    if (key === "MACD") {
-      const macd = calcMACD(closes);
-      series.push(
-        makeHistogramSeries("macd-hist", paneId, "HIST", bars, macd.map((point) => point?.histogram ?? null), (value) =>
-          value >= 0 ? colorWithAlpha(theme.up, 0.62) : colorWithAlpha(theme.down, 0.62),
-        ),
-        makeLineSeries("macd", paneId, "MACD", theme.blue, bars, macd.map((point) => point?.macd ?? null)),
-        makeLineSeries("macd-signal", paneId, "SIGNAL", theme.orange, bars, macd.map((point) => point?.signal ?? null)),
-      );
-    } else if (key === "KDJ") {
-      const kdj = calcKDJ(highs, lows, closes);
-      series.push(
-        makeLineSeries("kdj-k", paneId, "K", theme.blue, bars, kdj.map((point) => point?.k ?? null)),
-        makeLineSeries("kdj-d", paneId, "D", theme.orange, bars, kdj.map((point) => point?.d ?? null)),
-        makeLineSeries("kdj-j", paneId, "J", theme.purple, bars, kdj.map((point) => point?.j ?? null)),
-      );
-    } else if (key === "RSI") {
-      series.push(makeLineSeries("rsi", paneId, "RSI", theme.blue, bars, calcRSI(closes)));
-    } else if (key === "CCI") {
-      series.push(makeLineSeries("cci", paneId, "CCI", theme.orange, bars, calcCCI(highs, lows, closes)));
-    } else if (key === "WR") {
-      series.push(makeLineSeries("wr", paneId, "WR", theme.purple, bars, calcWR(highs, lows, closes)));
-    } else if (key === "DMI") {
-      const dmi = calcDMI(highs, lows, closes);
-      series.push(
-        makeLineSeries("dmi-pdi", paneId, "PDI", theme.blue, bars, dmi.map((point) => point?.pdi ?? null)),
-        makeLineSeries("dmi-mdi", paneId, "MDI", theme.orange, bars, dmi.map((point) => point?.mdi ?? null)),
-        makeLineSeries("dmi-adx", paneId, "ADX", theme.purple, bars, dmi.map((point) => point?.adx ?? null)),
-        makeLineSeries("dmi-adxr", paneId, "ADXR", theme.yellow, bars, dmi.map((point) => point?.adxr ?? null), true),
-      );
-    } else if (key === "ATR") {
-      series.push(makeLineSeries("atr", paneId, "ATR14", theme.orange, bars, calcATR(highs, lows, closes)));
-    } else if (key === "OBV") {
-      series.push(makeLineSeries("obv", paneId, "OBV", theme.blue, bars, calcOBV(closes, bars.map((bar) => bar.volume))));
-    } else if (key === "ROC") {
-      series.push(makeLineSeries("roc", paneId, "ROC12 %", theme.purple, bars, calcROC(closes)));
-    } else if (key === "OSC") {
-      const osc = calcOSC(closes);
-      series.push(
-        makeHistogramSeries("osc-hist", paneId, "HIST", bars, osc.map((point) => point?.histogram ?? null), (value) =>
-          value >= 0 ? colorWithAlpha(theme.up, 0.62) : colorWithAlpha(theme.down, 0.62),
-        ),
-        makeLineSeries("osc", paneId, "OSC", theme.blue, bars, osc.map((point) => point?.osc ?? null)),
-        makeLineSeries("maosc", paneId, "MAOSC", theme.orange, bars, osc.map((point) => point?.maosc ?? null)),
-      );
+    const overlay = OVERLAY_INDICATORS.some(item => item.key === key);
+    const paneId = key === "VOLMA" ? "volume" : overlay ? "price" : key.toLowerCase();
+    const plot = indicatorPlot(key, paneId, bars, theme, preferences, activeMAPeriods);
+    if (!Object.values(plot.lines).some(style => style.visible)) continue;
+    const { params, line, histogram } = plot;
+    switch (key) {
+      case "MA":
+      case "EMA":
+      case "VOLMA": {
+        for (const [id, spec] of Object.entries(INDICATOR_DEFINITIONS[key].lines)) {
+          const period = params[spec.period!];
+          if (!plot.lines[id].visible || (key === "MA" && bars.length < period)) continue;
+          line(id, key === "EMA" ? calcEMAValues(closes, period) : calcMA(key === "VOLMA" ? volumes : closes, period));
+        }
+        break;
+      }
+      case "BBI":
+        line("bbi", calcBBI(closes, [params.p1, params.p2, params.p3, params.p4]));
+        break;
+      case "BOLL":
+      case "BBIBOLL": {
+        const bbi = key === "BBIBOLL";
+        const bands = bbi
+          ? calcBBIBOLL(closes, [params.p1, params.p2, params.p3, params.p4], params.multiplier, params.deviationPeriod)
+          : calcBollinger(closes, params.period, params.multiplier);
+        for (const band of ["upper", "middle", "lower"] as const) {
+          line(key.toLowerCase() + "-" + band, bands.map(point => point?.[band] ?? null), bbi ? band !== "middle" : band === "middle");
+        }
+        break;
+      }
+      case "MACD":
+        addMacd(plot, closes);
+        break;
+      case "KDJ": {
+        const values = calcKDJ(highs, lows, closes, params.period, params.smoothK, params.smoothD);
+        for (const name of ["k", "d", "j"] as const) line("kdj-" + name, values.map(point => point?.[name] ?? null));
+        break;
+      }
+      case "RSI": line("rsi", calcRSI(closes, params.period)); break;
+      case "CCI": line("cci", calcCCI(highs, lows, closes, params.period)); break;
+      case "WR": line("wr", calcWR(highs, lows, closes, params.period)); break;
+      case "DMI": {
+        const values = calcDMI(highs, lows, closes, params.period, params.adxPeriod, params.adxrLag);
+        for (const name of ["pdi", "mdi", "adx", "adxr"] as const) {
+          line("dmi-" + name, values.map(point => point?.[name] ?? null), name === "adxr");
+        }
+        break;
+      }
+      case "OSC": {
+        const values = calcOSC(closes, params.period, params.signal);
+        histogram("osc-hist", values.map(point => point?.histogram ?? null));
+        line("osc", values.map(point => point?.osc ?? null));
+        line("maosc", values.map(point => point?.maosc ?? null));
+        break;
+      }
+      case "ATR": line("atr", calcATR(highs, lows, closes, params.period)); break;
+      case "OBV": line("obv", calcOBV(closes, volumes)); break;
+      case "ROC": line("roc", calcROC(closes, params.period)); break;
     }
+    if (!overlay) panes.push({ id: paneId, label: key, heightWeight: 0.9 });
+    series.push(...plot.series);
   }
-
-  return { panes, series };
+  return { panes: panes.filter(pane => series.some(item => item.paneId === pane.id)), series };
 }

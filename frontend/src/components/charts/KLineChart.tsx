@@ -11,10 +11,11 @@ import {
 } from "@/components/charts/NativeStockChart";
 import { TECHNICAL_KLINE_PERIOD_STORAGE_KEY, parseBars } from "@/components/charts/technical-data";
 import { changeRate, formatChartNumber, formatCompactVolume, formatHoverTime, formatSignedPercent, toneForRate } from "@/components/charts/technical-format";
-import { MA_PERIODS, maDefinitions, type IndicatorKey, type MAPeriod, type Period, type TechnicalCopy } from "@/components/charts/technical-settings";
+import { maDefinitions, type IndicatorKey, type MAPeriod, type Period, type TechnicalCopy } from "@/components/charts/technical-settings";
 import { useNativeChartTheme } from "@/components/charts/useNativeChartTheme";
 import { i18n, type AppLanguage } from "@/i18n";
 import { getCandlesticks } from "@/lib/api";
+import { ChartIndicatorContext } from "@/lib/chart-indicator-context";
 import { useChartColors } from "@/lib/color-scheme";
 import { KLineController } from "@/lib/kline-controller";
 import { readStoredValue, writeStoredValue } from "@/lib/local-storage";
@@ -22,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { RefreshCw } from "lucide-react";
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -49,6 +51,8 @@ export function KLineChart({
 }) {
   const { upColor, downColor } = useChartColors();
   const theme = useNativeChartTheme(isDark, upColor, downColor);
+  const { preferences, saving } = useContext(ChartIndicatorContext);
+  const maLines = maDefinitions(theme, preferences, activeMAPeriods);
   const [period, setPeriod] = useState<Period>(() =>
     readStoredValue(TECHNICAL_KLINE_PERIOD_STORAGE_KEY, ["1D", "1W", "1M"], "1D"),
   );
@@ -68,9 +72,18 @@ export function KLineChart({
   }, [controller, period, symbol]);
 
   const chartModel = useMemo(
-    () => buildKLineChartModel(bars, activeIndicators, activeMAPeriods, theme),
-    [activeIndicators, activeMAPeriods, bars, theme],
+    () => buildKLineChartModel(bars, activeIndicators, activeMAPeriods, theme, preferences),
+    [activeIndicators, activeMAPeriods, bars, theme, preferences],
   );
+  const missingLines = activeIndicators.has("MA")
+    ? maLines.filter(line => line.visible && bars.length < line.period).map(line => line.title) : [];
+  for (const series of chartModel.series) {
+    if (series.type !== "candlestick" && !series.data.length) missingLines.push(series.title ?? series.id);
+  }
+  const missingHistory = missingLines.length > 0;
+  useEffect(() => {
+    if (missingHistory && !loading) controller.loadIndicatorHistory();
+  }, [controller, missingHistory, loading, bars.length]);
   const times = useMemo(() => bars.map((bar) => bar.time), [bars]);
   const openIntraday = (time: number) => setHistoricalDate(new Date(time * 1000).toISOString().slice(0, 10));
   const formatCrosshairValueLabel = useCallback((state: NativeCrosshairValueState) => {
@@ -88,7 +101,7 @@ export function KLineChart({
       const metrics = chartModel.series.filter((series) => series.paneId === state.paneId && series.type !== "candlestick").map((series) => {
         const point = series.data.find((point) => point.time === bar.time);
         const value = point && "value" in point ? point.value : null;
-        return { label: series.title ?? series.id, value: formatChartNumber(value, language) };
+        return { id: series.id, label: series.title ?? series.id, value: formatChartNumber(value, language) };
       });
       return <ChartHoverCard title={formatHoverTime(bar.time, language)} metrics={metrics} />;
     }
@@ -129,12 +142,12 @@ export function KLineChart({
             ))}
           </div>
           <div className="flex shrink-0 items-center gap-1" role="group" aria-label={i18n[language].chart.maTitle}>
-            {maDefinitions(theme).map(({ period: maPeriod, color }) => {
-              const enabled = activeIndicators.has("MA") && activeMAPeriods.has(maPeriod);
+            {maLines.map(({ slot, period: maPeriod, color, visible }) => {
+              const enabled = activeIndicators.has("MA") && visible;
               const alias = period === "1D" ? maPeriod === 120 ? i18n[language].chart.halfYear : maPeriod === 250 ? i18n[language].chart.year : "" : "";
-              return <button key={maPeriod} type="button" aria-pressed={enabled} aria-label={`MA${maPeriod}`}
+              return <button key={slot} disabled={saving} type="button" aria-pressed={enabled} aria-label={`MA${maPeriod}`}
                 title={i18n[language].chart.maHint}
-                onClick={() => onToggleMA(maPeriod)}
+                onClick={() => onToggleMA(slot)}
                 className={cn("flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] transition-colors", enabled ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50")}>
                 <span className={cn("h-0.5 w-3", !enabled && "opacity-30")} style={{ background: color }} />
                 <span className={cn(!enabled && "line-through opacity-60")}>MA{maPeriod}{alias ? ` · ${alias}` : ""}</span>
@@ -152,9 +165,9 @@ export function KLineChart({
             )}
           </div>
         </div>
-        {activeIndicators.has("MA") && bars.length > 0 && MA_PERIODS.some((value) => activeMAPeriods.has(value) && bars.length < value) && (
+        {bars.length > 0 && missingHistory && (
           <p role="status" className="shrink-0 border-b border-border px-3 py-1 text-[10px] text-muted-foreground">
-            {formatTemplate(i18n[language].chart.maInsufficient, { lines: MA_PERIODS.filter((value) => activeMAPeriods.has(value) && bars.length < value).map((value) => `MA${value}`).join(" / ") })}
+            {formatTemplate(i18n[language].chart.maInsufficient, { lines: missingLines.join(" / ") })}
           </p>
         )}
         <NativeStockChart

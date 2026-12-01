@@ -1,3 +1,4 @@
+import { MAX_INDICATOR_PERIOD } from "@/lib/chart-indicator-settings";
 import { RequestScope } from "@/lib/request-scope";
 import type { CandlestickItem, CandlesticksResponse } from "@/types/app";
 
@@ -33,6 +34,13 @@ export class KLineController {
     if (this.pending || this.exhausted || !this.state.bars.length) return;
     void this.load(Math.max(INITIAL_COUNT, this.state.bars.length) + 200, true);
   };
+  loadIndicatorHistory() {
+    const count = this.state.bars.length;
+    // 首批样本已满且长周期仍未出值时一次补取历史。上市时间较短的标的不重复请求。
+    if (!this.pending && !this.exhausted && count >= INITIAL_COUNT && count < MAX_INDICATOR_PERIOD) {
+      void this.load(MAX_INDICATOR_PERIOD, true);
+    }
+  }
   refresh = () => {
     if (this.pending || !this.state.symbol) return;
     void this.load(Math.max(INITIAL_COUNT, this.state.bars.length), false);

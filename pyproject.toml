@@ -30,6 +30,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["app*"]
 
+[tool.setuptools.package-data]
+"app.constants" = ["chart_indicators.json"]
+
 [dependency-groups]
 dev = ["pytest>=8.0", "ruff>=0.11", "mypy>=1.15"]
 
@@ -66,6 +69,7 @@ files = [
     "app/core/market/errors.py",
     "app/core/market/volume.py",
     "app/core/market/intraday.py",
+    "app/core/watchlist/directory.py",
     "app/core/memory/search_filters.py",
     "app/core/portfolio/valuation.py",
     "app/core/portfolio/close_schedule.py",

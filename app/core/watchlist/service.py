@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from app.core.market.errors import LongbridgeTokenExpiredError
 from app.core.market.errors import LongbridgeUnavailableError as LongbridgeUnavailableError
+from app.core.market.longbridge_context import credential_signature
+from app.core.market.utils import canonical_symbol, normalize_symbols
 from app.core.market.utils import change_rate as _change_rate
 from app.core.market.utils import change_value as _change_value
 from app.core.market.utils import stringify as _decimal_to_str
 from app.core.orm.repositories.watchlist import WatchlistRepository
-from app.core.portfolio.symbols import canonical_portfolio_symbol
+from app.core.portfolio.symbols import canonical_portfolio_symbol, symbol_market
+from app.core.watchlist.directory import matching_symbols, search_text
 from app.schemas.watchlist import (
     WatchlistCategory,
     WatchlistGroup,
@@ -22,18 +26,12 @@ from app.schemas.watchlist import (
     WatchlistSearchResult,
 )
 
+if TYPE_CHECKING:
+    from longbridge.openapi import QuoteContext
+
 
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
-
-
-def _category_from_symbol(symbol: str) -> WatchlistCategory:
-    suffix = symbol.rsplit(".", 1)[-1].upper() if "." in symbol else ""
-    if suffix == "US":
-        return "US"
-    if suffix == "HK":
-        return "H"
-    return "A"
 
 
 def _name_from_static(info: Any) -> str:
@@ -50,31 +48,53 @@ class LongbridgeSearchClient:
     def search(
         self, query: str, category: WatchlistCategory | None, limit: int, settings: Any = None
     ) -> list[WatchlistSearchResult]:
-        symbols = self._candidate_symbols(query, category)
+        text = search_text(query)
+        if not text or limit <= 0:
+            return []
+        ctx = self._quote_context(settings=settings)
+        if symbol_market(text) is not None:
+            return self._lookup(ctx, [text], limit)
+        direct = self._candidate_symbols(text, category)
+        if text.isdecimal():
+            return self._lookup(ctx, direct, limit)
+
+        # 英文名称和裸代码可能相同，先按目录匹配，保留正式名称及其他上市地。
+        try:
+            symbols = matching_symbols(ctx, credential_signature(settings), text, category, limit)
+        except LongbridgeTokenExpiredError:
+            raise
+        except LongbridgeUnavailableError:
+            # 目录单独故障时，仍允许用已知代码查基础资料。
+            if direct and (results := self._lookup(ctx, direct, limit)):
+                return results
+            raise
+        return self._lookup(ctx, symbols or direct, limit)
+
+    def _lookup(
+        self, ctx: QuoteContext, symbols: list[str], limit: int
+    ) -> list[WatchlistSearchResult]:
+        symbols = normalize_symbols(symbols)
         if not symbols:
             return []
-
-        ctx = self._quote_context(settings=settings)
         try:
-            static_infos = list(ctx.static_info(symbols))
+            infos = {canonical_symbol(info.symbol): info for info in ctx.static_info(symbols)}
         except Exception as exc:  # SDK wraps auth/network/API errors.
             raise LongbridgeUnavailableError(str(exc)) from exc
 
-        if not static_infos:
+        # 批量基础资料的返回顺序可能不同，按搜索排名展示，只为最终命中补行情。
+        matched = [symbol for symbol in symbols if symbol in infos][:limit]
+        if not matched:
             return []
 
         quote_by_symbol: dict[str, Any] = {}
         try:
-            quotes = ctx.quote([getattr(item, "symbol", "") for item in static_infos])
-            quote_by_symbol = {getattr(item, "symbol", ""): item for item in quotes}
+            quote_by_symbol = {canonical_symbol(item.symbol): item for item in ctx.quote(matched)}
         except Exception:
             quote_by_symbol = {}
 
         results: list[WatchlistSearchResult] = []
-        for info in static_infos:
-            symbol = str(getattr(info, "symbol", "")).upper()
-            if not symbol:
-                continue
+        for symbol in matched:
+            info = infos[symbol]
             quote = quote_by_symbol.get(symbol)
             last_done = getattr(quote, "last_done", None) if quote else None
             prev_close = getattr(quote, "prev_close", None) if quote else None
@@ -82,7 +102,7 @@ class LongbridgeSearchClient:
 
             results.append(
                 WatchlistSearchResult(
-                    category=_category_from_symbol(symbol),
+                    category=symbol_market(symbol) or "A",
                     symbol=symbol,
                     name=_name_from_static(info),
                     name_cn=str(getattr(info, "name_cn", "") or ""),
@@ -96,39 +116,24 @@ class LongbridgeSearchClient:
                 )
             )
 
-        return results[:limit]
+        return results
 
-    def _quote_context(self, settings: Any = None):
+    def _quote_context(self, settings: Any = None) -> QuoteContext:
         from app.core.market.longbridge_context import get_cached_context
 
         return get_cached_context("QuoteContext", settings=settings)
 
     def _candidate_symbols(self, query: str, category: WatchlistCategory | None) -> list[str]:
-        normalized = query.strip().upper()
-        if not normalized:
+        normalized = query.upper()
+        if not re.fullmatch(r"[A-Z0-9._-]+", normalized):
             return []
         if "." in normalized:
             return [normalized]
-
-        categories: Iterable[WatchlistCategory]
-        if category:
-            categories = [category]
-        elif normalized.isdigit():
-            categories = ["H", "A"]
-        else:
-            categories = ["US"]
-
-        symbols: list[str] = []
-        for item in categories:
-            if item == "US":
-                symbols.append(f"{normalized}.US")
-            elif item == "H":
-                symbols.append(f"{normalized.lstrip('0') or '0'}.HK")
-            else:
-                suffix = "SH" if normalized.startswith(("5", "6", "9")) else "SZ"
-                symbols.append(f"{normalized}.{suffix}")
-
-        return list(dict.fromkeys(symbols))
+        if category is None and normalized.isdecimal():
+            return [canonical_portfolio_symbol(normalized, market) for market in ("H", "A")]
+        if category == "H" and not normalized.isdecimal():
+            return [f"{normalized}.HK"]
+        return [canonical_portfolio_symbol(normalized, category or "US")]
 
 
 class WatchlistService:

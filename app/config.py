@@ -86,6 +86,7 @@ from app.constants.configuration import (
     USER_CONFIG_KEYS as USER_CONFIG_KEYS,
 )
 from app.core.llm.model_defaults import normalize_reasoning_effort
+from app.schemas.chart_indicators import ChartIndicatorPreferences
 
 
 class Settings(BaseSettings):
@@ -132,6 +133,7 @@ class Settings(BaseSettings):
     workspace_dir: str = DEFAULT_WORKSPACE_DIR  # 工作空间根目录
     app_language: str = DEFAULT_APP_LANGUAGE  # UI 语言：zh / en
     app_theme_color: ThemeColor = DEFAULT_APP_THEME_COLOR  # 主题色按账号保存。
+    chart_indicators: ChartIndicatorPreferences = Field(default_factory=dict)
 
     # ---- 认证安全配置 ----
     auth_max_devices_per_user: int = Field(

@@ -1046,6 +1046,83 @@ class AuthSecurityTest(unittest.TestCase):
             "violet",
         )
 
+    def test_chart_indicator_settings_are_personal_and_survive_a_new_device(self):
+        admin = {"Authorization": f"Bearer {self.setup_admin()['access_token']}"}
+        key = "chart_indicators"
+        path = "/api/v1/config"
+        self.assertEqual(self.client.get(path, headers=admin).json()[key], {})
+        created = self.client.post(
+            "/api/v1/users",
+            json={"username": "charts", "password": "Password123!", "roles": ["user"]},
+            headers=admin,
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        user = {"Authorization": f"Bearer {self.login_device('charts', 'first')['access_token']}"}
+        admin_values = {"BBI": {"params": {"p2": 8, "p4": 30}}}
+        user_values = {
+            "MACD": {
+                "params": {"fast": 8, "slow": 21, "signal": 5},
+                "lines": {
+                    "macd": {"color": "#122abc"},
+                    "macd-signal": {"visible": False},
+                    "macd-hist": {"color": "#006600", "negative_color": "#aa0011"},
+                },
+            },
+            "BOLL": {"params": {"multiplier": 1.75}},
+        }
+        for headers, values in ((admin, admin_values), (user, user_values)):
+            response = self.client.patch(path, json={key: values}, headers=headers)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertIn(key, response.json()["personal_config_keys"])
+        saved_user = self.client.get(path, headers=user).json()[key]
+        saved_admin = self.client.get(path, headers=admin).json()[key]
+        self.assertEqual(saved_admin["BBI"]["params"], admin_values["BBI"]["params"])
+        self.assertEqual(saved_user["MACD"]["params"], user_values["MACD"]["params"])
+        self.assertFalse(saved_user["MACD"]["lines"]["macd-signal"]["visible"])
+        self.assertEqual(saved_user["MACD"]["lines"]["macd-hist"]["negative_color"], "#aa0011")
+        self.assertEqual(saved_user["BOLL"]["params"]["multiplier"], 1.75)
+        self.assertNotIn("BBI", saved_user)
+        self.assertNotIn(key, self.store.get_config())
+        self.store = reset_app_store_for_tests(self.db_path)
+        config_module.reset_settings_cache()
+        other = {"Authorization": f"Bearer {self.login_device('charts', 'second')['access_token']}"}
+        self.assertEqual(
+            self.client.patch(path, json={"app_language": "en"}, headers=other).json()[key],
+            saved_user,
+        )
+        self.assertEqual(self.client.patch(path, json={key: {}}, headers=other).json()[key], {})
+        self.assertEqual(self.client.get(path, headers=admin).json()[key], saved_admin)
+
+    def test_invalid_indicator_settings_leave_the_saved_profile_intact(self):
+        headers = {"Authorization": f"Bearer {self.setup_admin()['access_token']}"}
+        key = "chart_indicators"
+        path = "/api/v1/config"
+        values = {"RSI": {"params": {"period": 6}, "lines": {}}}
+        self.assertEqual(
+            self.client.patch(path, json={key: values}, headers=headers).json()[key], values
+        )
+        for invalid in (
+            {"RSI": {"params": {"period": 0}}},
+            {"ROC": {"params": {"period": 1001}}},
+            {"MA": {"params": {"p1": 2.5}}},
+            {"BBI": {"params": {"p4": True}}},
+            {"BBIBOLL": {"params": {"multiplier": 0}}},
+            {"BOLL": {"params": {"multiplier": "2"}}},
+            {"MACD": {"params": {"fast": 26}}},
+            {"MACD": {"params": {"fast": 13, "slow": 12}}},
+            {"MACD": {"lines": {"macd": {"color": "red"}}}},
+            {"MACD": {"lines": {"macd-signal": {"visible": 1}}}},
+            {"MACD": {"lines": {"macd": {"negative_color": "#ffffff"}}}},
+            {"DMI": {"lines": {"unknown": {"visible": False}}}},
+            {"OBV": {"params": {"period": 9}}},
+            {"OSC": {"typo": 10}},
+            {"unknown": {"params": {}}},
+        ):
+            with self.subTest(invalid=invalid):
+                response = self.client.patch(path, json={key: invalid}, headers=headers)
+                self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(self.client.get(path, headers=headers).json()[key], values)
+
     def test_config_api_masks_sensitive_values(self):
         tokens = self.setup_admin()
         self.store.set_config_values(

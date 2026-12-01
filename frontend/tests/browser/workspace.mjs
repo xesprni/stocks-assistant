@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { checkImageModels } from "./image-models.mjs";
+import { checkIndicatorSettings } from "./indicator-settings.mjs";
 import { checkMarketTemperature } from "./market-temperature.mjs";
 import { checkMarketTurnover, marketTurnoverFixture } from "./market-turnover.mjs";
 import { checkMobileChat } from "./mobile-chat.mjs";
@@ -16,6 +17,7 @@ const origin = "http://127.0.0.1:4178";
 const failures = [], errors = [], calls = [];
 const user = { id: "fixture", username: "fixture", display_name: "Fixture", roles: ["admin"], permissions: ["*"], is_active: true };
 const config = {
+  chart_indicators: {},
   app_language: "zh", app_theme_color: "blue", workspace_dir: "/fixture", llm_provider: "openai_compatible", llm_auth_mode: "api_key", llm_model: "fixture",
   llm_api_base: "https://example.invalid/v1", llm_temperature: 0, llm_max_output_tokens: 4096,
   llm_reasoning_effort: "medium", llm_tool_choice: "auto", agent_max_steps: 20, agent_max_context_tokens: 50000, agent_max_context_turns: 20,
@@ -458,6 +460,7 @@ async function checkWorkspace() {
   // 移动端滚动测试以退出登录结束，后续设置回归从新的真实登录开始。
   await signIn(page, "fixture");
   await checkMarketConfigSaves();
+  await checkIndicatorSettings(context, { origin, configWrites });
   await checkAgentParameterSaves();
   await checkImageModels(page, { origin, config });
   await checkClosingSnapshots();

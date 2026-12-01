@@ -8,14 +8,19 @@ from app.constants.portfolio import (
 from app.schemas.portfolio import PortfolioMarket
 
 
+def symbol_market(symbol: str) -> PortfolioMarket | None:
+    _, separator, suffix = symbol.rpartition(".")
+    return _SUFFIX_MARKETS.get(suffix.upper()) if separator else None
+
+
 def canonical_portfolio_symbol(symbol: str, market: PortfolioMarket | None = None) -> str:
     normalized = str(symbol or "").strip().upper()
     if not normalized:
         raise ValueError("symbol is required")
 
-    base, separator, suffix = normalized.rpartition(".")
-    suffix_market = _SUFFIX_MARKETS.get(suffix) if separator else None
+    suffix_market = symbol_market(normalized)
     if suffix_market:
+        base, _, suffix = normalized.rpartition(".")
         if market and suffix_market != market:
             raise ValueError(f"symbol suffix .{suffix} does not match market {market}")
         if suffix == "HK" and base.isdigit():

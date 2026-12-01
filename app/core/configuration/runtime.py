@@ -99,8 +99,10 @@ def _invalidate_longbridge(user_id: str | None) -> None:
     from app import deps
     from app.core.dashboard.service import clear_dashboard_cache
     from app.core.market.longbridge_context import clear_context_cache
+    from app.core.watchlist.directory import clear_security_directories
 
     # 用户凭据已经参与数据源签名，个人更新不关闭其他用户的连接。
+    clear_security_directories()
     if user_id is not None:
         clear_dashboard_cache()
         return

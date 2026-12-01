@@ -19,22 +19,22 @@ export interface BollingerPoint {
 }
 
 export interface BBIBOLLPoint {
-  upper: number;
+  upper: number | null;
   middle: number;
-  lower: number;
+  lower: number | null;
 }
 
 export interface DMIPoint {
   pdi: number;
   mdi: number;
-  adx: number;
-  adxr: number;
+  adx: number | null;
+  adxr: number | null;
 }
 
 export interface OSCPoint {
   osc: number;
-  maosc: number;
-  histogram: number;
+  maosc: number | null;
+  histogram: number | null;
 }
 
 // ── Moving Averages ───────────────────────────────────────────────────────────
@@ -71,9 +71,9 @@ export function calcMACD(
   signalPeriod = 9,
 ): (MACDPoint | null)[] {
   if (closes.length === 0) return [];
-  const ema12 = calcEMA(closes, fastPeriod);
-  const ema26 = calcEMA(closes, slowPeriod);
-  const macdLine = closes.map((_, i) => ema12[i] - ema26[i]);
+  const fast = calcEMA(closes, fastPeriod);
+  const slow = calcEMA(closes, slowPeriod);
+  const macdLine = closes.map((_, i) => fast[i] - slow[i]);
   // calcEMA 从首根 K 线开始输出，信号线也可直接对完整 macdLine 求EMA，
   // 这样 MACD/Signal/Histogram 从第一根就有值，消除分时图前段空白。
   const signalLine = calcEMA(macdLine, signalPeriod);
@@ -92,6 +92,8 @@ export function calcKDJ(
   lows: number[],
   closes: number[],
   period = 9,
+  smoothK = 3,
+  smoothD = 3,
 ): (KDJPoint | null)[] {
   const n = closes.length;
   if (n < period) return closes.map(() => null);
@@ -102,8 +104,8 @@ export function calcKDJ(
     const rangeHigh = Math.max(...highs.slice(i - period + 1, i + 1));
     const rangeLow = Math.min(...lows.slice(i - period + 1, i + 1));
     const rsv = rangeHigh === rangeLow ? 50 : ((closes[i] - rangeLow) / (rangeHigh - rangeLow)) * 100;
-    k = (2 / 3) * k + (1 / 3) * rsv;
-    d = (2 / 3) * d + (1 / 3) * k;
+    k += (rsv - k) / smoothK;
+    d += (k - d) / smoothD;
     const j = 3 * k - 2 * d;
     result[i] = { k, d, j };
   }
@@ -218,117 +220,68 @@ export function calcEMAValues(values: number[], period: number): (number | null)
 
 // ── BBIBOLL (BBI Bollinger Bands, 3/6/12/24 BBI + 3.0 multiplier) ──────────────
 
+export function calcBBI(closes: number[], periods = [3, 6, 12, 24]): (number | null)[] {
+  const averages = periods.map(period => calcMA(closes, period));
+  const warmup = Math.max(...periods) - 1;
+  return closes.map((_, i) => i < warmup ? null
+    : averages.reduce((sum, average) => sum + average[i]!, 0) / periods.length);
+}
+
 export function calcBBIBOLL(
   closes: number[],
   periods = [3, 6, 12, 24],
-  multiplier = 3.0,
+  multiplier = 3,
+  deviationPeriod = 11,
 ): (BBIBOLLPoint | null)[] {
-  const n = closes.length;
-  const result: (BBIBOLLPoint | null)[] = closes.map(() => null);
-  const maxP = Math.max(...periods);
-  for (let i = maxP - 1; i < n; i++) {
-    let bbi = 0;
-    let valid = true;
-    for (const p of periods) {
-      if (i < p - 1) { valid = false; break; }
-      let s = 0;
-      for (let j = 0; j < p; j++) s += closes[i - j];
-      bbi += s / p;
-    }
-    if (!valid) continue;
-    bbi /= periods.length;
-    // standard deviation of close over last 11 bars
-    const sdLen = 11;
-    const slice = closes.slice(i - sdLen + 1, i + 1);
-    const mean = slice.reduce((a, b) => a + b, 0) / sdLen;
-    const std = Math.sqrt(slice.reduce((a, b) => a + (b - mean) ** 2, 0) / sdLen);
-    result[i] = {
-      upper: bbi + multiplier * std,
-      middle: bbi,
-      lower: bbi - multiplier * std,
-    };
-  }
-  return result;
+  // 中轨独立预热，上下轨还需要完整的收盘价标准差窗口。
+  return calcBBI(closes, periods).map((middle, i) => {
+    if (middle == null) return null;
+    if (i + 1 < deviationPeriod) return { middle, upper: null, lower: null };
+    const window = closes.slice(i + 1 - deviationPeriod, i + 1);
+    const mean = window.reduce((sum, close) => sum + close, 0) / deviationPeriod;
+    const width = multiplier * Math.sqrt(window.reduce((sum, close) => sum + (close - mean) ** 2, 0) / deviationPeriod);
+    return { middle, upper: middle + width, lower: middle - width };
+  });
 }
 
-// ── DMI (Directional Movement Index, 14) ────────────────────────────────────────
+// ── DMI (Wilder smoothing) ────────────────────────────────────────────────────
 
 export function calcDMI(
   highs: number[],
   lows: number[],
   closes: number[],
   period = 14,
+  adxPeriod = period,
+  adxrLag = period,
 ): (DMIPoint | null)[] {
-  const n = closes.length;
-  const result: (DMIPoint | null)[] = closes.map(() => null);
-  if (n < period + 1) return result;
-
-  const plusDM: number[] = new Array(n).fill(0);
-  const minusDM: number[] = new Array(n).fill(0);
-  const tr: number[] = new Array(n).fill(0);
-
-  for (let i = 1; i < n; i++) {
-    const upMove = highs[i] - highs[i - 1];
-    const downMove = lows[i - 1] - lows[i];
-    plusDM[i] = upMove > downMove && upMove > 0 ? upMove : 0;
-    minusDM[i] = downMove > upMove && downMove > 0 ? downMove : 0;
-    tr[i] = Math.max(
-      highs[i] - lows[i],
-      Math.abs(highs[i] - closes[i - 1]),
-      Math.abs(lows[i] - closes[i - 1]),
-    );
+  const result: (DMIPoint | null)[] = new Array(closes.length).fill(null);
+  let tr = 0, plusDM = 0, minusDM = 0, dxSum = 0;
+  let adx: number | null = null;
+  const firstADX = period + adxPeriod - 1;
+  for (let i = 1; i < closes.length; i++) {
+    const up = highs[i] - highs[i - 1];
+    const down = lows[i - 1] - lows[i];
+    if (i > period) {
+      tr -= tr / period;
+      plusDM -= plusDM / period;
+      minusDM -= minusDM / period;
+    }
+    tr += Math.max(highs[i] - lows[i], Math.abs(highs[i] - closes[i - 1]), Math.abs(lows[i] - closes[i - 1]));
+    plusDM += up > down && up > 0 ? up : 0;
+    minusDM += down > up && down > 0 ? down : 0;
+    if (i < period) continue;
+    const pdi = tr === 0 ? 0 : plusDM / tr * 100;
+    const mdi = tr === 0 ? 0 : minusDM / tr * 100;
+    const dx = pdi + mdi === 0 ? 0 : Math.abs(pdi - mdi) / (pdi + mdi) * 100;
+    // ADX 以完整 DX 窗口为种子，ADXR 等待指定滞后期的真实 ADX。
+    if (adx != null) adx += (dx - adx) / adxPeriod;
+    else {
+      dxSum += dx;
+      if (i === firstADX) adx = dxSum / adxPeriod;
+    }
+    const previousADX = result[i - adxrLag]?.adx;
+    result[i] = { pdi, mdi, adx, adxr: adx != null && previousADX != null ? (adx + previousADX) / 2 : null };
   }
-
-  // Wilder smoothing
-  const smoothPDM: number[] = new Array(n).fill(0);
-  const smoothMDM: number[] = new Array(n).fill(0);
-  const smoothTR: number[] = new Array(n).fill(0);
-
-  let sp = 0, sm = 0, st = 0;
-  for (let i = 1; i <= period; i++) { sp += plusDM[i]; sm += minusDM[i]; st += tr[i]; }
-  smoothPDM[period] = sp;
-  smoothMDM[period] = sm;
-  smoothTR[period] = st;
-
-  for (let i = period + 1; i < n; i++) {
-    smoothPDM[i] = smoothPDM[i - 1] - smoothPDM[i - 1] / period + plusDM[i];
-    smoothMDM[i] = smoothMDM[i - 1] - smoothMDM[i - 1] / period + minusDM[i];
-    smoothTR[i] = smoothTR[i - 1] - smoothTR[i - 1] / period + tr[i];
-  }
-
-  const pdi: number[] = new Array(n).fill(0);
-  const mdi: number[] = new Array(n).fill(0);
-  const dx: number[] = new Array(n).fill(0);
-
-  for (let i = period; i < n; i++) {
-    pdi[i] = smoothTR[i] === 0 ? 0 : (smoothPDM[i] / smoothTR[i]) * 100;
-    mdi[i] = smoothTR[i] === 0 ? 0 : (smoothMDM[i] / smoothTR[i]) * 100;
-    dx[i] = pdi[i] + mdi[i] === 0 ? 0 : Math.abs(pdi[i] - mdi[i]) / (pdi[i] + mdi[i]) * 100;
-  }
-
-  // ADX = smoothed DX
-  const adx: number[] = new Array(n).fill(0);
-  let adxSum = 0;
-  for (let i = period; i < Math.min(period * 2 - 1, n); i++) {
-    adxSum += dx[i];
-  }
-  if (period * 2 - 2 < n) {
-    adx[period * 2 - 2] = adxSum / period;
-  }
-  for (let i = period * 2 - 1; i < n; i++) {
-    adx[i] = (adx[i - 1] * (period - 1) + dx[i]) / period;
-  }
-
-  // ADXR
-  const adxr: number[] = new Array(n).fill(0);
-  for (let i = period * 2 - 2 + period; i < n; i++) {
-    adxr[i] = (adx[i] + adx[i - period]) / 2;
-  }
-
-  for (let i = period * 2 - 2; i < n; i++) {
-    result[i] = { pdi: pdi[i], mdi: mdi[i], adx: adx[i], adxr: adxr[i] };
-  }
-
   return result;
 }
 
@@ -339,28 +292,17 @@ export function calcOSC(
   period = 20,
   signalPeriod = 6,
 ): (OSCPoint | null)[] {
-  const n = closes.length;
-  const result: (OSCPoint | null)[] = new Array(n).fill(null);
-  if (n < period + signalPeriod - 1) return result;
-
-  const oscValues = new Array(n);
-  for (let i = period - 1; i < n; i++) {
-    let sum = 0;
-    for (let j = 0; j < period; j++) sum += closes[i - j];
-    oscValues[i] = closes[i] - sum / period;
-  }
-
-  for (let i = period - 1 + signalPeriod - 1; i < n; i++) {
-    let sum = 0;
-    for (let j = 0; j < signalPeriod; j++) sum += oscValues[i - j];
-    const maosc = sum / signalPeriod;
-    result[i] = {
-      osc: oscValues[i],
-      maosc,
-      histogram: oscValues[i] - maosc,
-    };
-  }
-  return result;
+  const average = calcMA(closes, period);
+  const oscillator = closes.slice(period - 1).map((close, i) => close - average[i + period - 1]!);
+  const signal = calcMA(oscillator, signalPeriod);
+  // OSC 可先出值；较长的信号窗口只影响 MAOSC 和柱状图。
+  return closes.map((_, index) => {
+    const i = index - period + 1;
+    if (i < 0) return null;
+    const osc = oscillator[i];
+    const maosc = signal[i];
+    return { osc, maosc, histogram: maosc == null ? null : osc - maosc };
+  });
 }
 
 // ── Support & Resistance ───────────────────────────────────────────────────────

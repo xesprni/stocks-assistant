@@ -14,6 +14,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { IndicatorSettings } from "@/components/charts/IndicatorSettings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -206,6 +207,7 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
 
       {config ? (
         <div className={cn("min-h-0 flex-1 space-y-6", embedded ? "p-4" : "panel-body lg:overflow-y-auto")}>
+          <IndicatorSettings />
           {/* Refresh interval */}
           <div className="space-y-2">
             <Label>{copy.refreshInterval}</Label>

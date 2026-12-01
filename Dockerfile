@@ -23,6 +23,7 @@ WORKDIR /frontend
 COPY frontend/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
+COPY app/constants/chart_indicators.json /app/constants/chart_indicators.json
 RUN npm run build
 
 FROM nginx:stable-alpine AS web

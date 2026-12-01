@@ -37,7 +37,20 @@ async function route(route) {
   if (url.pathname === "/favicon.ico") return route.fulfill({ status: 204 });
   const payload = request.postDataJSON();
   calls.push({ path: url.pathname, method: request.method(), payload, params: Object.fromEntries(url.searchParams) });
-  if (url.pathname === "/api/v1/watchlist") return json({ items, total: items.length });
+  if (url.pathname === "/api/v1/watchlist/search") {
+    const results = url.searchParams.get("q") === "Moutai" && url.searchParams.get("category") === "A"
+      ? [{ category: "A", symbol: "600519.SH", name: "贵州茅台", name_cn: "贵州茅台", name_en: "Kweichow Moutai",
+        name_hk: "貴州茅台", exchange: "SSE", currency: "CNY", last_done: null, change_rate: null, change_value: null }] : [];
+    return json({ results, total: results.length });
+  }
+  if (url.pathname === "/api/v1/watchlist") {
+    if (request.method() === "POST") {
+      const item = { ...payload, id: Math.max(...items.map((entry) => entry.id)) + 1, created_at: "", updated_at: "" };
+      items = [...items, item];
+      return json(item);
+    }
+    return json({ items, total: items.length });
+  }
   if (url.pathname === "/api/v1/watchlist/overview") return json({ items, quote_error: null, error: null });
   if (url.pathname === "/api/v1/watchlist/reorder") {
     if (failReorder) return json({ detail: "Fixture save failed" }, 503);
@@ -537,6 +550,18 @@ try {
   await page.screenshot({ path: "/tmp/stocks-watchlist-editing-mobile.png" });
   await finishEdit();
   await page.screenshot({ path: "/tmp/stocks-watchlist-portrait.png", fullPage: true });
+  await page.getByRole("button", { name: "A股", exact: true }).click();
+  await page.getByRole("button", { name: "添加公司", exact: true }).click();
+  const addDrawer = page.getByRole("dialog", { name: "添加公司" });
+  const search = addDrawer.getByRole("textbox", { name: "搜索代码或名称" });
+  await search.fill("不存在的公司");
+  await addDrawer.getByText(/未找到匹配的公司/).waitFor();
+  await search.fill("Moutai");
+  await addDrawer.getByText("Kweichow Moutai", { exact: true }).waitFor();
+  await addDrawer.getByText("600519.SH", { exact: true }).waitFor();
+  await addDrawer.getByRole("button", { name: "添加", exact: true }).click();
+  assert.ok(await addDrawer.getByRole("button", { name: "已添加", exact: true }).isDisabled());
+  assert.equal(items.find((item) => item.symbol === "600519.SH")?.name, "贵州茅台");
   assert.deepEqual(errors, []); assert.deepEqual(failures, []);
   console.log("PASS: group tabs and keyboard/mobile overflow, draft drag/sort, save on edit close, failure retry, persisted order/preferences, filtered-slot preservation; group CRUD, chart indicators, chips and capital-flow/rotation regressions.");
 } catch (error) {

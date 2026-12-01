@@ -1,5 +1,6 @@
 import type { AppLanguage } from "@/i18n";
 import type { ThemeColor } from "@/lib/theme-color";
+import type { ChartIndicatorPreferences } from "@/types/market";
 export type ColorScheme = "intl" | "cn";
 
 export type LlmReasoningEffort = "auto" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -55,6 +56,7 @@ export interface AppConfig {
   workspace_dir: string;
   app_language: AppLanguage;
   app_theme_color: ThemeColor;
+  chart_indicators: ChartIndicatorPreferences;
   auth_max_devices_per_user: number;
   agent_max_steps: number;
   agent_max_context_tokens: number;

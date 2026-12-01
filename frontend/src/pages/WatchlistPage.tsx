@@ -264,7 +264,7 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<WatchlistSearchResult[]>([]);
+  const [results, setResults] = useState<WatchlistSearchResult[] | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [adding, setAdding] = useState(false);
   const [activeDragId, setActiveDragId] = useState<UniqueIdentifier | null>(null);
@@ -325,7 +325,7 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
   }, [activeSymbol, visibleItems, onSelectedSymbolChange]);
   useEffect(() => {
     const text = query.trim();
-    setResults([]);
+    setResults(null);
     setIsSearching(Boolean(addOpen && text));
     if (!addOpen || !text) return;
     const abort = new AbortController();
@@ -442,17 +442,18 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
             <SoftState icon={<Star className="size-8" />}><span className="block font-medium">{copy.emptyTitle}</span><span className="mt-1 block text-xs">{copy.emptyHint}</span></SoftState>}
         </div>
       </div>
-      <SideDrawer open={addOpen} onClose={() => setAddOpen(false)} title={copy.addCompany} subtitle={copy.addSearchHint} dismissDisabled={adding}>
+      <SideDrawer open={addOpen} onClose={() => setAddOpen(false)} title={copy.addCompany}
+        subtitle={formatTemplate(copy.addSearchHint, { market: categories.find((entry) => entry.value === category)?.label ?? copy.allMarkets })} dismissDisabled={adding}>
         <div className="space-y-3 p-4">
-          <Input aria-label={copy.addCompany} placeholder="AAPL.US / 700.HK / 600519.SH" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <Input aria-label={copy.localFilterPlaceholder} placeholder={copy.addSearchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} />
           {isSearching && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{common.loading}</div>}
-          {results.map((result) => <div className="flex min-h-14 items-center gap-3 rounded-lg border border-border/60 p-3" key={result.symbol}>
-            <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{searchResultName(result)}</p><p className="font-mono text-xs text-muted-foreground">{result.symbol}</p></div>
+          {results?.map((result) => <div className="flex min-h-14 items-center gap-3 rounded-lg border border-border/60 p-3" key={result.symbol}>
+            <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{searchResultName(result, query)}</p><p className="font-mono text-xs text-muted-foreground">{result.symbol}</p></div>
             <Button size="sm" variant={symbolSet.has(result.symbol) ? "ghost" : "outline"} disabled={adding || symbolSet.has(result.symbol)} onClick={() => void handleAdd(result)}>
               <Star className="size-4" fill={symbolSet.has(result.symbol) ? "currentColor" : "none"} />{symbolSet.has(result.symbol) ? common.added : common.add}
             </Button>
           </div>)}
-          {query.trim() && !isSearching && !results.length && <p className="text-sm text-muted-foreground">{copy.noMatch}</p>}
+          {query.trim() && results?.length === 0 && <p role="status" className="text-sm text-muted-foreground">{copy.noMatch}</p>}
         </div>
       </SideDrawer>
       {groupsOpen && <WatchlistGroupsDrawer open onClose={() => setGroupsOpen(false)} language={language} items={items}
@@ -554,9 +555,11 @@ function stockName(item: NameParts) {
   return item.name || item.name_cn || item.name_hk || item.name_en || "-";
 }
 
-function searchResultName(item: NameParts & { symbol: string }) {
-  const name = stockName(item);
-  return name === "-" ? item.symbol : name;
+function searchResultName(item: NameParts & { symbol: string }, query: string) {
+  const normalize = (value: string) => value.normalize("NFKC").trim().toLowerCase();
+  const text = normalize(query);
+  const names = [item.name, item.name_cn, item.name_hk, item.name_en];
+  return names.find((name) => name && normalize(name).includes(text)) || names.find(Boolean) || item.symbol;
 }
 
 function inferCategoryFromSymbol(symbol: string): WatchlistCategory | null {

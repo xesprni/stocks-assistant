@@ -1,12 +1,15 @@
 import unittest
-from unittest.mock import patch
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from longbridge.openapi import Market
 
 from app.api import watchlist as watchlist_api
 from app.core.security import CurrentUser, get_current_user
-from app.core.watchlist.service import LongbridgeUnavailableError
+from app.core.watchlist.service import LongbridgeUnavailableError, WatchlistService
 
 
 def current_user(user_id: str = "user-1", permissions: set[str] | None = None) -> CurrentUser:
@@ -225,8 +228,41 @@ class WatchlistApiTest(unittest.TestCase):
         self.assertEqual(watchlist_service.delete_calls, [(99, "user-1")])
         self.assertEqual(watchlist_service.reorder_calls, [([99, 100], "user-1")])
 
+    def test_company_name_search_result_can_be_added_to_current_watchlist(self):
+        ctx = Mock()
+        info = SimpleNamespace(
+            symbol="700.HK",
+            name_cn="腾讯控股",
+            name_hk="騰訊控股",
+            name_en="Tencent",
+            exchange="SEHK",
+            currency="HKD",
+        )
+        ctx.security_list.return_value = ctx.static_info.return_value = [info]
+        ctx.quote.return_value = [
+            SimpleNamespace(symbol="700.HK", last_done="123.45", prev_close="120")
+        ]
+        with TemporaryDirectory() as workspace:
+            service = WatchlistService(workspace)
+            with (
+                self._patched_services(service, FakeMarketService()),
+                patch.object(service.longbridge, "_quote_context", return_value=ctx),
+            ):
+                response = self.client.get(
+                    "/api/v1/watchlist/search", params={"q": "騰訊", "category": "H"}
+                )
+                self.assertEqual(response.status_code, 200, response.text)
+                (result,) = response.json()["results"]
+                self.assertEqual((result["symbol"], result["last_done"]), ("700.HK", "123.45"))
+                created = self.client.post("/api/v1/watchlist", json=result)
+                self.assertEqual(created.status_code, 200, created.text)
+                self.assertEqual(service.list_items(user_id=self.user.id)[0].name, "腾讯控股")
+        ctx.security_list.assert_called_once_with(Market.HK)
+
     def _patched_services(
-        self, watchlist_service: FakeWatchlistService, market_service: FakeMarketService
+        self,
+        watchlist_service: FakeWatchlistService | WatchlistService,
+        market_service: FakeMarketService,
     ):
         settings = FakeSettings(str(id(watchlist_service)))
         return patch.multiple(

@@ -4,7 +4,7 @@ export function ChartHoverCard({
   metrics,
   title,
 }: {
-  metrics: Array<{ label: string; tone?: "up" | "down" | "flat"; value: string }>;
+  metrics: Array<{ id?: string; label: string; tone?: "up" | "down" | "flat"; value: string }>;
   title: string;
 }) {
   return (
@@ -12,7 +12,7 @@ export function ChartHoverCard({
       <div className="mb-1.5 font-mono text-[11px] font-semibold text-muted-foreground">{title}</div>
       <div className="grid gap-1.5">
         {metrics.map((metric) => (
-          <div className="grid grid-cols-[auto_minmax(5rem,1fr)] items-center gap-3" key={metric.label}>
+          <div className="grid grid-cols-[auto_minmax(5rem,1fr)] items-center gap-3" key={metric.id ?? metric.label}>
             <span className="text-[10px] text-muted-foreground">{metric.label}</span>
             <span
               className={cn(

@@ -16,6 +16,8 @@ import {
   getCandlesticks,
   getIntraday
 } from "@/lib/api";
+import { ChartIndicatorContext } from "@/lib/chart-indicator-context";
+import { resolveIndicator } from "@/lib/chart-indicator-settings";
 import { useChartColors } from "@/lib/color-scheme";
 import { usePageViewState } from "@/lib/page-view";
 import { cn } from "@/lib/utils";
@@ -27,7 +29,7 @@ import type {
 import {
   Loader2
 } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 export type ParsedDetailChartBar = ParsedIntradayBar & {
   open?: number;
@@ -196,6 +198,7 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const theme = useDashboardChartTheme();
+  const { preferences } = useContext(ChartIndicatorContext);
   const labels = getMessages(language).dashboard.chart;
   const technical = getMessages(language).technicalAnalysis;
   const loadedView = useRef("");
@@ -251,11 +254,10 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
   const { times, sessionAxis } = useMemo(() => buildIntradayTimeline(bars, range === "1D" ? session : null), [bars, range, session]);
   const { panes, series } = useMemo(() => {
     if (range === "1D") return buildIntradayChartModel(bars, theme, prevClose, {
-      price: labels.price, average: technical.averagePrice, volume: labels.volume, showMacd: false, sessions: technical.sessions,
+      price: labels.price, average: technical.averagePrice, volume: labels.volume, showMacd: false, sessions: technical.sessions, preferences,
     });
     const panes: NativeChartPane[] = [
       { id: "price", label: labels.price.toUpperCase(), heightWeight: 3 },
-      { id: "volume", label: "VOL", heightWeight: 0.72 },
     ];
     const lineColor = tone === "up" ? theme.up : tone === "down" ? theme.down : theme.blue;
     const next: NativeChartSeries[] = [];
@@ -271,33 +273,31 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
         data: bars.map((bar) => ({ time: bar.time, value: prevClose })),
       });
     }
-    next.push(
-      {
-        id: "price",
-        paneId: "price",
-        type: "line",
-        title: labels.price,
-        color: lineColor,
-        lineWidth: 2,
-        data: bars.map((bar) => ({ time: bar.time, value: bar.price })),
-      },
-      {
-        id: "volume",
-        paneId: "volume",
-        type: "histogram",
-        title: "VOL",
+    next.push({
+      id: "price",
+      paneId: "price",
+      type: "line",
+      title: labels.price,
+      color: lineColor,
+      lineWidth: 2,
+      data: bars.map((bar) => ({ time: bar.time, value: bar.price })),
+    });
+    const volume = resolveIndicator("VOL", preferences, theme).lines.volume;
+    if (volume.visible) {
+      panes.push({ id: "volume", label: volume.title, heightWeight: 0.72 });
+      next.push({
+        id: "volume", paneId: "volume", type: "histogram", title: volume.title,
         data: bars.map((bar, index) => {
           const previous = index > 0 ? bars[index - 1].price : bar.open ?? bar.price;
           return {
-            time: bar.time,
-            value: bar.volume,
-            color: colorWithAlpha(bar.price >= previous ? theme.up : theme.down, 0.48),
+            time: bar.time, value: bar.volume,
+            color: colorWithAlpha(bar.price >= previous ? volume.color : volume.negativeColor!, 0.48),
           };
         }),
-      },
-    );
+      });
+    }
     return { panes, series: next };
-  }, [bars, labels.prevClose, labels.price, labels.volume, technical, prevClose, range, theme, tone]);
+  }, [bars, labels.prevClose, labels.price, labels.volume, technical, prevClose, range, theme, tone, preferences]);
 
   return (
     <div className="dashboard-symbol-chart overflow-hidden rounded-md border border-border/65 bg-card/70">

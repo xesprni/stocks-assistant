@@ -1,3 +1,20 @@
+import type catalog from "../../../app/constants/chart_indicators.json";
+
+export type ChartIndicatorKey = keyof typeof catalog.indicators;
+
+export interface ChartLineStyle {
+  visible?: boolean | null;
+  color?: string | null;
+  negative_color?: string | null;
+}
+
+export interface ChartIndicatorPreference {
+  params?: Record<string, number>;
+  lines?: Record<string, ChartLineStyle>;
+}
+
+export type ChartIndicatorPreferences = Partial<Record<ChartIndicatorKey, ChartIndicatorPreference>>;
+
 // ── Market dashboard ────────────────────────────────────────────────────────
 
 export interface IndexConfig {

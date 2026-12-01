@@ -1,4 +1,4 @@
-import { colorWithAlpha, makeHistogramSeries, makeLineSeries } from "@/components/charts/kline-model";
+import { colorWithAlpha, macdChartSeries, makeHistogramSeries, makeLineSeries } from "@/components/charts/kline-model";
 import {
   type NativeChartPane,
   type NativeChartSeries,
@@ -7,9 +7,9 @@ import {
 import { positivePrice, type ParsedIntradayBar } from "@/components/charts/technical-data";
 import { formatTimeLabel } from "@/components/charts/native/format";
 import type { NativeSessionAxis } from "@/components/charts/native/types";
-import { calcMACD } from "@/lib/indicators";
+import { EMPTY_CHART_PREFERENCES, resolveIndicator } from "@/lib/chart-indicator-settings";
 import type { IntradaySession } from "@/types/app";
-import type { ChartSession } from "@/types/market";
+import type { ChartIndicatorPreferences, ChartSession } from "@/types/market";
 import type { TechnicalCopy } from "./technical-settings";
 
 // ── Intraday chart ────────────────────────────────────────────────────────────
@@ -69,13 +69,14 @@ export function sessionColor(kind: NonNullable<ParsedIntradayBar["session"]>, th
 type IntradayOptions = {
   price?: string; average?: string; volume?: string; showMacd?: boolean;
   sessions?: TechnicalCopy["sessions"];
+  preferences?: ChartIndicatorPreferences;
 };
 
 export function buildIntradayChartModel(
   bars: ParsedIntradayBar[],
   theme: NativeChartTheme,
   prevClose?: number | null,
-  { price = "PRICE", average = "AVG", volume = "VOL", showMacd = true, sessions }: IntradayOptions = {},
+  { price = "PRICE", average = "AVG", volume = "VOL", showMacd = true, sessions, preferences = EMPTY_CHART_PREFERENCES }: IntradayOptions = {},
 ): { panes: NativeChartPane[]; series: NativeChartSeries[] } {
   const closes = bars.map((bar) => bar.price);
   const previousClose = positivePrice(prevClose);
@@ -95,7 +96,6 @@ export function buildIntradayChartModel(
     { id: "price", heightWeight: 3, intraday: {
       previousClose, priceSeriesId: primary?.id ?? "price", priceSeriesIds: priceLines.map((line) => line.id),
     } },
-    { id: "volume", heightWeight: 0.8, zeroBased: true },
   ];
   const series: NativeChartSeries[] = [
     ...priceLines,
@@ -104,21 +104,22 @@ export function buildIntradayChartModel(
         priceLines.length === 1 || (bar.session ?? "intraday") === "intraday" ? positivePrice(bar.avg_price) : null)),
       smooth: true,
     },
-    makeHistogramSeries("volume", "volume", volume, bars, bars.map((bar) => bar.volume), (_volume, i) => {
+  ];
+  const style = resolveIndicator("VOL", preferences, theme).lines.volume;
+  if (style.visible) {
+    panes.push({ id: "volume", heightWeight: 0.8, zeroBased: true });
+    series.push(makeHistogramSeries("volume", "volume", volume, bars, bars.map(bar => bar.volume), (_, i) => {
       const previous = i > 0 ? closes[i - 1] : previousClose;
       const delta = previous == null ? 0 : closes[i] - previous;
-      return colorWithAlpha(delta > 0 ? theme.up : delta < 0 ? theme.down : theme.mutedText, 0.68);
-    }),
-  ];
-  if (!showMacd) return { panes, series };
-  const macd = calcMACD(closes);
-  panes.push({ id: "macd", heightWeight: 0.85 });
-  series.push(
-    makeHistogramSeries("macd-hist", "macd", "HIST", bars, macd.map((point) => point?.histogram ?? null), (value) =>
-      value >= 0 ? colorWithAlpha(theme.up, 0.62) : colorWithAlpha(theme.down, 0.62),
-    ),
-    makeLineSeries("macd", "macd", "MACD", theme.blue, bars, macd.map((point) => point?.macd ?? null)),
-    makeLineSeries("signal", "macd", "SIGNAL", theme.orange, bars, macd.map((point) => point?.signal ?? null)),
-  );
+      return colorWithAlpha(delta > 0 ? style.color : delta < 0 ? style.negativeColor! : theme.mutedText, 0.68);
+    }));
+  }
+  if (showMacd) {
+    const macd = macdChartSeries(bars, closes, theme, preferences);
+    if (macd.length) {
+      panes.push({ id: "macd", heightWeight: 0.85 });
+      series.push(...macd);
+    }
+  }
   return { panes, series };
 }

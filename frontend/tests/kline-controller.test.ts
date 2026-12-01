@@ -60,3 +60,20 @@ test("StrictMode disposal discards old reads; failures preserve loaded history",
   assert.equal(controller.snapshot().bars[0].close, "15");
   assert.equal(controller.snapshot().loading, false);
 });
+
+test("a customized long indicator fetches a full window once and keeps the current chart while it loads", async () => {
+  const { controller, requests, respond } = fixture();
+  controller.activate("AAPL.US", "1D");
+  respond(0, "12", 500); await flush();
+  controller.loadIndicatorHistory(); controller.loadIndicatorHistory();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].count, 1000);
+  assert.equal(controller.snapshot().bars.length, 500);
+  respond(1, "12", 1000); await flush();
+  controller.loadIndicatorHistory();
+  assert.equal(requests.length, 2);
+  controller.activate("NEW.US", "1D");
+  respond(2, "12", 80); await flush();
+  controller.loadIndicatorHistory();
+  assert.equal(requests.length, 3);
+});

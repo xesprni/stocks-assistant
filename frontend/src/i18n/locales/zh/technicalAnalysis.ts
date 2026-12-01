@@ -1,4 +1,24 @@
 export default {
+  "settings": {
+    "title": "指标设置",
+    "hint": "参数和线条样式按账号保存，应用于所有股票。",
+    "indicator": "选择指标",
+    "parameters": "计算参数",
+    "lines": "线条样式",
+    "averagePeriod": "均线周期 {number}",
+    "paramNames": {
+      "period": "计算周期", "fast": "短周期", "slow": "长周期", "signal": "信号线移动平均周期",
+      "smoothK": "K 线平滑周期", "smoothD": "D 线平滑周期", "adxPeriod": "ADX 平滑周期",
+      "adxrLag": "ADXR 滞后周期", "deviationPeriod": "标准差周期", "multiplier": "标准差倍数"
+    },
+    "visible": "显示 {line}", "color": "颜色", "positiveColor": "正柱颜色", "negativeColor": "负柱颜色",
+    "upColor": "上涨颜色", "downColor": "下跌颜色",
+    "reset": "恢复此指标默认设置",
+    "periodError": "周期须为 1 至 {max} 的整数。", "multiplierError": "标准差倍数须大于 0 且不超过 {max}。",
+    "macdOrderError": "短周期必须小于长周期。",
+    "obvHint": "OBV 按涨跌方向累加成交量，无需设置周期。",
+    "volHint": "成交量柱显示每根 K 线或每分钟的成交量。"
+  },
   "title": "技术分析",
   "watchlist": "自选股",
   "noData": "暂无数据",

@@ -1,0 +1,78 @@
+{
+  "maxPeriod": 1000,
+  "maxMultiplier": 1000,
+  "indicators": {
+    "MA": {
+      "params": {"p1": 5, "p2": 10, "p3": 20, "p4": 60, "p5": 120, "p6": 250},
+      "lines": {
+        "ma5": {"label": "MA", "period": "p1", "color": "orange"},
+        "ma10": {"label": "MA", "period": "p2", "color": "blue"},
+        "ma20": {"label": "MA", "period": "p3", "color": "purple"},
+        "ma60": {"label": "MA", "period": "p4", "color": "yellow", "visible": false},
+        "ma120": {"label": "MA", "period": "p5", "color": "#06b6d4", "visible": false},
+        "ma250": {"label": "MA", "period": "p6", "color": "#ec4899", "visible": false}
+      }
+    },
+    "EMA": {
+      "params": {"p1": 12, "p2": 26},
+      "lines": {
+        "ema12": {"label": "EMA", "period": "p1", "color": "orange"},
+        "ema26": {"label": "EMA", "period": "p2", "color": "purple"}
+      }
+    },
+    "BBI": {
+      "params": {"p1": 3, "p2": 6, "p3": 12, "p4": 24},
+      "lines": {"bbi": {"label": "BBI", "color": "blue"}}
+    },
+    "BOLL": {
+      "params": {"period": 20, "multiplier": 2},
+      "lines": {
+        "boll-upper": {"label": "BOLL U", "color": "yellow"},
+        "boll-middle": {"label": "BOLL M", "color": "mutedText"},
+        "boll-lower": {"label": "BOLL L", "color": "yellow"}
+      }
+    },
+    "BBIBOLL": {
+      "params": {"p1": 3, "p2": 6, "p3": 12, "p4": 24, "deviationPeriod": 11, "multiplier": 3},
+      "lines": {
+        "bbiboll-upper": {"label": "BBI U", "color": "orange"},
+        "bbiboll-middle": {"label": "BBI M", "color": "blue"},
+        "bbiboll-lower": {"label": "BBI L", "color": "orange"}
+      }
+    },
+    "VOL": {"params": {}, "lines": {"volume": {"label": "VOL", "color": "signed"}}},
+    "VOLMA": {
+      "params": {"p1": 5, "p2": 10},
+      "lines": {
+        "volma5": {"label": "VOL MA", "period": "p1", "color": "orange"},
+        "volma10": {"label": "VOL MA", "period": "p2", "color": "blue"}
+      }
+    },
+    "MACD": {
+      "params": {"fast": 12, "slow": 26, "signal": 9},
+      "lines": {
+        "macd": {"label": "DIF", "color": "blue"},
+        "macd-signal": {"label": "DEA", "color": "orange"},
+        "macd-hist": {"label": "HIST", "color": "signed"}
+      }
+    },
+    "KDJ": {
+      "params": {"period": 9, "smoothK": 3, "smoothD": 3},
+      "lines": {"kdj-k": {"label": "K", "color": "blue"}, "kdj-d": {"label": "D", "color": "orange"}, "kdj-j": {"label": "J", "color": "purple"}}
+    },
+    "RSI": {"params": {"period": 14}, "lines": {"rsi": {"label": "RSI", "period": "period", "color": "blue"}}},
+    "CCI": {"params": {"period": 20}, "lines": {"cci": {"label": "CCI", "period": "period", "color": "orange"}}},
+    "WR": {"params": {"period": 14}, "lines": {"wr": {"label": "WR", "period": "period", "color": "purple"}}},
+    "DMI": {
+      "params": {"period": 14, "adxPeriod": 14, "adxrLag": 14},
+      "lines": {"dmi-pdi": {"label": "PDI", "color": "blue"}, "dmi-mdi": {"label": "MDI", "color": "orange"}, "dmi-adx": {"label": "ADX", "color": "purple"}, "dmi-adxr": {"label": "ADXR", "color": "yellow"}}
+    },
+    "OSC": {
+      "params": {"period": 20, "signal": 6},
+      "lines": {"osc": {"label": "OSC", "color": "blue"}, "maosc": {"label": "MAOSC", "color": "orange"}, "osc-hist": {"label": "HIST", "color": "signed"}}
+    },
+    "ATR": {"params": {"period": 14}, "lines": {"atr": {"label": "ATR", "period": "period", "color": "orange"}}},
+    "OBV": {"params": {}, "lines": {"obv": {"label": "OBV", "color": "blue"}}},
+    "ROC": {"params": {"period": 12}, "lines": {"roc": {"label": "ROC", "period": "period", "color": "purple"}}}
+  }
+}

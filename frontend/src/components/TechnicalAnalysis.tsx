@@ -1,14 +1,19 @@
+import { useToast } from "@/components/common/Toast";
+import { ChartIndicatorContext } from "@/lib/chart-indicator-context";
+import { useI18n } from "@/i18n/react";
 import { CapitalFlowChart } from "@/components/CapitalFlowChart";
 import { IntradayCharts } from "@/components/charts/IntradayCharts";
+import { IndicatorToolbar } from "@/components/charts/IndicatorToolbar";
 import { KLineChart } from "@/components/charts/KLineChart";
 import { SymbolSideNav } from "@/components/charts/SymbolSideNav";
 import { TECHNICAL_ACTIVE_TAB_STORAGE_KEY } from "@/components/charts/technical-data";
-import { DEFAULT_MA_PERIODS, MA_PERIODS, MA_SELECTION_STORAGE_KEY, OVERLAY_INDICATORS, SUB_INDICATORS, technicalCopy, type IndicatorKey, type MAPeriod, type Props } from "@/components/charts/technical-settings";
+import { readMAPeriods, MA_PERIODS, MA_SELECTION_STORAGE_KEY, OVERLAY_INDICATORS, SUB_INDICATORS, technicalCopy, type IndicatorKey, type MAPeriod, type Props } from "@/components/charts/technical-settings";
 import { useIsDark } from "@/components/charts/useNativeChartTheme";
 import { readStoredValue, writeStoredValue } from "@/lib/local-storage";
 import type { ChartSession } from "@/types/market";
 import { BarChart2 } from "lucide-react";
 import {
+  useContext,
   useEffect,
   useState
 } from "react";
@@ -27,13 +32,10 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
     } catch { /* 存储不可用时保留默认均线。 */ }
     return new Set(["MA"]);
   });
-  const [activeMAPeriods, setActiveMAPeriods] = useState<Set<MAPeriod>>(() => {
-    try {
-      const stored: unknown = JSON.parse(window.localStorage.getItem(MA_SELECTION_STORAGE_KEY) ?? "null");
-      if (Array.isArray(stored)) return new Set(MA_PERIODS.filter((period) => stored.includes(period)));
-    } catch { /* 存储不可用时显示默认均线组合。 */ }
-    return new Set(DEFAULT_MA_PERIODS);
-  });
+  const [activeMAPeriods, setActiveMAPeriods] = useState(readMAPeriods);
+  const { preferences, save, saving } = useContext(ChartIndicatorContext);
+  const { showToast } = useToast();
+  const { messages } = useI18n();
   const [activeTab, setActiveTab] = useState<"kline" | "intraday" | "capital">(() =>
     readStoredValue(TECHNICAL_ACTIVE_TAB_STORAGE_KEY, ["kline", "intraday", "capital"], "kline"),
   );
@@ -57,19 +59,30 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
     writeStoredValue(MA_SELECTION_STORAGE_KEY, JSON.stringify([...activeMAPeriods]));
   }, [activeMAPeriods]);
 
-  function toggleMA(period: MAPeriod) {
-    // 总开关关闭时，点击单条均线只打开该线，避免意外恢复整个组合。
-    if (!activeIndicators.has("MA")) {
-      setActiveIndicators((previous) => new Set([...previous, "MA"]));
-      setActiveMAPeriods(new Set([period]));
-      return;
+  async function toggleMA(period: MAPeriod) {
+    if (saving) return;
+    const enabled = activeIndicators.has("MA");
+    // 稳定的槽位 ID 兼容旧浏览器的均线选择，第一次编辑后将整组显示状态保存到账号。
+    const selected = new Set(MA_PERIODS.filter(slot =>
+      enabled && (preferences.MA?.lines?.["ma" + slot]?.visible ?? activeMAPeriods.has(slot))));
+    if (selected.has(period)) selected.delete(period);
+    else selected.add(period);
+    if (save) {
+      const lines = { ...preferences.MA?.lines };
+      for (const slot of MA_PERIODS) {
+        const id = "ma" + slot;
+        lines[id] = { ...lines[id], visible: selected.has(slot) };
+      }
+      try {
+        await save({ ...preferences, MA: { ...preferences.MA, lines } });
+      } catch (cause) {
+        showToast({ kind: "error", message: cause instanceof Error ? cause.message : messages.marketConfig.saveFailed });
+        return;
+      }
+    } else {
+      setActiveMAPeriods(selected);
     }
-    setActiveMAPeriods((previous) => {
-      const next = new Set(previous);
-      if (next.has(period)) next.delete(period);
-      else next.add(period);
-      return next;
-    });
+    if (!enabled) setActiveIndicators(previous => new Set([...previous, "MA"]));
   }
 
   function toggleIndicator(key: IndicatorKey) {
@@ -170,44 +183,7 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
             <div className="technical-kline-layout flex min-h-[640px] flex-1 flex-col lg:min-h-0 lg:flex-row lg:overflow-hidden">
               {/* Left: indicator selector + chart */}
               <div className="technical-chart-column flex min-h-0 flex-1 flex-col lg:overflow-hidden">
-                {/* Indicator selector (above chart) */}
-                <div className="technical-indicator-bar flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-background px-3 py-2">
-                  <span className="mr-0.5 text-[10px] font-medium text-muted-foreground">{copy.subIndicators}</span>
-                  {SUB_INDICATORS.map(({ key, label, color }) => (
-                    <button
-                      key={key}
-                      aria-pressed={activeIndicators.has(key)}
-                      title={label}
-                      onClick={() => toggleIndicator(key)}
-                      className={`inline-flex h-7 shrink-0 items-center gap-1.5 border-b-2 px-1 text-[11px] font-medium transition-colors ${activeIndicators.has(key)
-                          ? "border-primary text-foreground"
-                          : "border-transparent text-muted-foreground hover:text-foreground"
-                        }`}
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
-                      {label}
-                    </button>
-                  ))}
-                  <div className="mx-1.5 h-3 w-px bg-border" />
-                  <span className="text-[10px] font-medium text-muted-foreground">{copy.overlays}</span>
-                  {OVERLAY_INDICATORS.map(({ key, label, color }) => (
-                    <button
-                      key={key}
-                      aria-pressed={activeIndicators.has(key)}
-                      title={label}
-                      onClick={() => toggleIndicator(key)}
-                      className={`inline-flex h-7 shrink-0 items-center gap-1.5 border-b-2 px-1 text-[11px] font-medium transition-colors ${activeIndicators.has(key)
-                          ? "border-primary text-foreground"
-                          : "border-transparent text-muted-foreground hover:text-foreground"
-                        }`}
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
-                      {label}
-                    </button>
-                  ))}
-
-
-                </div>
+                <IndicatorToolbar active={activeIndicators} copy={copy} onToggle={toggleIndicator} />
 
                 {/* Chart area (flex-1 fills remaining space) */}
                 <KLineChart
