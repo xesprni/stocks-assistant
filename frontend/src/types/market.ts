@@ -55,6 +55,7 @@ export interface MarketTurnoverResponse {
   source_url: string;
   currency: MarketCurrency;
   points: { trade_date: string; turnover: `${number}` }[];
+  preliminary_as_of?: string | null;
   stale: boolean;
 }
 

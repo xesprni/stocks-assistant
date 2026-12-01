@@ -51,6 +51,8 @@ Stocks Assistant 的核心不是普通聊天框，而是一个能调用工具的
 
 首页的「市场成交额」展示最近 20 个已公布交易日的每日成交金额。美股按美元汇总各交易所和场外交易报告设施的成交额，港股按港元合计主板与 GEM 的证券成交额（含 ETF、权证等），A 股按人民币展示沪深京全 A 成交额。图中标明币种、最新交易日和来源。[Cboe 市场统计](https://www.cboe.com/markets/us/equities/market-statistics/historical-market-volume) · [港交所主板日报](https://www.hkex.com.hk/eng/stat/smstat/dayquot/qtn.asp) · [港交所 GEM 日报](https://www.hkex.com.hk/eng/stat/smstat/dayquot/gem/qtn.asp) · [同花顺全 A](https://q.10jqka.com.cn/thshy/detail/code/883957/)
 
+美股日表更新前，首页可展示 Cboe 在美东时间 16:00 或之后发布的当日累计成交额，并标明「盘后初值」及数据时间。正式日表发布后，同一交易日会更新为归档金额。[Cboe 全市场当日汇总](https://www.cboe.com/us/equities/market_share/market/all/)
+
 ### 自选股与持仓管理
 
 自选股支持美股、A 股、港股分类，使用 Longbridge 搜索添加标的，保留交易所、币种、最新报价、涨跌信息和个人备注。列表支持排序，适合把“重点跟踪”“观察中”“待复盘”的标的沉淀到一个稳定入口。

@@ -103,15 +103,21 @@ function TurnoverHistory({ market, refreshMs }: { market: VolumeMarket; refreshM
   }
 
   const formatDay = (time: number) => date(time * 1000, { dateStyle: "medium", timeZone: "UTC" });
+  const preliminary = history.preliminary_as_of && t("dashboard.marketTurnover.preliminary", {
+    time: date(new Date(history.preliminary_as_of), {
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/New_York",
+    }),
+  });
   return (
     <figure className="relative">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 tabular-nums">
         <strong className="text-xl font-semibold">
           {number(latest.value, { notation: "compact", maximumFractionDigits: 2 })} <span className="text-xs font-medium">{currencyLabel}</span>
         </strong>
-        <time className="text-xs text-muted-foreground" dateTime={history.points.at(-1)?.trade_date} title={labels.latest}>
-          {formatDay(latest.time)}
-        </time>
+        <div className="text-right text-xs text-muted-foreground">
+          <time dateTime={history.points.at(-1)?.trade_date} title={labels.latest}>{formatDay(latest.time)}</time>
+          {preliminary && <p>{preliminary}</p>}
+        </div>
       </div>
       <NativeStockChart
         className="h-44 w-full"

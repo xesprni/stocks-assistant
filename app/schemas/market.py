@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, AwareDatetime, Field
 
 from app.constants.market import (
     DEFAULT_REFRESH_INTERVAL,
@@ -84,6 +84,7 @@ class MarketVolumeResponse(MarketHistoryBase):
 class MarketTurnoverResponse(MarketHistoryBase):
     currency: MarketCurrency
     points: list[MarketTurnoverPoint]
+    preliminary_as_of: AwareDatetime | None = None
 
 
 class MarketTradingHistory(MarketHistoryBase):

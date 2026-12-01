@@ -44,6 +44,7 @@ export default {
     "currencies": { "USD": "USD", "HKD": "HKD", "CNY": "CNY" },
     "amountColumn": "Turnover ({currency})",
     "latest": "Latest trading day",
+    "preliminary": "Preliminary · as of {time} ET",
     "sessions": "Last {count} sessions",
     "tradeDate": "Trading day",
     "dailyData": "Daily traded value",

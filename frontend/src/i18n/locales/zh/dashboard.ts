@@ -33,6 +33,7 @@ export default {
     "currencies": { "USD": "美元", "HKD": "港元", "CNY": "人民币" },
     "amountColumn": "成交额（{currency}）",
     "latest": "最新交易日",
+    "preliminary": "盘后初值 · 截至美东 {time}",
     "sessions": "近 {count} 个交易日",
     "tradeDate": "交易日",
     "dailyData": "每日市场成交额",

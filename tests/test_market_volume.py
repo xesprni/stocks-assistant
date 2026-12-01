@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from http import HTTPStatus
 from unittest.mock import Mock, call
@@ -33,6 +33,113 @@ def test_cboe_aggregates_notional_and_shares_independently_across_year_end():
         date(2025, 12, 31): volume._TradingTotals(5, 50),
         date(2026, 1, 2): volume._TradingTotals(Decimal("13.125"), Decimal("600.1234")),
     }
+
+
+def _cboe_summary(timestamp, turnover, share=1):
+    return httpx.Response(
+        200,
+        json={
+            "success": True,
+            "data": {
+                "type": "market",
+                "end_ts": timestamp,
+                "total": {"normal": [turnover, share], "integrated": [7, 0.5], "otc": [8, 0.5]},
+            },
+        },
+    )
+
+
+def test_us_turnover_adds_dated_postclose_and_replaces_it_with_the_official_day(monkeypatch):
+    previous, closing = date(2026, 11, 27), date(2026, 11, 30)
+    days = [previous - timedelta(days=i) for i in range(40)]
+    days = sorted(day for day in days if day.weekday() < 5 and day != date(2026, 11, 26))
+    clock = Mock(wraps=datetime)
+    now = datetime(2026, 11, 30, 20, 59, tzinfo=UTC)
+    clock.now.side_effect = lambda tz: now.astimezone(tz)
+    monkeypatch.setattr(volume, "datetime", clock)
+    ticks = Mock(return_value=0)
+    monkeypatch.setattr(volume, "monotonic", ticks)
+    summary = Mock(return_value=_cboe_summary("15:59 30/11/2026", 1234))
+
+    def serve(request):
+        if request.url.path.endswith("/all/data/"):
+            assert dict(request.url.params) == {
+                "bias": "Notional Value",
+                "auctions": "y",
+                "oddLots": "y",
+                "subdollars": "y",
+            }
+            return summary()
+        assert request.url.path.endswith("market_history_2026.csv")
+        header = "Day,Market Participant,Total Shares,Total Notional\n"
+        return httpx.Response(200, text=header + "\n".join(f"{d},NYSE,15,330" for d in days))
+
+    client_class = httpx.Client
+    monkeypatch.setattr(
+        volume.httpx, "Client", lambda **_: client_class(transport=httpx.MockTransport(serve))
+    )
+    service = volume.MarketVolumeService()
+    assert service.get_turnover(VolumeMarket.US).points[-1].trade_date == previous
+    summary.assert_not_called()
+    now = datetime(2026, 12, 1, 0, 55, tzinfo=UTC)
+    # 来源延迟或盘中读数不能被当成收盘值，即使香港已是次日。
+    assert service.get_turnover(VolumeMarket.US).points[-1].trade_date == previous
+    ticks.return_value += volume.CBOE_SUMMARY_CACHE_SECONDS
+    summary.return_value = _cboe_summary("19:44 30/11/2026", "1283860902615.691234")
+    preliminary = service.get_turnover(VolumeMarket.US)
+    assert [p.trade_date for p in preliminary.points] == (days + [closing])[-20:]
+    assert preliminary.points[-1].turnover == Decimal("1283860902615.691234")
+    assert preliminary.preliminary_as_of.isoformat() == "2026-11-30T19:44:00-05:00"
+    assert preliminary.source_url == volume.CBOE_MARKET_SUMMARY_URL and not preliminary.stale
+    assert service.get_turnover(VolumeMarket.US, 1).points == preliminary.points[-1:]
+    assert summary.call_count == 2
+    assert service.get_history(VolumeMarket.US).points[-1].trade_date == previous
+    ticks.return_value += volume.CBOE_SUMMARY_CACHE_SECONDS
+    summary.side_effect = httpx.ReadTimeout("timeout")
+    cached = service.get_turnover(VolumeMarket.US)
+    assert cached.stale and cached.points == preliminary.points
+    days.append(closing)
+    ticks.return_value += MARKET_VOLUME_CACHE_SECONDS
+    final = service.get_turnover(VolumeMarket.US)
+    assert [p.trade_date for p in final.points] == days[-20:]
+    assert final.points[-1].turnover == 330 and final.preliminary_as_of is None
+    assert not final.stale and final.source_url != preliminary.source_url
+    assert summary.call_count == 3
+
+
+def test_us_after_rollover_uses_previous_session_and_ignores_empty_holiday_report(monkeypatch):
+    # 下一交易日开盘后，实时汇总已换日，仍能按日期取回前一日的盘后初值。
+    clock = Mock(wraps=datetime)
+    now = datetime(2026, 7, 2, 11, tzinfo=ZoneInfo("America/New_York"))
+    clock.now.side_effect = lambda tz: now.astimezone(tz)
+    monkeypatch.setattr(volume, "datetime", clock)
+    responses = [_cboe_summary("10:40 02/07/2026", 123), _cboe_summary("20:05 01/07/2026", 456)]
+    dates = []
+
+    def serve(req):
+        dates.append(req.url.params.get("dt"))
+        return responses.pop(0)
+
+    client_class = httpx.Client
+    monkeypatch.setattr(
+        volume.httpx, "Client", lambda **_: client_class(transport=httpx.MockTransport(serve))
+    )
+    archive = MarketTradingHistory(
+        market=VolumeMarket.US,
+        currency="USD",
+        source="Cboe",
+        source_url=volume.VOLUME_SOURCES[VolumeMarket.US][1],
+        points=[MarketTradingPoint(trade_date=date(2026, 6, 30), turnover=20, volume=2)],
+    )
+    service = volume.MarketVolumeService()
+    monkeypatch.setattr(service, "_load", lambda *_: archive)
+    result = service.get_turnover(VolumeMarket.US, 1)
+    assert dates == [None, "2026-07-01"]
+    assert result.points[0].trade_date == date(2026, 7, 1) and result.points[0].turnover == 456
+    assert result.preliminary_as_of.isoformat() == "2026-07-01T20:05:00-04:00"
+    now = datetime(2026, 7, 3, 17, tzinfo=now.tzinfo)
+    responses.append(_cboe_summary("", 0))
+    assert service.get_turnover(VolumeMarket.US, 1) == result
 
 
 def test_hkex_joins_both_boards_using_hkd_value_and_share_columns():
@@ -245,6 +352,9 @@ def test_hk_preview_downloads_only_recent_reports_and_keeps_the_wider_cache(monk
 
 
 def test_volume_route_validates_market_permissions_and_isolates_cached_failures(monkeypatch):
+    clock_date = Mock(wraps=datetime)
+    clock_date.now.return_value = datetime(2026, 1, 2, 17, tzinfo=ZoneInfo("America/New_York"))
+    monkeypatch.setattr(volume, "datetime", clock_date)
     service = volume.MarketVolumeService()
     history = MarketTradingHistory(
         market=VolumeMarket.US,

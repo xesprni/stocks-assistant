@@ -7,6 +7,24 @@ const rows = [
 const section = (items = [], data = {}) => ({ items, data, available: true, total: items.length, error: null });
 const source = "https://filings.example.invalid";
 
+async function waitForCapitalFlowCurve(page, direction) {
+  await page.waitForFunction(direction => {
+    const canvas = document.querySelector(".dashboard-secondary-column .capital-flow-canvas canvas");
+    if (!canvas || !canvas.clientHeight || !canvas.width || !canvas.height) return false;
+    const color = getComputedStyle(canvas).getPropertyValue(`--color-${direction}-chart`).trim();
+    const swatch = document.createElement("canvas").getContext("2d");
+    swatch.fillStyle = color;
+    swatch.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = swatch.getImageData(0, 0, 1, 1).data;
+    // Both fixture curves cross the middle row, clear of the legend and axis labels.
+    const pixels = canvas.getContext("2d").getImageData(0, Math.floor(canvas.height / 2), canvas.width, 1).data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] === red && pixels[i + 1] === green && pixels[i + 2] === blue && pixels[i + 3] === 255) return true;
+    }
+    return false;
+  }, direction, { timeout: 10_000 });
+}
+
 function insights(symbol) {
   return {
     symbol, source: "longbridge", fetched_at: "2026-11-30T09:00:00Z",
@@ -148,6 +166,7 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
         await select("AAPL.US").click();
         await page.locator(".dashboard-secondary-column").getByText("207 (-10%)", { exact: true }).waitFor();
         await flow.getByText("-20", { exact: true }).first().waitFor();
+        await waitForCapitalFlowCurve(page, "down");
         await filings.getByText("另一公司的公告").waitFor();
         assert.equal(await filings.getByRole("link", { name: /季度报告/ }).count(), 0);
         assert.equal(await nav.getByRole("link", { name: "相关新闻" }).getAttribute("href"), "/security/AAPL.US/news");
@@ -196,6 +215,7 @@ async function checkMoversHistory(browser, { origin, routeFixture, width }) {
     await selectedRow.scrollIntoViewIfNeeded();
     const listTop = await page.locator("main").evaluate(el => el.scrollTop);
     await selectedRow.click();
+    await waitForCapitalFlowCurve(page, "up");
     const details = page.locator(".dashboard-secondary-column");
     const range = details.getByRole("button", { name: "1个月", exact: true });
     await range.click();

@@ -4,8 +4,9 @@ from datetime import time
 from enum import StrEnum
 from typing import Literal
 
+US_MARKET_TIMEZONE = "America/New_York"
 INTRADAY_MARKETS = {
-    "US": ("US", "America/New_York"),
+    "US": ("US", US_MARKET_TIMEZONE),
     "HK": ("HK", "Asia/Hong_Kong"),
     "SH": ("CN", "Asia/Shanghai"),
     "SZ": ("CN", "Asia/Shanghai"),
@@ -28,6 +29,9 @@ CBOE_VOLUME_CSV = (
     "https://cdn.cboe.com/resources/us/equities/market-statistics/"
     "historical-market-volume/market_history_{year}.csv"
 )
+CBOE_MARKET_SUMMARY_URL = "https://www.cboe.com/us/equities/market_share/market/all/"
+CBOE_SUMMARY_CACHE_SECONDS = 300
+US_REGULAR_CLOSE = time(16)
 HKEX_STATS_ORIGIN = "https://www.hkex.com.hk"
 HKEX_VOLUME_ARCHIVE = "/eng/stat/smstat/mthbull/rpt_data_statistics_archive_trading_data"
 HKEX_VOLUME_ARCHIVE_LIMIT = 2

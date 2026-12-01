@@ -4,11 +4,12 @@ import csv
 import json
 import logging
 import re
+from calendar import FRIDAY, SATURDAY
 from collections import defaultdict
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import partial
 from http import HTTPStatus
@@ -23,6 +24,8 @@ import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.constants.market import (
+    CBOE_MARKET_SUMMARY_URL,
+    CBOE_SUMMARY_CACHE_SECONDS,
     CBOE_VOLUME_CSV,
     CN_MARKET_CLOSE,
     CN_TRADING_SNAPSHOT_KEY,
@@ -42,12 +45,15 @@ from app.constants.market import (
     MARKET_VOLUME_TIMEOUT_SECONDS,
     THS_ALL_A_CODE,
     THS_ALL_A_SERIES_URL,
+    US_MARKET_TIMEZONE,
+    US_REGULAR_CLOSE,
     VOLUME_SOURCES,
     VolumeMarket,
 )
 from app.schemas.market import (
     MarketTradingHistory,
     MarketTradingPoint,
+    MarketTurnoverPoint,
     MarketTurnoverResponse,
     MarketVolumeResponse,
 )
@@ -109,6 +115,102 @@ def _us_volumes(client: httpx.Client, today: date) -> dict[date, _TradingTotals]
         if len(totals) >= MARKET_VOLUME_SESSIONS:
             break
     return totals
+
+
+@dataclass(frozen=True, slots=True)
+class _CboeSnapshot:
+    as_of: datetime
+    turnover: Decimal
+
+
+def _cboe_post_close(client: httpx.Client, day: date | None = None) -> _CboeSnapshot | None:
+    # Cboe 对当日的带日期查询可能返回空表，留空才能取得带时间戳的最新快照。
+    params = {"bias": "Notional Value", "auctions": "y", "oddLots": "y", "subdollars": "y"}
+    if day is not None:
+        params["dt"] = day.isoformat()
+    response = client.get(CBOE_MARKET_SUMMARY_URL + "data/", params=params).raise_for_status()
+    payload = response.json(parse_float=Decimal)
+    data = payload["data"]
+    if payload["success"] is not True or data["type"] != "market":
+        raise ValueError("Invalid Cboe market summary")
+    if not data["end_ts"]:
+        return None
+    as_of = datetime.strptime(data["end_ts"], "%H:%M %d/%m/%Y").replace(
+        tzinfo=ZoneInfo(US_MARKET_TIMEZONE)
+    )
+    # 只接纳来源确认的盘后时间，不用请求日期代替交易日期。
+    if as_of.time() < US_REGULAR_CLOSE or as_of.weekday() >= SATURDAY:
+        return None
+    if day is not None and as_of.date() != day:
+        return None
+    # normal 是全市场合计（覆盖率为 1），已含交易所与场外成交。
+    amount, market_share = data["total"]["normal"]
+    turnover = _nonnegative_decimal(str(amount))
+    if market_share != 1 or not turnover:
+        raise ValueError("Incomplete Cboe consolidated turnover")
+    return _CboeSnapshot(as_of, turnover)
+
+
+@dataclass
+class _CboeCloseCache:
+    lock: Lock = field(default_factory=Lock)
+    snapshot: _CboeSnapshot | None = None
+    checked_day: date | None = None
+    expires_at: float = 0
+    failed: bool = False
+
+    def supplement(self, history: MarketTurnoverResponse, limit: int) -> MarketTurnoverResponse:
+        now = datetime.now(ZoneInfo(US_MARKET_TIMEZONE))
+        through = now.date() if now.time() >= US_REGULAR_CLOSE else now.date() - timedelta(days=1)
+        if through.weekday() >= SATURDAY:
+            through -= timedelta(days=through.weekday() - FRIDAY)
+        archived = history.points[-1].trade_date if history.points else date.min
+        if archived >= through:
+            return history
+
+        with self.lock:
+            if self.checked_day != through or monotonic() >= self.expires_at:
+                try:
+                    with httpx.Client(
+                        timeout=MARKET_VOLUME_TIMEOUT_SECONDS, follow_redirects=True
+                    ) as client:
+                        latest = _cboe_post_close(client)
+                        if through < now.date() and (
+                            latest is None or latest.as_of.date() > through
+                        ):
+                            latest = _cboe_post_close(client, through)
+                    # 延迟返回的老快照不能覆盖已展示的盘后金额。
+                    if (
+                        latest is not None
+                        and latest.as_of <= now
+                        and (self.snapshot is None or latest.as_of >= self.snapshot.as_of)
+                    ):
+                        self.snapshot = latest
+                except (
+                    httpx.HTTPError,
+                    ValueError,
+                    InvalidOperation,
+                    LookupError,
+                    TypeError,
+                ) as exc:
+                    logger.warning("Cboe post-close turnover unavailable: %s", exc)
+                    self.failed = True
+                else:
+                    self.failed = False
+                self.checked_day = through
+                ttl = MARKET_VOLUME_RETRY_SECONDS if self.failed else CBOE_SUMMARY_CACHE_SECONDS
+                self.expires_at = monotonic() + ttl
+            if self.failed:
+                history.stale = True
+            snapshot = self.snapshot
+            if snapshot is not None and archived < snapshot.as_of.date() <= through:
+                point = MarketTurnoverPoint(
+                    trade_date=snapshot.as_of.date(), turnover=snapshot.turnover
+                )
+                history.points = [*history.points, point][-limit:]
+                history.preliminary_as_of = snapshot.as_of
+                history.source_url = CBOE_MARKET_SUMMARY_URL
+        return history
 
 
 def _hk_board_archives(client: httpx.Client, archive: str) -> Iterator[dict[date, _TradingTotals]]:
@@ -301,6 +403,7 @@ class MarketVolumeService:
     def __init__(self, store: "AppConfigRepository | None" = None) -> None:
         self._store = store
         self._markets = {market: _MarketCache() for market in VolumeMarket}
+        self._us_close = _CboeCloseCache()
 
     def _restore_cn_snapshot(self) -> MarketTradingHistory | None:
         if self._store is None:
@@ -337,7 +440,10 @@ class MarketVolumeService:
     def get_turnover(
         self, market: VolumeMarket, limit: int = MARKET_VOLUME_SESSIONS
     ) -> MarketTurnoverResponse:
-        return MarketTurnoverResponse.model_validate(self._history(market, limit))
+        history = MarketTurnoverResponse.model_validate(self._history(market, limit))
+        if market == VolumeMarket.US:
+            return self._us_close.supplement(history, limit)
+        return history
 
     def _history(self, market: VolumeMarket, limit: int) -> MarketTradingHistory:
         if not 1 <= limit <= MARKET_VOLUME_SESSIONS:
@@ -389,7 +495,7 @@ class MarketVolumeService:
         now = datetime.now(UTC)
         with httpx.Client(timeout=MARKET_VOLUME_TIMEOUT_SECONDS, follow_redirects=True) as client:
             if market == VolumeMarket.US:
-                volumes = _us_volumes(client, now.astimezone(ZoneInfo("America/New_York")).date())
+                volumes = _us_volumes(client, now.astimezone(ZoneInfo(US_MARKET_TIMEZONE)).date())
             elif market == VolumeMarket.HK:
                 volumes = _hk_volumes(
                     client,

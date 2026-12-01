@@ -282,21 +282,20 @@ export function CapitalFlowChart({
         <MiniMetric label={labels.low} tone={toneFor(low)} value={formatSignedCompact(low, language)} />
       </div>
 
-      <div className={cn("capital-flow-canvas min-h-[220px] flex-1", chartClassName)}>
+      <div className={cn("capital-flow-canvas grid min-h-[220px] flex-1", chartClassName)}>
         {loading && points.length === 0 ? (
-          <div className="capital-flow-state flex h-full min-h-[220px] items-center justify-center p-3">
+          <div className="capital-flow-state flex min-h-[220px] items-center justify-center p-3">
             <div className="flex items-center gap-2 rounded-md bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
               {labels.loading}
             </div>
           </div>
         ) : points.length === 0 ? (
-          <div className="capital-flow-state flex h-full min-h-[220px] items-center justify-center p-3">
+          <div className="capital-flow-state flex min-h-[220px] items-center justify-center p-3">
             <div className="rounded-md bg-muted/20 px-3 py-2 text-sm text-muted-foreground">{error || labels.empty}</div>
           </div>
         ) : (
           <NativeStockChart
-            className="h-full w-full"
             fitKey={`${symbol}:capital-flow:${points.length}`}
             panes={panes}
             primaryRangeSeriesId="flow-line"

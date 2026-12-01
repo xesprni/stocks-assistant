@@ -24,6 +24,7 @@ export async function checkMarketTurnover(browser, { origin, routeFixture }) {
     await context.route("**/*", routeFixture);
     const page = await context.newPage();
     let failCN = false;
+    let preliminaryUS = true;
     await page.route(/\/api\/v1\/market\/turnover\?/, async route => {
       const query = new URL(route.request().url()).searchParams;
       const market = query.get("market");
@@ -31,7 +32,9 @@ export async function checkMarketTurnover(browser, { origin, routeFixture }) {
       assert.deepEqual([...query.keys()], limit ? ["market", "limit"] : ["market"]);
       if (market === "HK") await (limit ? pendingHK : pendingHistory);
       if (market === "CN" && failCN) return route.fulfill({ status: 503, json: {} });
-      return route.fulfill({ json: marketTurnoverFixture(market, limit ? Number(limit) : undefined) });
+      const history = marketTurnoverFixture(market, limit ? Number(limit) : undefined);
+      if (market === "US" && preliminaryUS) history.preliminary_as_of = "2026-06-26T19:44:00-04:00";
+      return route.fulfill({ json: history });
     });
     await page.goto(`${origin}/dashboard`);
     const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "市场成交额", exact: true }) });
@@ -42,6 +45,12 @@ export async function checkMarketTurnover(browser, { origin, routeFixture }) {
     assert.match(await section.locator("strong").innerText(), /美元/);
     assert.match(await section.locator("time").innerText(), /6月26日/);
     assert.equal(await section.locator("time").getAttribute("datetime"), "2026-06-26");
+    const preliminary = section.getByText("盘后初值 · 截至美东 19:44");
+    await preliminary.waitFor();
+    preliminaryUS = false;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await preliminary.waitFor({ state: "detached" });
+    assert.equal(await dailyTable.locator("tbody tr").count(), 20);
     await section.getByRole("button", { name: "港股", exact: true }).click();
     await section.getByRole("button", { name: "A股", exact: true }).click();
     await section.getByRole("link", { name: "同花顺" }).waitFor();
