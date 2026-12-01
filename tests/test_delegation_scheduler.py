@@ -167,6 +167,48 @@ def test_failed_prerequisite_skips_only_its_dependents(monkeypatch):
     assert set(started) == {"fail", "independent"}
 
 
+def test_failed_dependency_skips_review_while_another_prerequisite_is_running(monkeypatch):
+    skipped = threading.Event()
+
+    def observe(event, data):
+        if event == "subagent_end" and data["task_id"] == "review" and data["status"] == "skipped":
+            skipped.set()
+
+    class Child(FakeAgent):
+        def run_stream(self, **kwargs):
+            if kwargs["user_message"] == "failed":
+                raise RuntimeError("unavailable")
+            assert skipped.wait(2)
+            return "independent result"
+
+    monkeypatch.setattr(subagent, "Agent", Child)
+    result = SubAgentRunner(parent(multi_agent_max_parallel_agents=2), observe).run_batch(
+        [
+            task("review", dependencies=["failed", "slow"]),
+            task("slow"),
+            task("failed"),
+        ]
+    )
+    review, slow, failed = result.results
+    assert review.status == "skipped" and "failed" in review.error
+    assert slow.final_response == "independent result" and failed.status == "error"
+
+
+def test_cleanup_failure_preserves_findings_and_releases_worker_slot(monkeypatch):
+    outer = parent(multi_agent_max_parallel_agents=1)
+
+    class BrokenLease:
+        def close(self):
+            raise RuntimeError("cleanup failed")
+
+    leases = iter([BrokenLease(), None])
+    outer.borrow_runtime_resources = lambda: next(leases)
+    result = SubAgentRunner(outer).run_batch([task("first"), task("second")])
+    first, second = result.results
+    assert first.status == "error" and first.final_response == "done:first"
+    assert first.error == "cleanup failed" and second.status == "success"
+
+
 @pytest.mark.parametrize(
     "parent_scope,requested,expected",
     [

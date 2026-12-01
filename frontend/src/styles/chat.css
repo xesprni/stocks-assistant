@@ -1,10 +1,17 @@
 /* 聊天区、输入区使用同一个 flex 高度约束，收起输入后空间立即归还消息列表。 */
 @media (max-width: 1279px) {
   .app-main-stage.mobile-chat-dock-space {
-    padding-bottom: calc(5.75rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(5.75rem + var(--safe-bottom));
+  }
+
+  .dashboard-chat-searchbar {
+    padding-left: calc(0.75rem + var(--safe-left));
+    padding-right: calc(0.75rem + var(--safe-right));
   }
 
   .dashboard-chat-drawer {
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
     padding-bottom: 0;
   }
 
@@ -37,9 +44,8 @@
 
   .chat-page .chat-composer,
   .chat-page .chat-composer-launcher {
-    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
-    padding-left: max(0.5rem, env(safe-area-inset-left));
-    padding-right: max(0.5rem, env(safe-area-inset-right));
+    padding-bottom: max(0.5rem, var(--safe-bottom));
+    padding-inline: 0.5rem;
   }
 
   .chat-page .chat-composer {
@@ -83,9 +89,7 @@
     height: 100%;
     border-radius: 0;
     border: 0;
-    padding-top: env(safe-area-inset-top);
-    padding-left: env(safe-area-inset-left);
-    padding-right: env(safe-area-inset-right);
+    padding-top: var(--safe-top);
   }
 
   .dashboard-chat-drawer-layer[data-compact="true"] .dashboard-chat-grabber {
@@ -124,3 +128,26 @@
     }
   }
 }
+.chat-welcome { max-width: 38rem; padding: 1rem 0.2rem; }
+.chat-welcome h2 {
+  margin-bottom: 1.05rem;
+  font-size: clamp(1.12rem, 1.5vw, 1.45rem);
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.chat-suggestions { display: grid; }
+.chat-suggestions button {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 2.8rem;
+  border-top: 1px solid hsl(var(--border) / 0.72);
+  padding: 0.5rem 0.25rem;
+  font-size: 0.82rem;
+  text-align: start;
+}
+.chat-suggestions button:hover { color: hsl(var(--primary)); background: hsl(var(--primary) / 0.04); }
+.chat-suggestions button > svg { flex: none; color: hsl(var(--primary)); }
+.chat-suggestions .suggestion-send { margin-inline-start: auto; width: 0.8rem; color: hsl(var(--muted-foreground)); }

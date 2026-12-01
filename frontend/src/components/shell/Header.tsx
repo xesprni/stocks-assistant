@@ -1,7 +1,9 @@
 import {
   AppNavigationPopover,
+  WorkspaceNavigation,
   type AppNavGroup
 } from "@/components/shell/AppNavigation";
+import { BrandMark } from "@/components/shell/BrandMark";
 import { UserAvatarMenu } from "@/components/shell/UserAvatarMenu";
 import { Button } from "@/components/ui/button";
 import type { AppLanguage } from "@/i18n";
@@ -15,7 +17,6 @@ import {
   ChevronUp,
   Monitor,
   Moon,
-  Sparkles,
   Sun
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -58,7 +59,10 @@ export function Header({
   const hideMobileChromeLabel = getMessages(language).shell.hideMobileChromeLabel;
   const navigationLabel = getMessages(language).shell.navigationLabel;
   const closeNavigationLabel = getMessages(language).shell.closeNavigationLabel;
-  const currentItem = navigationGroups.flatMap((group) => group.items).find((item) => item.id === page);
+  const sectionPage = page === "company" ? "watchlist" : page;
+  const currentItem = navigationGroups.flatMap((group) => group.items).find((item) => item.id === sectionPage);
+  const primaryGroup = navigationGroups.find((group) => group.id === "primary");
+  const primaryPage = primaryGroup?.items.some((item) => item.id === sectionPage);
   const nextTheme: Theme = theme === "system" ? "dark" : theme === "dark" ? "light" : "system";
   const activeThemeIcon = theme === "system" ? <Monitor /> : theme === "dark" ? <Moon /> : <Sun />;
   const nextThemeLabel = themeOptions.find((option) => option.value === nextTheme)?.label ?? nextTheme;
@@ -73,31 +77,27 @@ export function Header({
       <div className="flex min-w-0 items-center gap-2.5">
         <AppNavigationPopover
           closeLabel={closeNavigationLabel}
-          currentPage={page}
+          currentPage={sectionPage}
           groups={navigationGroups}
           label={navigationLabel}
           onNavigate={setPage}
         />
         <button
           aria-label={i18n[language].shell.goToStartPage}
-          className="apple-pressable flex shrink-0 items-center gap-2 rounded-xl text-left"
+          className="workspace-brand apple-pressable"
           disabled={!onHome}
           onClick={onHome}
           type="button"
         >
-          <span className="app-mark grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
-            <Sparkles className="size-4" />
-          </span>
-          <span className="hidden min-w-0 sm:block">
-            <span className="block truncate text-sm font-semibold tracking-[-0.012em] text-foreground">Stocks Assistant</span>
-          </span>
+          <BrandMark />
+          <span className="hidden sm:block">Stocks Assistant</span>
         </button>
-        <span aria-hidden="true" className="hidden h-6 w-px bg-border/70 sm:block" />
-        <div className="min-w-0" aria-live="polite">
+        <div className={cn("workspace-location min-w-0", primaryPage && "workspace-location-primary")} aria-live="polite">
           <p className="truncate text-sm font-semibold tracking-[-0.012em] text-foreground">{currentItem?.label}</p>
           <p className="hidden truncate text-[0.6875rem] leading-4 text-muted-foreground md:block">{currentItem?.hint}</p>
         </div>
       </div>
+      {primaryGroup && <WorkspaceNavigation group={primaryGroup} page={sectionPage} onNavigate={setPage} />}
       <div className="flex shrink-0 items-center gap-1.5">
         <Button
           aria-label={hideMobileChromeLabel}

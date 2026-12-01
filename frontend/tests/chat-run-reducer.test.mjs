@@ -10,6 +10,20 @@ function reduce(state, type, data = {}, stopping = false) {
 const traceStatus = (state, id) => state.trace.find((row) => row.id === id)?.status;
 const childEvent = (owner, type, data = {}) => ({ ...owner, child_event_type: type, child_data: data });
 
+test("a generated child image is available before the parent finishes and survives partial failure", () => {
+  const owner = { role: "image_specialist", batch_id: "batch", task_id: "cover" };
+  const id = "a".repeat(32);
+  const artifact = { artifact_id: id, width: 16, height: 8, files: { image: `artifacts/renderings/${id}/image.png` } };
+  let state = reduce(initial(), "subagent_event", childEvent(owner, "tool_execution_end", {
+    tool_name: "generate_image", status: "success", rendered_images: [artifact],
+  }));
+  assert.deepEqual(state.message.renderedImages, [artifact]);
+  state = reduce(state, "subagent_end", { ...owner, status: "timeout", error: "timeout", rendered_images: [artifact] });
+  assert.deepEqual(state.message.renderedImages, [artifact]);
+  state = reduce(state, "subagent_end", { ...owner, task_id: "ocr", status: "success", final_response: "Revenue 135.20" });
+  assert.match(state.trace.at(-1).detail, /Revenue 135.20/);
+});
+
 test("stream projection is deterministic and never mutates its input", () => {
   const state = initial();
   const action = { event: { type: "tool_execution_start", data: { tool_name: "read_file" }, event_id: 1 }, language: "en", stopping: false, createdAt: "12:01" };

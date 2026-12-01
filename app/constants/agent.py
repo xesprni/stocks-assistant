@@ -1,6 +1,8 @@
 """agent 领域常量的唯一定义。"""
 
 MAX_STORED_REASONING_CHARS = 4 * 1024
+CONTEXT_SUMMARY_OUTPUT_TOKENS = 500
+CONTEXT_TEXT_COMPRESSION_TURN_THRESHOLD = 5
 
 _REASONING_TRUNCATE_MARKER = "\n\n... [reasoning truncated, {omitted} chars omitted] ...\n\n"
 

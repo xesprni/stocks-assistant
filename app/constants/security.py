@@ -50,6 +50,8 @@ LOGIN_DEVICE_ONLINE_SECONDS = 120
 SENSITIVE_CONFIG_KEYS = {
     "llm_api_key",
     "embedding_api_key",
+    "image_generation_api_key",
+    "ocr_api_key",
     "telegram_bot_token",
     "longbridge_app_key",
     "longbridge_app_secret",
@@ -176,6 +178,7 @@ MAX_AVATAR_BYTES = 512 * 1024
 
 
 PUBLIC_API_PATHS = {
+    "/api/v1/config/longbridge/oauth/callback",
     "/api/v1/health",
     "/api/v1/auth/setup/status",
     "/api/v1/auth/setup",

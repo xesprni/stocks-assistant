@@ -40,6 +40,7 @@ export default {
   "manual": "manual",
   "schedule": "schedule",
   "noOutput": "No output",
+  "runImages": "View images ({count})",
   "noRecords": "No run history",
   "emptyTitle": "No scheduled tasks",
   "emptyHint": "Click Add Task to create a Cron or interval schedule.",

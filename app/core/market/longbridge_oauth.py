@@ -1,6 +1,6 @@
 """Longbridge 原生 OAuth：按配置作用域注册客户端并管理授权生命周期。
 
-Python SDK 5.2 未暴露自定义 TokenStorage，Token 由 SDK 在用户目录持久化。
+Python SDK 未暴露自定义 TokenStorage，Token 按 SDK 格式在用户目录持久化。
 独立注册的 client_id 隔离账户，目录 0700 / 文件 0600 防止其他系统用户读取。
 不接受外部 client_id，避免复用本机其他应用或其他用户的 SDK Token。
 """
@@ -8,9 +8,12 @@ Python SDK 5.2 未暴露自定义 TokenStorage，Token 由 SDK 在用户目录�
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import json
 import logging
 import os
+import secrets
 import socket
 import threading
 import time
@@ -20,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 
@@ -30,13 +34,25 @@ from app.constants.longbridge import (
     AUTH_TIMEOUT as AUTH_TIMEOUT,
 )
 from app.constants.longbridge import (
+    AUTHORIZE_URL,
+    LOOPBACK_HOSTS,
+    OAUTH_HTTP_TIMEOUT,
+    OAUTH_SECRET_BYTES,
+    TOKEN_URL,
+    WEB_CALLBACK_PATH,
+)
+from app.constants.longbridge import (
     REGISTER_URL as REGISTER_URL,
 )
 from app.constants.security import Permission
-from app.core.app_store import get_app_store
-from app.core.security import CurrentUser
+from app.core.app_store import AppStore, get_app_store
+from app.core.security import CurrentUser, to_current_user
 from app.core.watchlist.service import LongbridgeUnavailableError
-from app.schemas.longbridge_oauth import LongbridgeOAuthStatus
+from app.schemas.longbridge_oauth import (
+    LongbridgeOAuthCallback,
+    LongbridgeOAuthStatus,
+    LongbridgeTokenGrant,
+)
 
 logger = logging.getLogger("stocks-assistant.longbridge-oauth")
 _handles: dict[str, Any] = {}
@@ -125,8 +141,8 @@ async def _restore_oauth(client_id: str):
     port = _available_port()
     callback_url = f"http://localhost:{port}/callback"
 
-    def refuse_authorization(_url):
-        loop.call_soon_threadsafe(lambda: asyncio.create_task(_abort_callback(callback_url)))
+    def refuse_authorization(url):
+        loop.call_soon_threadsafe(lambda: asyncio.create_task(_abort_callback(callback_url, url)))
 
     future = asyncio.ensure_future(
         OAuthBuilder(client_id, callback_port=port).build_async(refuse_authorization)
@@ -144,16 +160,17 @@ def _available_port() -> int:
         return listener.getsockname()[1]
 
 
-async def _abort_callback(callback_url: str | None) -> None:
-    if not callback_url:
+async def _abort_callback(callback_url: str | None, authorization_url: str | None) -> None:
+    if not callback_url or not authorization_url:
         return
-    # v5.2 直接 cancel Future 仍会遗留监听器；回送拒绝信号让 SDK 执行自身清理。
+    # SDK 连拒绝回调也校验 state，只向本次 SDK 监听器回送它自己生成的值。
+    state = parse_qs(urlsplit(authorization_url).query).get("state", [""])[0]
     async with httpx.AsyncClient(timeout=1, trust_env=False) as client:
         for attempt in range(3):
             try:
                 await client.get(
                     callback_url.replace("localhost", "127.0.0.1"),
-                    params={"error": "access_denied"},
+                    params={"error": "access_denied", "state": state},
                 )
                 return
             except httpx.HTTPError:
@@ -208,10 +225,92 @@ def get_oauth(settings: Any):
     return oauth
 
 
+def _browser_callback(origin: str | None) -> str | None:
+    """只使用浏览器实际访问的本机源，回调可穿过 Vite 和 Docker 的已有端口。"""
+    try:
+        parts = urlsplit(origin or "")
+        host = parts.hostname
+        if (
+            parts.scheme not in {"http", "https"}
+            or host not in LOOPBACK_HOSTS
+            or parts.username is not None
+            or parts.password is not None
+            or parts.path
+            or parts.query
+            or parts.fragment
+        ):
+            return None
+        authority = "[::1]" if host == "::1" else host
+        port = f":{parts.port}" if parts.port is not None else ""
+        return f"{parts.scheme}://{authority}{port}{WEB_CALLBACK_PATH}"
+    except ValueError:
+        return None
+
+
+@dataclass
+class _BrowserGrant:
+    redirect_uri: str
+    state: str = field(default_factory=lambda: secrets.token_urlsafe(OAUTH_SECRET_BYTES))
+    verifier: str = field(default_factory=lambda: secrets.token_urlsafe(OAUTH_SECRET_BYTES))
+    reply: asyncio.Future[LongbridgeOAuthCallback | None] = field(
+        default_factory=lambda: asyncio.get_running_loop().create_future()
+    )
+
+    def authorization_url(self, client_id: str) -> str:
+        digest = hashlib.sha256(self.verifier.encode("ascii")).digest()
+        query = urlencode(
+            {
+                "client_id": client_id,
+                "redirect_uri": self.redirect_uri,
+                "response_type": "code",
+                "state": self.state,
+                "code_challenge_method": "S256",
+                "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii"),
+            }
+        )
+        return f"{AUTHORIZE_URL}?{query}"
+
+    async def exchange(self, client_id: str, expires_at: float) -> None:
+        # 浏览器仅提交一次性 code。verifier 和 Token 始终留在后端。
+        reply = await asyncio.wait_for(self.reply, timeout=max(0, expires_at - time.time()))
+        if reply is None or reply.error or not reply.code:
+            raise LongbridgeUnavailableError("长桥授权已取消")
+        async with httpx.AsyncClient(timeout=OAUTH_HTTP_TIMEOUT) as client:
+            response = await client.post(
+                TOKEN_URL,
+                data={
+                    "grant_type": "authorization_code",
+                    "client_id": client_id,
+                    "redirect_uri": self.redirect_uri,
+                    "code": reply.code.get_secret_value(),
+                    "code_verifier": self.verifier,
+                },
+            )
+            response.raise_for_status()
+            grant = LongbridgeTokenGrant.model_validate(response.json())
+        # 只写本次注册时独占创建的私有文件，保持 SDK 恢复和自动续期的缓存格式。
+        path = _token_path(client_id)
+        if not _safe_token_path(path):
+            raise LongbridgeUnavailableError("长桥 OAuth 缓存路径无效")
+        fd = os.open(path, os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "w", encoding="utf-8") as target:
+            json.dump(
+                {
+                    "client_id": client_id,
+                    "access_token": grant.access_token.get_secret_value(),
+                    "refresh_token": grant.refresh_token.get_secret_value()
+                    if grant.refresh_token
+                    else None,
+                    "expires_at": int(time.time()) + grant.expires_in,
+                },
+                target,
+            )
+
+
 @dataclass
 class _Authorization:
     actor: CurrentUser
-    store: Any
+    store: AppStore
     client_id: str = ""
     callback_url: str | None = None
     authorization_url: str | None = None
@@ -221,6 +320,15 @@ class _Authorization:
     task: asyncio.Task | None = None
     cancelled: bool = False
     oauth_future: asyncio.Future | None = None
+    browser: _BrowserGrant | None = None
+
+    async def abort(self) -> None:
+        self.cancelled = True
+        if self.browser:
+            if not self.browser.reply.done():
+                self.browser.reply.set_result(None)
+        else:
+            await _abort_callback(self.callback_url, self.authorization_url)
 
 
 class LongbridgeOAuthService:
@@ -284,33 +392,72 @@ class LongbridgeOAuthService:
             scope="system" if current.can(Permission.CONFIG_WRITE) else "personal",
         )
 
-    async def start(self, current: CurrentUser) -> LongbridgeOAuthStatus:
+    async def start(self, current: CurrentUser, origin: str | None = None) -> LongbridgeOAuthStatus:
         key = self._key(current)
         previous = self._sessions.get(key)
         if previous and previous.task and not previous.task.done():
             await asyncio.wait_for(previous.ready.wait(), timeout=25)
             return self.status(current)
         # 先写入会话再开始网络请求，重复点击只能创建一个客户端/回调监听器。
-        session = _Authorization(actor=current, store=get_app_store())
+        redirect_uri = _browser_callback(origin)
+        session = _Authorization(
+            actor=current,
+            store=get_app_store(),
+            browser=_BrowserGrant(redirect_uri) if redirect_uri else None,
+        )
         self._sessions[key] = session
         session.task = asyncio.create_task(self._authorize(key, session))
         try:
             await asyncio.wait_for(session.ready.wait(), timeout=25)
         except TimeoutError:
             session.error = "长桥授权启动超时，请稍后重试"
-            session.cancelled = True
-            await _abort_callback(session.callback_url)
+            await session.abort()
         return self.status(current)
+
+    async def complete(self, reply: LongbridgeOAuthCallback) -> None:
+        # 回调页可在 Safari 独立标签页打开。state 绑定发起者和配置作用域，无需浏览器 Cookie。
+        state = reply.state.encode()
+        session = next(
+            (
+                item
+                for item in self._sessions.values()
+                if item.browser and secrets.compare_digest(state, item.browser.state.encode())
+            ),
+            None,
+        )
+        if (
+            not session
+            or not session.browser
+            or not session.task
+            or session.cancelled
+            or session.task.done()
+            or time.time() >= session.expires_at
+            or session.browser.reply.done()
+        ):
+            raise ValueError("长桥授权已失效，请返回设置重新连接")
+        # 无 await 地核对并领取本次授权，避免重复提交同一 code。
+        session.browser.reply.set_result(reply)
+        await asyncio.shield(session.task)
+        if session.error:
+            raise ValueError(session.error)
+        if session.cancelled:
+            raise ValueError("长桥授权已取消")
 
     async def _authorize(self, key: tuple[str, str], session: _Authorization) -> None:
         committed = False
+        stage = "注册客户端"
         try:
             from longbridge.openapi import OAuthBuilder
 
-            # SDK 回调仅绑定 127.0.0.1，随机端口避免多个用户同时授权时占用同一端口。
-            port = _available_port()
-            session.callback_url = f"http://localhost:{port}/callback"
-            async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+            port = None if session.browser else _available_port()
+            session.callback_url = (
+                session.browser.redirect_uri
+                if session.browser
+                else f"http://localhost:{port}/callback"
+            )
+            async with httpx.AsyncClient(
+                timeout=OAUTH_HTTP_TIMEOUT, follow_redirects=False
+            ) as client:
                 response = await client.post(
                     REGISTER_URL,
                     json={
@@ -334,25 +481,37 @@ class LongbridgeOAuthService:
                     session.authorization_url = str(url)
                     session.ready.set()
                     if session.cancelled:
-                        asyncio.create_task(_abort_callback(session.callback_url))
+                        asyncio.create_task(session.abort())
 
                 loop.call_soon_threadsafe(publish)
 
-            # SDK 负责 state 校验、code 交换及刷新，并自带 300 秒回调超时。
-            session.oauth_future = asyncio.ensure_future(
-                OAuthBuilder(client_id, callback_port=port).build_async(on_open_url)
-            )
-            oauth = await asyncio.shield(session.oauth_future)
+            if session.browser:
+                session.authorization_url = session.browser.authorization_url(client_id)
+                session.ready.set()
+                stage = "交换授权码"
+                await session.browser.exchange(client_id, session.expires_at)
+                stage = "读取 SDK 凭据"
+                oauth = await _restore_oauth(client_id)
+            else:
+                stage = "等待 SDK 授权"
+                # 远程 SSH 转发和无浏览器 Origin 的调用保留 SDK 原生流程。
+                session.oauth_future = asyncio.ensure_future(
+                    OAuthBuilder(client_id, callback_port=port).build_async(on_open_url)
+                )
+                oauth = await asyncio.shield(session.oauth_future)
             if self._sessions.get(key) is not session or session.cancelled:
                 return
             # 授权期间管理员可能停用账号/修改权限；只在原权限仍然成立时提交。
-            user = session.store.get_user(session.actor.id)
+            stage = "核对工作台账号权限"
+            user = session.store.get_user_by_id(session.actor.id)
             if not user or not user.get("is_active"):
                 raise LongbridgeUnavailableError("授权用户不可用")
-            from app.core.security import to_current_user
-
-            if not to_current_user(user).can(Permission.CONFIG_READ):
+            current = to_current_user(user)
+            if not current.can(Permission.CONFIG_READ) or (
+                key[1] == "system" and not current.can(Permission.CONFIG_WRITE)
+            ):
                 raise LongbridgeUnavailableError("配置权限已改变")
+            stage = "保存长桥连接"
             old = (
                 session.store.get_config()
                 if key[1] == "system"
@@ -360,8 +519,6 @@ class LongbridgeOAuthService:
             )
             patch = {"longbridge_auth_mode": "oauth", "longbridge_oauth_client_id": client_id}
             if key[1] == "system":
-                if not to_current_user(user).can(Permission.CONFIG_WRITE):
-                    raise LongbridgeUnavailableError("配置权限已改变")
                 session.store.set_config_values(patch)
             else:
                 session.store.set_user_config_values(session.actor.id, patch)
@@ -377,25 +534,25 @@ class LongbridgeOAuthService:
             _refresh_caches()
             _forget_client(str(old.get("longbridge_oauth_client_id") or ""))
         except asyncio.CancelledError:
-            session.cancelled = True
-            await _abort_callback(session.callback_url)
+            await session.abort()
             if session.oauth_future:
                 await asyncio.gather(session.oauth_future, return_exceptions=True)
             raise
         except Exception as exc:
             # SDK/HTTP 异常可能包含 code/token/URL，不写完整异常或回传原文。
-            logger.warning("Longbridge OAuth failed (%s)", type(exc).__name__)
-            session.error = "长桥授权失败或已超时，请重试并确认浏览器与服务运行在同一台电脑"
+            logger.warning("Longbridge OAuth failed at %s (%s)", stage, type(exc).__name__)
+            session.error = f"长桥授权在{stage}时未完成，请返回设置重新连接"
         finally:
             if not committed and session.client_id:
                 _forget_client(session.client_id)
+            session.browser = None
+            session.authorization_url = None
             session.ready.set()
 
     async def disconnect(self, current: CurrentUser) -> LongbridgeOAuthStatus:
         session = self._sessions.pop(self._key(current), None)
         if session and session.task and not session.task.done():
-            session.cancelled = True
-            await _abort_callback(session.callback_url)
+            await session.abort()
             await asyncio.wait({session.task}, timeout=5)
             # 取消尚未完成的新授权不修改先前有效的 API Key / OAuth 连接。
             return self.status(current)

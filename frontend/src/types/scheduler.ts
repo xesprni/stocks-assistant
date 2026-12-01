@@ -1,3 +1,5 @@
+import type { RenderedImage } from "@/types/chat";
+
 // ── Scheduler ─────────────────────────────────────────────────────────────────
 
 export interface SchedulerTask {
@@ -28,6 +30,7 @@ export interface SchedulerTaskRun {
   ended_at: string | null;
   duration_ms: number;
   output_preview: string;
+  rendered_images?: RenderedImage[];
   error?: string | null;
 }
 

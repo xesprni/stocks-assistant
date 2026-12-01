@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ValidationError
 
 from app.config import Settings, get_effective_settings
@@ -20,6 +20,8 @@ from app.constants.configuration import (
 )
 from app.constants.configuration import (
     CONNECTION_CHECK_TIMEOUT_SECONDS,
+    DEFAULT_MULTI_AGENT_ROLES,
+    LLM_CONNECTION_CHECK_OUTPUT_TOKENS,
     LLM_CONNECTION_CHECK_TIMEOUT_SECONDS,
 )
 from app.constants.security import Permission
@@ -29,6 +31,7 @@ from app.core.configuration.service import ConfigPermissionError, persist_config
 from app.core.market.longbridge_oauth import longbridge_oauth_service, oauth_connected
 from app.core.notifications.telegram import TelegramConfigError, TelegramSender
 from app.core.security import CurrentUser, require_permissions, user_workspace_dir
+from app.schemas.common import StatusResponse
 from app.schemas.config import (
     AppConfig,
     CodexOAuthStatus,
@@ -40,7 +43,11 @@ from app.schemas.config import (
     TelegramTestRequest,
     TelegramTestResponse,
 )
-from app.schemas.longbridge_oauth import LongbridgeOAuthStatus
+from app.schemas.longbridge_oauth import (
+    LongbridgeOAuthCallback,
+    LongbridgeOAuthStart,
+    LongbridgeOAuthStatus,
+)
 
 router = APIRouter()
 
@@ -179,6 +186,11 @@ def _settings_to_response(
         values[f"{prefix}_account_id_masked"] = _mask_secret(str(oauth_status.account_id or ""))
         values[f"{prefix}_error"] = str(oauth_status.error or "")
     values.update(
+        multi_agent_role_templates={
+            name: role
+            for name, role in DEFAULT_MULTI_AGENT_ROLES.items()
+            if name not in settings.multi_agent_roles
+        },
         mcp_servers=_mask_mcp_servers(settings.mcp_servers) if visible("mcp_servers") else {},
         longbridge_oauth_connected=oauth_connected(settings)
         if visible("longbridge_oauth_client_id")
@@ -240,8 +252,10 @@ async def _persist_config_update(update: ConfigUpdate, current: CurrentUser) -> 
     except ConfigPermissionError as exc:
         raise HTTPException(status_code=HTTPStatus.FORBIDDEN, detail=str(exc)) from exc
     except ValidationError as exc:
+        # 输入可能含凭据；对外保留错误字段和原因即可。
         raise HTTPException(
-            status_code=HTTPStatus.UNPROCESSABLE_ENTITY, detail=exc.errors()
+            status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+            detail=exc.errors(include_input=False, include_context=False),
         ) from exc
     return _settings_to_response(
         settings,
@@ -268,9 +282,25 @@ def longbridge_oauth_status(
 
 @router.post("/longbridge/oauth/start", response_model=LongbridgeOAuthStatus)
 async def start_longbridge_oauth(
+    request: Request,
+    options: LongbridgeOAuthStart | None = None,
     current: CurrentUser = Depends(require_permissions(Permission.CONFIG_READ)),
 ) -> LongbridgeOAuthStatus:
-    return await longbridge_oauth_service.start(current)
+    origin = (
+        options.browser_origin
+        if options and options.browser_origin
+        else request.headers.get("origin")
+    )
+    return await longbridge_oauth_service.start(current, origin)
+
+
+@router.post("/longbridge/oauth/callback", response_model=StatusResponse)
+async def complete_longbridge_oauth(reply: LongbridgeOAuthCallback) -> StatusResponse:
+    try:
+        await longbridge_oauth_service.complete(reply)
+    except ValueError as exc:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
+    return StatusResponse()
 
 
 @router.delete("/longbridge/oauth/disconnect", response_model=LongbridgeOAuthStatus)
@@ -322,14 +352,12 @@ async def test_connection(
 
             provider = create_llm_provider(settings)
             request = LLMRequest(
-                messages=[
-                    {"role": "user", "content": [{"type": "text", "text": "Reply with OK."}]}
-                ],
-                model=settings.llm_codex_model
+                messages=[{"role": "user", "content": "Connection check."}],
+                system="Reply only with OK.",
+                model=settings.active_llm_model,
+                max_tokens=None
                 if settings.llm_auth_mode == "codex"
-                else settings.llm_model,
-                temperature=0,
-                max_tokens=8,
+                else LLM_CONNECTION_CHECK_OUTPUT_TOKENS,
             )
             await asyncio.wait_for(
                 asyncio.to_thread(provider.call, request),

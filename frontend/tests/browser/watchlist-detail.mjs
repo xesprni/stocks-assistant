@@ -1,0 +1,293 @@
+import assert from "node:assert/strict";
+
+const rows = [
+  { symbol: "700.HK", name: "腾讯控股", category: "H", currency: "HKD", last_done: "600", change_rate: "1.5" },
+  { symbol: "AAPL.US", name: "Apple", category: "US", currency: "USD", last_done: "220", change_rate: "1.1" },
+];
+const section = (items = [], data = {}) => ({ items, data, available: true, total: items.length, error: null });
+const source = "https://filings.example.invalid";
+
+function insights(symbol) {
+  return {
+    symbol, source: "longbridge", fetched_at: "2026-11-30T09:00:00Z",
+    company: section([], { website: "www.example.invalid" }),
+    institution_rating: section([], { summary: { ccy_symbol: "HK$", target: "680", recommend: "InstitutionRecommend.Buy" }, latest: {
+      target: { lowest_price: "570.50", highest_price: "710.25" }, evaluate: { total: 18, sell: 0 },
+    } }),
+    dividends: section([{ id: "d1", desc: "每股派息 5.3 HKD", ex_date: "20261119", record_date: "20261120", payment_date: "20261202" }]),
+    corporate_actions: section([{ id: "a1", action: "FinancialReport", act_desc: "业绩说明会", date: "20261130", date_zone: "香港时间", is_delay: true, delay_content: "顺延一日" }]),
+    filings: section(symbol === "700.HK" ? [
+      { id: "f1", title: "腾讯控股，腾讯控股－R", file_name: "季度报告", published_at: "2026-11-30T09:15:00+08:00", description: "截至九月的业绩", file_urls: [source + "/report.pdf"] },
+      { id: "f2", title: "股东通函", file_urls: [source + "/a.pdf", source + "/b.pdf", source + "/a.pdf"] },
+      { id: "f3", title: "只有标题", file_urls: ["javascript:void(0)", "/relative"] },
+      { id: "f4", title: "摘要公告", description: "收到交易所批复" },
+      { id: "f5", title: "较早公告" },
+    ] : [{ id: "f1", title: "另一公司的公告" }]),
+  };
+}
+
+export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
+  for (const restricted of [false, true]) {
+    const context = await browser.newContext({
+      viewport: { width: restricted ? 390 : 1440, height: 900 }, reducedMotion: "reduce", timezoneId: "UTC",
+    });
+    try {
+      await context.addInitScript(() => localStorage.setItem("stocks_assistant_access_token", "fixture"));
+      await context.route("**/*", routeFixture);
+      await context.route(source + "/**", route => route.fulfill({ contentType: "text/html", body: "Fixture original" }));
+      const page = await context.newPage();
+      page.setDefaultTimeout(10_000);
+      const errors = [], detailRequests = [];
+      page.on("pageerror", error => errors.push(error.message));
+      page.on("request", request => {
+        const { pathname } = new URL(request.url());
+        if (/market\/(?:capital-flow|intraday|candlesticks)|dashboard\/symbol-insights/.test(pathname)) detailRequests.push(pathname);
+      });
+      await page.route(/\/api\/v1\/dashboard(?:\?|$)/, route => route.fulfill({ json: {
+        watchlist: { available: true, items: rows, views: { movers: rows, gainers: rows, losers: rows, active: rows }, total: rows.length, counts_by_category: { US: 1, A: 0, H: 1 } },
+        portfolio: { available: true, markets: [] }, market: { available: true, indices: [] },
+      } }));
+      await page.route("**/api/v1/dashboard/symbol-insights?*", route => route.fulfill({ json: insights(new URL(route.request().url()).searchParams.get("symbol")) }));
+      await page.route("**/api/v1/market/intraday?*", route => {
+        const symbol = new URL(route.request().url()).searchParams.get("symbol");
+        if (symbol !== "AAPL.US") return route.fulfill({ json: { symbol, bars: [] } });
+        const open = Date.parse("2026-11-30T09:30:00-05:00") / 1000;
+        const bars = [209, 206, 207].map((price, i) => ({
+          timestamp: open + i * 60, price: String(price), avg_price: "208", volume: "100", turnover: String(100 * price),
+        }));
+        return route.fulfill({ json: { symbol, bars, prev_close: "230",
+          session: { time_zone: "America/New_York", periods: [{ opens_at: open, closes_at: open + 390 * 60 }] },
+        } });
+      });
+      if (restricted) {
+        await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
+          id: "viewer", username: "viewer", roles: ["user"], permissions: ["config:read", "watchlist:read", "knowledge:read", "portfolio:read"], is_active: true,
+        } }));
+      }
+      await page.goto(origin + "/dashboard");
+      const select = symbol => page.locator(".dashboard-quote-row button[aria-pressed]").filter({ hasText: symbol });
+      const flow = page.locator(".dashboard-secondary-column .technical-capital-flow-panel");
+      await select("700.HK").waitFor();
+      assert.equal(await flow.count(), 0);
+      assert.ok(!detailRequests.includes("/api/v1/market/capital-flow"));
+      await select("700.HK").click();
+      const nav = page.getByRole("navigation", { name: "个股详情" });
+      await nav.waitFor();
+      if (restricted) {
+        assert.equal(await nav.getByRole("link").count(), 1);
+        await nav.getByRole("link", { name: "我的持仓" }).click();
+        await page.getByRole("heading", { name: "700.HK · 持仓" }).waitFor();
+        assert.equal(await page.getByRole("button", { name: "图表", exact: true }).count(), 0);
+        await page.getByRole("link", { name: "返回自选异动" }).click();
+        await nav.waitFor();
+        await page.getByText("当前账号无权限查看公司基本面").waitFor();
+        assert.deepEqual(detailRequests, []);
+      } else {
+        await flow.getByText("+40", { exact: true }).first().waitFor();
+        const filings = page.getByRole("region", { name: "公告披露" });
+        const annual = filings.getByRole("link", { name: /季度报告/ });
+        await annual.waitFor();
+        assert.match(await annual.innerText(), /1:15/);
+        const opened = page.waitForEvent("popup");
+        await annual.click();
+        const original = await opened;
+        await original.getByText("Fixture original").waitFor();
+        assert.equal(original.url(), source + "/report.pdf");
+        await original.close();
+        await filings.getByText("公告摘要", { exact: true }).click();
+        await filings.getByText("截至九月的业绩").waitFor();
+        await filings.locator("summary").filter({ hasText: "股东通函" }).press("Enter");
+        const attachments = filings.getByRole("link", { name: /股东通函 · 附件/ });
+        assert.deepEqual(await attachments.evaluateAll(links => links.map(link => link.href)), [source + "/a.pdf", source + "/b.pdf"]);
+        assert.equal(await filings.getByText("只有标题").locator("xpath=ancestor::li").locator("a, summary").count(), 0);
+        await filings.getByText("摘要公告", { exact: true }).click();
+        await filings.getByText("收到交易所批复").waitFor();
+        assert.equal(await filings.getByText("较早公告").count(), 0);
+        await filings.getByRole("button", { name: "查看其余 1 条" }).click();
+        await filings.getByText("较早公告").waitFor();
+        await filings.getByRole("button", { name: "收起列表" }).click();
+        assert.equal(await filings.getByText("较早公告").count(), 0);
+        await page.getByText("评级明细", { exact: true }).click();
+        await page.getByRole("region", { name: "机构评级" }).getByText("买入", { exact: true }).waitFor();
+        await page.getByText("HK$570.50").waitFor();
+        await page.getByText("HK$710.25").waitFor();
+        await page.getByText("每股派息 5.3 HKD", { exact: true }).click();
+        await page.getByText("2026-11-20", { exact: true }).waitFor();
+        await page.getByText("2026-12-02", { exact: true }).waitFor();
+        await page.getByText("业绩说明会", { exact: true }).click();
+        await page.getByText("顺延一日").waitFor();
+        const reportLink = page.getByRole("region", { name: "公司行动" }).getByRole("link", { name: "财务报表" });
+        assert.equal(await reportLink.getAttribute("href"), "/security/700.HK/financials");
+        assert.equal(await page.getByRole("link", { name: "www.example.invalid" }).getAttribute("href"), "https://www.example.invalid/");
+        for (const [name, tab, endpoint, key, value] of [
+          ["技术图表", "chart", "market/candlesticks", "symbol", "700.HK"],
+          ["财务报表", "financials", "fundamentals/financial-reports", "symbol", "700.HK"],
+          ["相关新闻", "news", "news", "symbol", "700.HK"],
+          ["我的持仓", "position", "portfolio", "market", "H"],
+        ]) {
+          const link = nav.getByRole("link", { name });
+          assert.equal(await link.getAttribute("href"), "/security/700.HK/" + tab);
+          await Promise.all([
+            page.waitForRequest(request => {
+              const url = new URL(request.url());
+              return url.pathname === "/api/v1/" + endpoint && url.searchParams.get(key) === value;
+            }),
+            link.click(),
+          ]);
+          await page.getByRole("heading", { name: "700.HK", exact: true, level: 1 }).waitFor();
+          assert.equal(new URL(page.url()).pathname, "/security/700.HK/" + tab);
+          if (tab === "position") {
+            await page.reload();
+            await page.getByRole("link", { name: "返回自选异动" }).click();
+          } else {
+            await page.goBack();
+          }
+          await nav.waitFor();
+          assert.equal(await select("700.HK").getAttribute("aria-pressed"), "true");
+        }
+        await select("AAPL.US").click();
+        await page.locator(".dashboard-secondary-column").getByText("207 (-10%)", { exact: true }).waitFor();
+        await flow.getByText("-20", { exact: true }).first().waitFor();
+        await filings.getByText("另一公司的公告").waitFor();
+        assert.equal(await filings.getByRole("link", { name: /季度报告/ }).count(), 0);
+        assert.equal(await nav.getByRole("link", { name: "相关新闻" }).getAttribute("href"), "/security/AAPL.US/news");
+      }
+      await page.locator(".dashboard-secondary-column").getByRole("button", { name: "返回", exact: true }).click();
+      assert.equal(await flow.count(), 0);
+      assert.equal(await nav.count(), 0);
+      assert.ok(await select(restricted ? "700.HK" : "AAPL.US").evaluate(row => row === document.activeElement));
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+  for (const width of [1440, 390]) await checkMoversHistory(browser, { origin, routeFixture, width });
+  console.log("PASS watchlist stock details, disclosures, scoped routes, desktop/mobile history restoration and mobile permissions");
+}
+
+async function checkMoversHistory(browser, { origin, routeFixture, width }) {
+  const context = await browser.newContext({ viewport: { width, height: 760 }, reducedMotion: "reduce" });
+  const stocks = [
+    ...Array.from({ length: 10 }, (_, index) => ({ ...rows[0], symbol: `FIX${index}.HK` })),
+    ...rows,
+  ];
+  try {
+    await context.addInitScript(() => localStorage.setItem("stocks_assistant_access_token", "fixture"));
+    await context.route("**/*", routeFixture);
+    const page = await context.newPage();
+    await page.route(/\/api\/v1\/dashboard(?:\?|$)/, route => route.fulfill({ json: {
+      watchlist: { available: true, items: stocks, views: { movers: stocks, gainers: stocks }, total: stocks.length, counts_by_category: { H: 11, US: 1 } },
+      portfolio: { available: true, markets: [] }, market: { available: true, indices: [] },
+    } }));
+    await page.route("**/api/v1/market/intraday?*", route => route.fulfill({ json: { bars: [], symbol: "700.HK" } }));
+    let insightGate;
+    await page.route("**/api/v1/dashboard/symbol-insights?*", async route => {
+      await insightGate;
+      await route.fulfill({ json: insights("700.HK") });
+    });
+    await page.goto(origin + "/dashboard");
+    const movers = page.locator(".dashboard-watchlist-section");
+    const gainers = movers.getByRole("button", { name: "领涨", exact: true });
+    const hk = movers.getByRole("button", { name: /港股/ });
+    await gainers.click();
+    await hk.click();
+    await movers.getByRole("button", { name: "2", exact: true }).click();
+    const selectedRow = movers.locator("button[aria-pressed]").filter({ hasText: "700.HK" });
+    await selectedRow.scrollIntoViewIfNeeded();
+    const listTop = await page.locator("main").evaluate(el => el.scrollTop);
+    await selectedRow.click();
+    const details = page.locator(".dashboard-secondary-column");
+    const range = details.getByRole("button", { name: "1个月", exact: true });
+    await range.click();
+    const filings = details.getByRole("region", { name: "公告披露" });
+    await filings.getByRole("button", { name: "查看其余 1 条" }).click();
+    await details.getByText("业绩说明会", { exact: true }).click();
+    const report = details.getByRole("region", { name: "公司行动" }).getByRole("link", { name: "财务报表" });
+    await report.scrollIntoViewIfNeeded();
+    const sourcePosition = await page.evaluate(() => ({
+      main: document.querySelector("main").scrollTop,
+      primary: document.querySelector(".dashboard-primary-column").scrollTop,
+      secondary: document.querySelector(".dashboard-secondary-column").scrollTop,
+    }));
+    assert.ok((width < 800 ? sourcePosition.main : sourcePosition.secondary) > 400, "Start deep in the real scroll container");
+    await report.click();
+    const financialsPath = "/security/700.HK/financials";
+    await page.waitForURL(origin + financialsPath);
+    const search = page.getByPlaceholder(/科目/);
+    await search.fill("现金");
+
+    // Reloading the destination drops React state. Hold the detail response on Back
+    // so restoring against a short loading placeholder cannot pass the assertion.
+    await page.reload();
+    await search.waitFor();
+    assert.equal(await search.inputValue(), "现金");
+    let releaseInsights;
+    insightGate = new Promise(resolve => { releaseInsights = resolve; });
+    await page.goBack();
+    await range.waitFor();
+    await page.goForward();
+    await search.waitFor();
+    await page.goBack();
+    await range.waitFor();
+    releaseInsights();
+    await report.waitFor();
+    async function checkRestoredDetail() {
+      await page.waitForFunction(({ main, primary, secondary }) => {
+        const near = (selector, top) => Math.abs(document.querySelector(selector).scrollTop - top) <= 2;
+        return near("main", main) && near(".dashboard-primary-column", primary) && near(".dashboard-secondary-column", secondary);
+      }, sourcePosition, { timeout: 6000 });
+      assert.ok(await report.evaluate(el => el === document.activeElement), "Focus returns to the report link inside the original event");
+      assert.equal(await range.getAttribute("aria-pressed"), "true");
+      assert.ok(await filings.getByText("较早公告").isVisible());
+      assert.equal(await selectedRow.getAttribute("aria-pressed"), "true");
+    }
+    await checkRestoredDetail();
+    await page.goForward();
+    assert.equal(await search.inputValue(), "现金");
+    await page.getByRole("button", { name: "新闻", exact: true }).click();
+    await page.waitForURL(origin + "/security/700.HK/news");
+    const entries = await page.evaluate(() => history.length);
+    await page.getByRole("link", { name: "返回自选异动" }).click();
+    await report.waitFor();
+    await checkRestoredDetail();
+    assert.equal(await page.evaluate(() => history.length), entries);
+    await details.getByRole("button", { name: "返回", exact: true }).click();
+    await gainers.waitFor();
+    assert.equal(await gainers.getAttribute("aria-pressed"), "true");
+    assert.equal(await hk.getAttribute("aria-pressed"), "true");
+    await page.waitForFunction(() => {
+      const track = document.querySelector(".finance-swipe-pages");
+      return track?.clientWidth > 0 && Math.abs(track.scrollLeft - track.clientWidth) <= 2;
+    });
+    assert.ok(await selectedRow.evaluate(el => el === document.activeElement));
+    assert.ok(Math.abs(await page.locator("main").evaluate(el => el.scrollTop) - listTop) <= 2);
+    await page.goForward();
+    await page.waitForURL(origin + financialsPath);
+    assert.equal(await search.inputValue(), "现金", "Returning to movers kept the original Forward branch");
+    await page.goBack();
+    await movers.getByRole("button", { name: "打开图表 700.HK", exact: true }).click();
+    await page.waitForURL(origin + "/security/700.HK/chart");
+    const openNav = page.getByRole("button", { name: "打开导航", exact: true });
+    await openNav.click();
+    await page.locator('.app-navigation-popover a[href="/dashboard"]').click();
+    await movers.getByRole("button", { name: "异动", exact: true }).waitFor();
+    assert.equal(await gainers.getAttribute("aria-pressed"), "false", "A new dashboard visit has its own view");
+    await page.goBack();
+    await page.getByRole("link", { name: "返回自选异动" }).click();
+    await gainers.waitFor();
+    assert.equal(await gainers.getAttribute("aria-pressed"), "true");
+    assert.equal(await hk.getAttribute("aria-pressed"), "true");
+    assert.equal(await selectedRow.getAttribute("aria-pressed"), "false", "A direct chart shortcut returns to the list");
+    if (width === 1440) {
+      await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
+        id: "another-viewer", username: "viewer", roles: ["user"], permissions: ["config:read", "watchlist:read"], is_active: true,
+      } }));
+      await page.reload();
+      await gainers.waitFor();
+      assert.equal(await gainers.getAttribute("aria-pressed"), "false", "A new account starts with its own view");
+      assert.equal(await hk.getAttribute("aria-pressed"), "false");
+    }
+  } finally {
+    await context.close();
+  }
+}

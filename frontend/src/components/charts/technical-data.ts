@@ -13,18 +13,31 @@ export function parseBars(bars: CandlestickItem[]) {
   }));
 }
 
-export function parseIntraday(bars: IntradayItem[]) {
-  return bars
-    .map((b) => ({
-      time: b.timestamp,
-      price: parseFloat(b.price),
-      volume: parseFloat(b.volume),
-      avg_price: parseFloat(b.avg_price),
-    }))
-    .sort((a, b) => Number(a.time) - Number(b.time));
+export interface ParsedIntradayBar {
+  time: number;
+  price: number;
+  volume: number;
+  avg_price?: number | null;
 }
 
-export type ParsedIntradayBar = ReturnType<typeof parseIntraday>[number];
+export function positivePrice(value: string | number | null | undefined): number | null {
+  const price = Number(value);
+  return Number.isFinite(price) && price > 0 ? price : null;
+}
+
+export function parseIntraday(bars: IntradayItem[]): ParsedIntradayBar[] {
+  const parsed = new Map<number, ParsedIntradayBar>();
+  for (const bar of bars) {
+    const price = positivePrice(bar.price);
+    if (price == null || !Number.isFinite(bar.timestamp) || bar.timestamp <= 0) continue;
+    const volume = Number(bar.volume);
+    parsed.set(bar.timestamp, {
+      time: bar.timestamp, price, avg_price: positivePrice(bar.avg_price),
+      volume: Number.isFinite(volume) && volume >= 0 ? volume : 0,
+    });
+  }
+  return [...parsed.values()].sort((a, b) => a.time - b.time);
+}
 
 export const DEFAULT_INTRADAY_REFRESH_SECONDS = 5;
 
@@ -50,7 +63,11 @@ export function loadStoredIntradayRefreshSeconds() {
   }
 }
 
-export function sameLocalDate(a: number, b: number) {
+export function sameLocalDate(a: number, b: number, timeZone?: string) {
+  if (timeZone) {
+    const calendar = new Intl.DateTimeFormat("en-CA", { timeZone });
+    return calendar.format(a * 1000) === calendar.format(b * 1000);
+  }
   return new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString();
 }
 
@@ -63,7 +80,7 @@ export function sameIntradayBar(a: ParsedIntradayBar, b: ParsedIntradayBar) {
   );
 }
 
-export function mergeIntradayBars(current: ParsedIntradayBar[], incoming: ParsedIntradayBar[]) {
+export function mergeIntradayBars(current: ParsedIntradayBar[], incoming: ParsedIntradayBar[], timeZone?: string) {
   if (current.length === 0) {
     return { bars: incoming, changedStart: 0, replace: true };
   }
@@ -75,7 +92,7 @@ export function mergeIntradayBars(current: ParsedIntradayBar[], incoming: Parsed
   const currentFirstTime = Number(current[0].time);
   const currentLastTime = Number(current[current.length - 1].time);
 
-  if (firstIncomingTime < currentFirstTime || !sameLocalDate(firstIncomingTime, currentLastTime)) {
+  if (firstIncomingTime < currentFirstTime || !sameLocalDate(firstIncomingTime, currentLastTime, timeZone)) {
     return { bars: incoming, changedStart: 0, replace: true };
   }
 

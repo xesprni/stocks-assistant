@@ -2,7 +2,10 @@
 
 from typing import Any, Literal
 
+from pydantic import Field
+
 from app.schemas.base import AppModel as BaseModel
+from app.schemas.image_models import ImageArtifact
 from app.schemas.notifications import TelegramPhotos
 
 
@@ -52,6 +55,11 @@ class TaskListResponse(BaseModel):
     total: int  # 总数
 
 
+class ScheduledAgentOutput(BaseModel):
+    text: str
+    rendered_images: list[ImageArtifact]
+
+
 class TaskRunResponse(BaseModel):
     """定时任务执行记录响应"""
 
@@ -64,6 +72,7 @@ class TaskRunResponse(BaseModel):
     ended_at: str | None = None
     duration_ms: int = 0
     output_preview: str = ""
+    rendered_images: list[ImageArtifact] = Field(default_factory=list)
     error: str | None = None
 
 

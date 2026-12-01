@@ -1,4 +1,5 @@
 import { getMessages, i18n, localeFor, type AppLanguage } from "@/i18n";
+import type { CompanyTab } from "@/lib/routes";
 import type {
   DashboardMarketModule,
   MarketDashboardConfig,
@@ -9,6 +10,7 @@ import type {
   DashboardWatchlistRow,
   DashboardWatchlistView,
   PortfolioMarket,
+  QuoteItem,
   WatchlistCategory,
 } from "@/types/app";
 import { type ReactNode } from "react";
@@ -87,13 +89,15 @@ export type DashboardSnapshot = {
 };
 
 export type DashboardPageProps = {
+  userId: string;
   canPermission: (permission: string) => boolean;
   chatExpanded: boolean;
+  onCollapseChat: () => void;
   chatPanel: ReactNode;
   isMobileViewport: boolean;
   language: AppLanguage;
-  onOpenChart: (symbol: string) => void;
-  onOpenMarketConfig: () => void;
+  onOpenCompany?: (symbol: string, tab: CompanyTab) => void;
+  onOpenMarketConfig?: () => void;
   onOpenPortfolio: () => void;
   onOpenWatchlist: () => void;
   refreshInterval: number;
@@ -130,6 +134,23 @@ export function rateTone(rate: string | null | undefined): Tone {
   const parsed = parseNumber(rate);
   if (parsed === null || parsed === 0) return "flat";
   return parsed > 0 ? "up" : "down";
+}
+
+export function indexBreadth(indices: ReadonlyArray<Pick<QuoteItem, "change_rate" | "change_value">>) {
+  const counts = { up: 0, flat: 0, down: 0 };
+  for (const quote of indices) {
+    const change = parseNumber(quote.change_rate) ?? parseNumber(quote.change_value);
+    if (change !== null) counts[change > 0 ? "up" : change < 0 ? "down" : "flat"] += 1;
+  }
+  return counts;
+}
+
+export function intradayRangePosition(quote: Pick<QuoteItem, "last_done" | "high" | "low">): number | null {
+  const last = parseNumber(quote.last_done);
+  const low = parseNumber(quote.low);
+  const high = parseNumber(quote.high);
+  if (last === null || low === null || high === null || high <= low || last < low || last > high) return null;
+  return (last - low) / (high - low) * 100;
 }
 
 export function toneClass(tone: Tone) {
@@ -177,10 +198,10 @@ export function chunkRows<T>(rows: T[], size: number): T[][] {
   return pages;
 }
 
-export function readDashboardSnapshot(): DashboardResponse | null {
+export function readDashboardSnapshot(userId: string): DashboardResponse | null {
   if (typeof sessionStorage === "undefined") return null;
   try {
-    const raw = sessionStorage.getItem(DASHBOARD_SNAPSHOT_KEY);
+    const raw = sessionStorage.getItem(`${DASHBOARD_SNAPSHOT_KEY}.${userId}`);
     if (!raw) return null;
     const snapshot = JSON.parse(raw) as DashboardSnapshot;
     if (!snapshot?.data || Date.now() - snapshot.savedAt > DASHBOARD_SNAPSHOT_MAX_AGE_MS) return null;
@@ -190,10 +211,10 @@ export function readDashboardSnapshot(): DashboardResponse | null {
   }
 }
 
-export function writeDashboardSnapshot(data: DashboardResponse) {
+export function writeDashboardSnapshot(userId: string, data: DashboardResponse) {
   if (typeof sessionStorage === "undefined") return;
   try {
-    sessionStorage.setItem(DASHBOARD_SNAPSHOT_KEY, JSON.stringify({ savedAt: Date.now(), data }));
+    sessionStorage.setItem(`${DASHBOARD_SNAPSHOT_KEY}.${userId}`, JSON.stringify({ savedAt: Date.now(), data }));
   } catch {
     // Snapshot cache is only a render accelerator; quota failures can be ignored.
   }
@@ -241,7 +262,9 @@ export function formatModuleTime(value: string, language: AppLanguage): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString(localeFor(language), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return date.toLocaleString(localeFor(language), {
+    year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+  });
 }
 
 export function moduleStatusLabel(status: ModuleStatus, language: AppLanguage): string {

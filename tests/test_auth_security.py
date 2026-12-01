@@ -700,12 +700,44 @@ class AuthSecurityTest(unittest.TestCase):
         readonly_config = self.client.get("/api/v1/config", headers=viewer_headers)
         self.assertEqual(readonly_config.status_code, 200)
 
+    def test_user_manager_can_list_role_names_without_role_management(self):
+        self.setup_admin()
+        self.store.upsert_role("account-manager", "", ["users:manage"])
+        self.store.upsert_role("unassigned", "", ["config:read"])
+        self.store.create_user(
+            "manager", hash_password("Password123!"), role_names=["account-manager"]
+        )
+        login = self.client.post(
+            "/api/v1/auth/login", json={"username": "manager", "password": "Password123!"}
+        )
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        directory = self.client.get("/api/v1/users", headers=headers)
+        self.assertEqual(directory.status_code, 200, directory.text)
+        self.assertIn("unassigned", directory.json()["role_names"])
+        self.assertEqual(self.client.get("/api/v1/roles", headers=headers).status_code, 403)
+        duplicate = self.client.post(
+            "/api/v1/users",
+            json={"username": "manager", "password": "Another123!"},
+            headers=headers,
+        )
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(duplicate.json()["detail"], "Username already exists")
+
     def test_builtin_roles_can_be_modified_and_page_permissions_are_configurable(self):
         admin_tokens = self.setup_admin()
         admin_headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
 
         roles = self.client.get("/api/v1/roles", headers=admin_headers)
         self.assertEqual(roles.status_code, 200, roles.text)
+        original = next(role for role in roles.json()["roles"] if role["name"] == "readonly")
+        conflict = self.client.put(
+            "/api/v1/roles/readonly?create_only=true",
+            json={"name": "readonly", "description": "Duplicate", "permissions": ["*"]},
+            headers=admin_headers,
+        )
+        self.assertEqual(conflict.status_code, 409, conflict.text)
+        after = self.client.get("/api/v1/roles", headers=admin_headers).json()["roles"]
+        self.assertEqual(next(role for role in after if role["name"] == "readonly"), original)
         self.assertEqual(roles.json()["page_permissions"]["news"], "market:read")
         self.assertNotIn("chat", roles.json()["page_permissions"])
         self.assertNotIn("market", roles.json()["page_permissions"])

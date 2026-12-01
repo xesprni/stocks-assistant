@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.constants.security import Permission
 from app.core.app_store import PERMISSION_DESCRIPTIONS, get_app_store
+from app.core.orm.repositories.identity import RoleAlreadyExistsError
 from app.core.security import CurrentUser, require_permissions
 from app.schemas.auth import (
     PagePermissionUpdateRequest,
@@ -56,13 +57,18 @@ def upsert_role(
     name: str,
     request: RoleUpdateRequest,
     current: CurrentUser = Depends(require_permissions(Permission.ROLES_MANAGE)),
+    create_only: bool = False,
 ) -> RoleResponse:
     if name != request.name:
         raise HTTPException(
             status_code=HTTPStatus.BAD_REQUEST, detail="Role path name must match request name"
         )
     try:
-        role = get_app_store().upsert_role(request.name, request.description, request.permissions)
+        role = get_app_store().upsert_role(
+            request.name, request.description, request.permissions, create_only=create_only
+        )
+    except RoleAlreadyExistsError as exc:
+        raise HTTPException(status_code=HTTPStatus.CONFLICT, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
     get_app_store().audit(current.id, "roles.upsert", role["name"])

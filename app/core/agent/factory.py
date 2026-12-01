@@ -47,7 +47,13 @@ def create_agent_tools(
             tools.extend(mcp.get_tools())
         except Exception:
             logger.warning("MCP tools unavailable during Agent initialization", exc_info=True)
-    return filter_agent_tools(tools, settings)
+    # 工具管理页始终能列出内置工具；模型连接尚未配置时无需占用 Agent 的工具上下文。
+    unavailable = set()
+    if not (settings.image_generation_model and settings.image_generation_api_base):
+        unavailable.add("generate_image")
+    if not (settings.ocr_model and settings.ocr_api_base):
+        unavailable.add("ocr_image")
+    return filter_agent_tools((tool for tool in tools if tool.name not in unavailable), settings)
 
 
 def create_agent(user_id: str | None = None, settings: Settings | None = None) -> Agent:
@@ -59,7 +65,8 @@ def create_agent(user_id: str | None = None, settings: Settings | None = None) -
         user_workspace_dir(settings.workspace_dir, user_id) if user_id else settings.workspace_dir
     )
     provider = deps.create_llm_provider(settings)
-    model = LLMModel(model=settings.llm_model)
+    # 窗口估算和追踪使用实际连接的模型；工具仅获得调用接口。
+    model = LLMModel(model=settings.active_llm_model)
     model.call = provider.call
     model.call_stream = provider.call_stream
     resources = ExitStack()

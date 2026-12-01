@@ -1,3 +1,21 @@
+.app-frame {
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+
+@media (max-width: 1023px), (pointer: coarse) {
+  /* 内容区到顶后，将纵向手势交给浏览器的原生下拉刷新。 */
+  html {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  body { overflow: visible; }
+
+  html:has([aria-modal="true"]) { overscroll-behavior-y: contain; }
+
+  .dashboard-scroll-column { overscroll-behavior-y: auto; }
+}
+
 @media (max-width: 767px) {
   .app-main-stage {
     background-size: auto;
@@ -27,15 +45,17 @@
 }
 
 @media (max-width: 1023px) {
+  .app-frame {
+    --page-gutter: 0.75rem;
+    --header-gutter: 0.625rem;
+    padding-block: 0;
+  }
+
   html,
   body,
   #root {
     height: 100%;
     min-height: 100%;
-  }
-
-  body {
-    overflow: hidden;
   }
 
   .console-shell {
@@ -47,7 +67,7 @@
   .app-main-grid {
     display: block;
     min-height: 0;
-    overscroll-behavior: none;
+    overscroll-behavior-x: none;
     overflow: hidden;
   }
 
@@ -56,18 +76,25 @@
     height: 100%;
     overflow-x: hidden;
     overflow-y: auto;
-    overscroll-behavior: contain;
+    overscroll-behavior-x: contain;
     border-left-width: 0;
+    padding-top: max(var(--page-gutter), var(--safe-top));
+    padding-bottom: calc(var(--page-gutter) + var(--safe-bottom));
     -webkit-overflow-scrolling: touch;
   }
 
   .app-main-stage.mobile-header-spacer {
-    padding-top: calc(4.25rem + env(safe-area-inset-top));
+    padding-top: calc(4.25rem + var(--safe-top));
   }
 
   @media (min-width: 640px) {
+    .app-frame {
+      --page-gutter: 1rem;
+      --header-gutter: 1rem;
+    }
+
     .app-main-stage.mobile-header-spacer {
-      padding-top: calc(4.5rem + env(safe-area-inset-top));
+      padding-top: calc(4.5rem + var(--safe-top));
     }
   }
 
@@ -79,6 +106,9 @@
     position: fixed;
     inset-inline: 0;
     top: 0;
+    padding-top: calc(0.5rem + var(--safe-top));
+    padding-left: calc(var(--header-gutter) + var(--safe-left));
+    padding-right: calc(var(--header-gutter) + var(--safe-right));
     z-index: 60;
     overflow: visible;
     touch-action: pan-y;
@@ -87,6 +117,24 @@
       opacity 160ms ease,
       transform 180ms ease;
     will-change: transform, opacity;
+  }
+
+  .header-popover {
+    overscroll-behavior-y: contain;
+    max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 2 * var(--header-gutter));
+    max-height: min(74dvh, 42rem, calc(100dvh - var(--safe-top) - var(--safe-bottom) - 4.75rem));
+  }
+
+  .sheet-header, .sheet-footer, .sheet-scroll-edge {
+    padding-left: calc(1.25rem + var(--safe-left));
+    padding-right: calc(1.25rem + var(--safe-right));
+  }
+
+  .sheet-scroll-edge:last-child { padding-bottom: calc(0.75rem + var(--safe-bottom)); }
+
+  .apple-dialog-layer {
+    padding-left: max(1rem, var(--safe-left));
+    padding-right: max(1rem, var(--safe-right));
   }
 
   .app-header.mobile-header-hidden {
@@ -133,6 +181,7 @@
     height: calc(1.75rem + env(safe-area-inset-top));
     padding-top: calc(0.3rem + env(safe-area-inset-top));
     top: 0;
+    touch-action: manipulation;
     z-index: 61;
   }
 
@@ -228,7 +277,7 @@
     height: 100dvh !important;
     inset: 0;
     min-height: 100dvh !important;
-    padding: 0 !important;
+    padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left) !important;
     position: fixed;
     width: 100vw;
     z-index: 70;
@@ -271,17 +320,11 @@
     overflow: hidden;
   }
 
-  .watchlist-analysis-shell .technical-tab-bar {
-    padding-left: calc(0.75rem + env(safe-area-inset-left));
-    padding-right: calc(0.75rem + env(safe-area-inset-right));
-  }
-
   .watchlist-analysis-shell .technical-indicator-bar {
     flex-wrap: nowrap;
     overflow-x: auto;
     padding-bottom: 0.35rem;
-    padding-left: calc(0.75rem + env(safe-area-inset-left));
-    padding-right: calc(0.75rem + env(safe-area-inset-right));
+    padding-inline: 0.75rem;
     padding-top: 0.35rem;
     scrollbar-width: none;
   }
@@ -324,9 +367,8 @@
   .watchlist-analysis-shell .technical-capital-flow-panel {
     flex: 1 1 0%;
     height: auto;
-    padding-left: env(safe-area-inset-left);
-    padding-right: env(safe-area-inset-right);
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-inline: 0;
+    padding-bottom: 0;
   }
 
   .watchlist-analysis-shell .capital-flow-canvas,

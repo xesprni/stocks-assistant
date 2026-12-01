@@ -180,8 +180,10 @@ class AppStoreRepository:
     def list_roles(self) -> list[dict[str, Any]]:
         return self.identity.list_roles()
 
-    def upsert_role(self, name: str, description: str, permissions: list[str]) -> dict[str, Any]:
-        return self.identity.upsert_role(name, description, permissions)
+    def upsert_role(
+        self, name: str, description: str, permissions: list[str], *, create_only: bool = False
+    ) -> dict[str, Any]:
+        return self.identity.upsert_role(name, description, permissions, create_only=create_only)
 
     def list_page_permissions(self) -> dict[str, str]:
         return self.identity.list_page_permissions()

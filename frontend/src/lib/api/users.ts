@@ -9,8 +9,8 @@ import type {
   UserUpdateRequest,
 } from "@/types/app";
 
-export function listUsers() {
-  return request<UserListResponse>("/api/v1/users");
+export function listUsers(init?: RequestInit) {
+  return request<UserListResponse>("/api/v1/users", init);
 }
 
 export function createUser(payload: UserCreateRequest) {
@@ -27,12 +27,13 @@ export function updateUser(userId: string, payload: UserUpdateRequest) {
   });
 }
 
-export function listRoles() {
-  return request<RoleListResponse>("/api/v1/roles");
+export function listRoles(init?: RequestInit) {
+  return request<RoleListResponse>("/api/v1/roles", init);
 }
 
-export function saveRole(name: string, payload: RoleUpdateRequest) {
-  return request<RoleListResponse["roles"][number]>(`/api/v1/roles/${encodeURIComponent(name)}`, {
+export function saveRole(name: string, payload: RoleUpdateRequest, options: { createOnly?: boolean } = {}) {
+  const query = options.createOnly ? "?create_only=true" : "";
+  return request<RoleListResponse["roles"][number]>(`/api/v1/roles/${encodeURIComponent(name)}${query}`, {
     method: "PUT",
     body: JSON.stringify(payload),
   });

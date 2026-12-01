@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import sqlite3
 import uuid
 from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.app_store_defs import (
@@ -28,6 +30,14 @@ from app.core.orm.models.app import (
     UserRole,
     UserTwoFactor,
 )
+
+
+class RoleAlreadyExistsError(ValueError):
+    """A create-only role request found an existing name."""
+
+
+class UsernameAlreadyExistsError(ValueError):
+    """The login name is already registered."""
 
 
 class IdentityRepository:
@@ -105,7 +115,13 @@ class IdentityRepository:
                 updated_at=now,
             )
             session.add(user)
-            session.flush()
+            try:
+                session.flush()
+            except IntegrityError as exc:
+                # 用户名唯一约束也覆盖并发创建；向表单返回冲突原因，避免暴露 SQL 参数。
+                if getattr(exc.orig, "sqlite_errorcode", None) == sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                    raise UsernameAlreadyExistsError("Username already exists") from exc
+                raise
             for role_name in roles:
                 role = session.scalar(select(Role).where(Role.name == role_name))
                 if not role:
@@ -221,6 +237,10 @@ class IdentityRepository:
         with session_scope(self.session_factory) as own_session:
             return self.get_user_permissions(user_id, session=own_session)
 
+    def list_role_names(self) -> list[str]:
+        with session_scope(self.session_factory) as session:
+            return list(session.scalars(select(Role.name).order_by(Role.name)))
+
     def list_roles(self) -> list[dict[str, Any]]:
         with session_scope(self.session_factory) as session:
             rows = session.scalars(
@@ -228,11 +248,17 @@ class IdentityRepository:
             ).all()
             return [self._role_to_dict(session, row) for row in rows]
 
-    def upsert_role(self, name: str, description: str, permissions: list[str]) -> dict[str, Any]:
+    def upsert_role(
+        self, name: str, description: str, permissions: list[str], *, create_only: bool = False
+    ) -> dict[str, Any]:
         clean = name.strip()
         now = utc_now()
         with session_scope(self.session_factory) as session:
+            # 锁内识别同名角色，避免并发新建覆盖他人刚保存的授权。
+            session.execute(text("BEGIN IMMEDIATE"))
             role = session.scalar(select(Role).where(Role.name == clean))
+            if create_only and role:
+                raise RoleAlreadyExistsError("Role name already exists")
             role_id = role.id if role else str(uuid.uuid4())
             builtin = int(role.builtin) if role else 0
             stmt = sqlite_insert(Role).values(

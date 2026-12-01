@@ -186,7 +186,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
         </div>
       </div>
 
-      <div className="panel-body flex min-h-0 flex-1 flex-col gap-4 lg:overflow-y-auto">
+      <div className="panel-body flex min-h-0 flex-1 flex-col gap-4 lg:overflow-y-auto" data-history-scroll="portfolio">
         <div className="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
           <div className="col-span-2 rounded-xl border border-primary/15 bg-gradient-to-br from-primary/10 via-primary/5 to-background p-4 xl:col-span-1">
             <div className="flex items-center justify-between"><p className="text-xs text-muted-foreground">{copy.totalAssets}</p><span className="text-[10px] font-medium text-primary">{currentMarket.hint}</span></div>

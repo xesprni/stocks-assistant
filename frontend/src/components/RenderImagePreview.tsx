@@ -48,6 +48,7 @@ export function RenderImagePreview({ artifact, language }: { artifact: RenderedI
     { key: "bottom", file: "bottom.png", label: text.imageBottom },
     { key: "mobile", file: "mobile.png", label: text.imageMobile },
   ] as const;
+  const views = options.filter((option) => option.key === "image" || artifact.files[option.key]);
   const currentLabel = options.find((option) => option.file === selected)?.label ?? text.imageFull;
 
   return (
@@ -60,8 +61,8 @@ export function RenderImagePreview({ artifact, language }: { artifact: RenderedI
           </Button>
         ) : null}
       </div>
-      <div className="flex flex-wrap gap-1" role="group" aria-label={text.imageInspections}>
-        {options.filter((option) => option.key === "image" || artifact.files[option.key]).map((option) => (
+      {views.length > 1 ? <div className="flex flex-wrap gap-1" role="group" aria-label={text.imageInspections}>
+        {views.map((option) => (
           <Button
             aria-pressed={selected === option.file}
             className="h-8 px-2.5 text-xs"
@@ -71,7 +72,7 @@ export function RenderImagePreview({ artifact, language }: { artifact: RenderedI
             variant={selected === option.file ? "secondary" : "ghost"}
           >{option.label}</Button>
         ))}
-      </div>
+      </div> : null}
       {preview.error ? (
         <div className="flex flex-wrap items-center gap-2 text-xs text-destructive" role="alert">
           <span>{text.imageLoadFailed}: {preview.error}</span>

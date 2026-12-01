@@ -27,10 +27,11 @@ class ConfigPermissionError(PermissionError):
 
 
 async def persist_config_update(update: ConfigUpdate, current: CurrentUser) -> Settings:
+    # 显式清空温度表示恢复模型采样默认值；省略字段仍保留已保存的设置。
     patch = {
         key: value
         for key, value in update.model_dump(exclude_unset=True).items()
-        if value is not None
+        if value is not None or key == "llm_temperature"
     }
     personal_only = not current.can(Permission.CONFIG_WRITE)
     if personal_only and (disallowed := sorted(patch.keys() - USER_CONFIG_KEYS)):

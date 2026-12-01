@@ -76,6 +76,10 @@ export function chatRunReducer(previous: ChatRunState, action: {
   const nextId = () => `event:${streamEvent.run_id ?? "local"}:${streamEvent.event_id ?? previous.sequence + 1}:${++index}`;
   const makeTrace = (label: string, status: ChatTraceEvent["status"], detail?: string, id = nextId()): ChatTraceEvent => ({ id, label, status, detail, createdAt });
   const updateAssistant = (patch: Partial<ChatMessage>) => { message = { ...message, ...patch }; };
+  const collectImages = (items: unknown) => {
+    const incoming = parseRenderedImages(items);
+    if (incoming.length) renderedImages = parseRenderedImages([...renderedImages, ...incoming]);
+  };
   const commitStreamState = (patch: Partial<ChatMessage> = {}) => {
     const displayStatus = stopping && patch.pending !== false ? ui.chat.stopping : currentStatus;
     updateAssistant({ content: streamedContent || displayStatus, status: displayStatus, trace, renderedImages, ...patch });
@@ -119,7 +123,8 @@ export function chatRunReducer(previous: ChatRunState, action: {
     const status = getStreamText(toolData, "status") === "success" ? "done" : "error";
     const seconds = getStreamNumber(toolData, "execution_time");
     const detail = seconds == null ? undefined : `${seconds.toFixed(2)}s`;
-    if (toolName === "render_image" && status === "done") {
+    collectImages(toolData?.rendered_images);
+    if (!Array.isArray(toolData?.rendered_images) && toolName === "render_image" && status === "done") {
       const artifact = parseRenderedImage(toolData?.result);
       if (artifact) renderedImages = parseRenderedImages([...renderedImages, artifact]);
     }
@@ -244,7 +249,11 @@ export function chatRunReducer(previous: ChatRunState, action: {
       };
       const label = `${agentLabel} ${labels[outcome] || ui.chat.subStatusError}`;
       const errorText = getStreamText(data, "error");
-      const detail = errorText || formatDurationDetail(getStreamNumber(data, "duration_ms"));
+      collectImages(data?.rendered_images);
+      const detail = [
+        errorText || compactStreamText(getStreamText(data, "final_response")),
+        formatDurationDetail(getStreamNumber(data, "duration_ms")),
+      ].filter(Boolean).join(" · ");
       trace = upsertSubagentTrace(trace, makeTrace(label, status, detail, subagentTraceId(batchId, taskId)), true);
       currentStatus = status === "done" ? `${agentLabel} ${ui.chat.subBatchResult}` : label;
       commitStreamState();
@@ -309,7 +318,7 @@ export function chatRunReducer(previous: ChatRunState, action: {
       sawAgentEnd = true;
       const finalResponse = getStreamText(data, "final_response");
       const messageId = getStreamText(data, "message_id");
-      renderedImages = parseRenderedImages([...renderedImages, ...parseRenderedImages(data?.rendered_images)]);
+      collectImages(data?.rendered_images);
       const sources = Array.isArray(data?.sources)
         ? data.sources.filter((item): item is NonNullable<ChatMessage["sources"]>[number] => Boolean(item && typeof item === "object" && "id" in item))
         : [];

@@ -36,11 +36,12 @@ export function formatCompactVolume(value: number | null | undefined, language: 
   });
 }
 
-export function formatHoverTime(time: number, language: AppLanguage, intraday = false) {
+export function formatHoverTime(time: number, language: AppLanguage, intraday = false, timeZone?: string) {
   const date = new Date(time * 1000);
   const locale = localeFor(language);
   if (intraday) {
     return date.toLocaleString(locale, {
+      timeZone,
       month: "2-digit",
       day: "2-digit",
       hour: "2-digit",

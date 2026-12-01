@@ -15,7 +15,7 @@ class LLMRequest:
         self,
         messages: list[dict[str, str]] = None,
         model: str | None = None,
-        temperature: float = 0.7,
+        temperature: float | None = None,
         max_tokens: int | None = None,
         stream: bool = False,
         tools: list | None = None,
@@ -24,7 +24,7 @@ class LLMRequest:
     ):
         self.messages = messages or []  # 对话消息列表
         self.model = model  # 模型名称（为空时使用默认）
-        self.temperature = temperature  # 生成温度（0=确定性，1=随机性）
+        self.temperature = temperature  # None 交由模型选择采样默认值，0 是显式温度
         self.max_tokens = max_tokens  # 最大生成 token 数
         self.stream = stream  # 是否启用流式输出
         self.tools = tools  # 可用工具定义（OpenAI function calling 格式）

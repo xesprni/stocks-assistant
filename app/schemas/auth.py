@@ -169,6 +169,7 @@ class UserUpdateRequest(BaseModel):
 class UserListResponse(BaseModel):
     users: list[UserPublic]
     total: int
+    role_names: list[str] = Field(default_factory=list)
 
 
 class RoleResponse(BaseModel):

@@ -1,4 +1,4 @@
-import type { CompanyTab } from "@/pages/CompanyWorkspacePage";
+import type { MouseEvent } from "react";
 import type { ConfigTab } from "@/pages/ConfigPage";
 import type { Page } from "@/types/ui";
 
@@ -68,7 +68,17 @@ export function pathForPage(page: Page) {
   return PAGE_PATH[page] ?? PAGE_PATH.overview;
 }
 
+export type CompanyTab = "chart" | "financials" | "news" | "position";
+export const DEFAULT_COMPANY_ROUTE = { symbol: "AAPL.US", tab: "chart" } as const;
 export const COMPANY_TABS = new Set<CompanyTab>(["chart", "financials", "news", "position"]);
+
+export function followInternalLink(event: MouseEvent<HTMLAnchorElement>, navigate: () => void) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  // Safari 的指针点击不一定聚焦链接，记录实际触发导航的位置。
+  if (event.currentTarget.dataset.historyFocus) event.currentTarget.focus({ preventScroll: true });
+  navigate();
+}
 
 export function companyRouteFromPath(pathname: string): { symbol: string; tab: CompanyTab } | null {
   const match = normalizeRoutePath(pathname).match(/^\/security\/([^/]+)(?:\/([^/]+))?$/);

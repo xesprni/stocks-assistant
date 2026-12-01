@@ -1,6 +1,7 @@
 import { useErrorToast } from "@/components/common/Toast";
 import { formatNumeric, formatPercent, marketLabel, rateTone, signedChange, toneClass } from "@/components/dashboard/model";
 import { FinanceSection, InlineState } from "@/components/dashboard/shared";
+import { getPortfolioMarkets } from "@/components/portfolio/page-model";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatTemplate, getMessages, i18n, type AppLanguage } from "@/i18n";
@@ -47,12 +48,10 @@ export function PortfolioSummary({
       ) : markets.length === 0 ? (
         <InlineState>{copy.emptyPortfolio}</InlineState>
       ) : (
-        <div className="space-y-4">
-          <div className="grid divide-y divide-border/55 border-y border-border/55 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-            {markets.map((market) => (
-              <PortfolioMarketSummary key={market.market} language={language} market={market} />
-            ))}
-          </div>
+        <div className="dashboard-portfolio-markets">
+          {markets.map((market) => (
+            <PortfolioMarketSummary key={market.market} language={language} market={market} />
+          ))}
         </div>
       )}
     </FinanceSection>
@@ -64,15 +63,18 @@ export function PortfolioMarketSummary({ language, market }: { language: AppLang
   const labels = getMessages(language).dashboard.portfolio;
   const dayTone = rateTone(market.day_change_rate || market.day_change_value);
   const pnlTone = rateTone(market.unrealized_pnl_value);
+  const currency = getPortfolioMarkets(language).find((item) => item.id === market.market)?.hint;
   return (
-    <div className="min-w-0 px-1 py-3 sm:px-3">
+    <div className="min-w-0">
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="text-xs font-semibold">{marketLabel(market.market, language)}</p>
         <Badge className="border-transparent bg-muted/35 shadow-none" variant="outline">
           {formatTemplate(copy.positionsCount, { count: market.position_count })}
         </Badge>
       </div>
-      <p className="text-lg font-semibold tabular-nums">{formatNumeric(market.total_assets, language)}</p>
+      <p className="text-lg font-semibold tabular-nums" title={getMessages(language).portfolio.portfolio.totalAssets}>
+        {formatNumeric(market.total_assets, language)} <small className="text-xs font-medium text-muted-foreground">{currency}</small>
+      </p>
       <div className="mt-2 grid gap-1 text-xs">
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">{labels.day}</span>

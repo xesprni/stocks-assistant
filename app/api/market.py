@@ -2,14 +2,16 @@
 
 from http import HTTPStatus
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.config import get_effective_settings
+from app.constants.market import MARKET_VOLUME_SESSIONS, VolumeMarket
 from app.constants.security import Permission
 from app.core.market.config_repository import MarketConfigError
 from app.core.market.errors import LongbridgeUnavailableError
+from app.core.market.volume import MarketVolumeUnavailableError
 from app.core.security import CurrentUser, require_permissions
-from app.deps import get_market_service, get_watchlist_service
+from app.deps import get_market_service, get_market_volume_service, get_watchlist_service
 from app.schemas.market import (
     CandlesticksResponse,
     CapitalFlowResponse,
@@ -17,6 +19,8 @@ from app.schemas.market import (
     MarketDashboardConfig,
     MarketQuotesResponse,
     MarketTemperatureResponse,
+    MarketTurnoverResponse,
+    MarketVolumeResponse,
     QuoteItem,
 )
 
@@ -24,6 +28,36 @@ router = APIRouter()
 
 # Longbridge Python SDK 是同步接口。纯同步 handler 由 FastAPI 自动放入线程池，
 # 避免行情网络等待阻塞主事件循环。
+
+
+@router.get("/volume", response_model=MarketVolumeResponse)
+def get_market_volume(
+    market: VolumeMarket,
+    limit: int = Query(default=MARKET_VOLUME_SESSIONS, ge=1, le=MARKET_VOLUME_SESSIONS),
+    _user: CurrentUser = Depends(require_permissions(Permission.MARKET_READ)),
+) -> MarketVolumeResponse:
+    """按市场返回最近已公布的日成交股数。"""
+    try:
+        return get_market_volume_service().get_history(market, limit)
+    except MarketVolumeUnavailableError as exc:
+        raise HTTPException(
+            status_code=HTTPStatus.SERVICE_UNAVAILABLE, detail="Market volume source unavailable"
+        ) from exc
+
+
+@router.get("/turnover", response_model=MarketTurnoverResponse)
+def get_market_turnover(
+    market: VolumeMarket,
+    limit: int = Query(default=MARKET_VOLUME_SESSIONS, ge=1, le=MARKET_VOLUME_SESSIONS),
+    _user: CurrentUser = Depends(require_permissions(Permission.MARKET_READ)),
+) -> MarketTurnoverResponse:
+    """返回以各市场本币计价的每日总成交额。"""
+    try:
+        return get_market_volume_service().get_turnover(market, limit)
+    except MarketVolumeUnavailableError as exc:
+        raise HTTPException(
+            status_code=HTTPStatus.SERVICE_UNAVAILABLE, detail="Market turnover source unavailable"
+        ) from exc
 
 
 @router.get("/config", response_model=MarketDashboardConfig)
@@ -118,7 +152,10 @@ def get_intraday(
     service = get_market_service()
     try:
         data = service.get_intraday(
-            symbol, since=since, settings=get_effective_settings(current_user.id)
+            symbol,
+            since=since,
+            settings=get_effective_settings(current_user.id),
+            include_session=True,
         )
     except LongbridgeUnavailableError as exc:
         raise HTTPException(status_code=HTTPStatus.SERVICE_UNAVAILABLE, detail=str(exc)) from exc
@@ -146,12 +183,14 @@ def get_market_temperature(
     market: str = "US",
     current_user: CurrentUser = Depends(require_permissions(Permission.MARKET_READ)),
 ) -> MarketTemperatureResponse:
-    """获取市场温度数据。market: US / HK / CN"""
+    """获取美股、港股、A 股或新加坡的市场温度。"""
     service = get_market_service()
     try:
         data = service.get_market_temperature(
             market, settings=get_effective_settings(current_user.id)
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
     except LongbridgeUnavailableError as exc:
         raise HTTPException(status_code=HTTPStatus.SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     return MarketTemperatureResponse.model_validate(data)

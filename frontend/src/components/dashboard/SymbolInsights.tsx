@@ -1,6 +1,8 @@
 import { useErrorToast } from "@/components/common/Toast";
 import { InlineState } from "@/components/dashboard/shared";
-import { getMessages, localeFor, type AppLanguage } from "@/i18n";
+import { InsightDisclosure, InsightRecords } from "@/components/dashboard/InsightRecords";
+import { dateInsightText, firstInsightText, isRecord, publicHttpUrl, sectionHasInsightContent } from "@/components/dashboard/insight-values";
+import { getMessages, type AppLanguage } from "@/i18n";
 import type {
   DashboardSymbolInsightSection,
   DashboardSymbolInsightsResponse
@@ -8,73 +10,22 @@ import type {
 import {
   Building2,
   CalendarDays,
+  ExternalLink,
   FileText,
   Landmark,
   Loader2,
   Users
 } from "lucide-react";
-import { type ReactNode } from "react";
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function hasInsightValue(value: unknown): boolean {
-  if (value == null || value === "") return false;
-  if (Array.isArray(value)) return value.some(hasInsightValue);
-  if (isRecord(value)) return Object.values(value).some(hasInsightValue);
-  return true;
-}
-
-export function displayInsightValue(value: unknown, language: AppLanguage): string {
-  if (value == null || value === "") return "";
-  if (typeof value === "boolean") return value ? (getMessages(language).dashboard.yes) : (getMessages(language).dashboard.no);
-  if (typeof value === "number") return value.toLocaleString(localeFor(language), { maximumFractionDigits: 4 });
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.map((item) => displayInsightValue(item, language)).filter(Boolean).join(" · ");
-  if (isRecord(value)) {
-    const direct = firstInsightText(value, ["desc", "name", "title", "value", "target", "recommend", "date_str", "date"], language);
-    if (direct) return direct;
-    return Object.entries(value)
-      .filter(([, entryValue]) => hasInsightValue(entryValue))
-      .slice(0, 3)
-      .map(([key, entryValue]) => `${key}: ${displayInsightValue(entryValue, language)}`)
-      .join(" · ");
-  }
-  return String(value);
-}
-
-export function firstInsightText(record: Record<string, unknown>, keys: string[], language: AppLanguage): string {
-  for (const key of keys) {
-    const text = displayInsightValue(record[key], language);
-    if (text) return text;
-  }
-  return "";
-}
-
-export function dateInsightText(value: unknown, language: AppLanguage): string {
-  const text = displayInsightValue(value, language);
-  if (/^\d{8}$/.test(text)) return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6)}`;
-  return text;
-}
-
-export function sectionHasInsightContent(section: DashboardSymbolInsightSection | undefined): boolean {
-  if (!section) return false;
-  return section.items.length > 0 || hasInsightValue(section.data);
-}
-
-export function sectionRecords(section: DashboardSymbolInsightSection | undefined): Array<Record<string, unknown>> {
-  return section?.items.filter(isRecord) ?? [];
-}
+import { useId, type ReactNode } from "react";
 
 export function InsightField({ href, label, value }: { href?: string; label: string; value: string }) {
   if (!value) return null;
   const content = href ? (
-    <a className="truncate text-primary hover:underline" href={href} rel="noreferrer" target="_blank">
-      {value}
+    <a className="inline-flex min-w-0 items-start gap-1 break-all text-primary hover:underline" href={href} rel="noopener noreferrer" target="_blank">
+      {value}<ExternalLink aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
     </a>
   ) : (
-    <span className="truncate">{value}</span>
+    <span className="break-words">{value}</span>
   );
   return (
     <div className="min-w-0 rounded-md bg-muted/20 px-3 py-2">
@@ -95,16 +46,17 @@ export function InsightBlock({
   section?: DashboardSymbolInsightSection;
   title: string;
 }) {
+  const headingId = useId();
   const hasContent = sectionHasInsightContent(section);
   if (!hasContent && !section?.error) return null;
   return (
-    <div className="border-t border-border/55 pt-4 first:border-t-0 first:pt-0">
-      <div className="mb-2 flex min-w-0 items-center gap-2 text-sm font-semibold">
-        <span className="shrink-0 text-muted-foreground [&_svg]:size-4">{icon}</span>
+    <section aria-labelledby={headingId} className="border-t border-border/55 pt-4 first:border-t-0 first:pt-0">
+      <h3 className="mb-2 flex min-w-0 items-center gap-2 text-sm font-semibold" id={headingId}>
+        <span aria-hidden="true" className="shrink-0 text-muted-foreground [&_svg]:size-4">{icon}</span>
         <span className="truncate">{title}</span>
-      </div>
+      </h3>
       {section?.error && !hasContent ? <InlineState>{section.error}</InlineState> : children}
-    </div>
+    </section>
   );
 }
 
@@ -123,7 +75,7 @@ export function CompanyInsightSection({ language, section }: { language: AppLang
     { label: labels.employees, value: firstInsightText(data, ["employees"], language) },
     { label: labels.manager, value: firstInsightText(data, ["manager", "legal_repr"], language) },
     { label: labels.chairman, value: firstInsightText(data, ["chairman"], language) },
-    { label: labels.website, value: website, href: /^https?:\/\//i.test(website) ? website : undefined },
+    { label: labels.website, value: website, href: publicHttpUrl(/^www\./i.test(website) ? `https://${website}` : website) },
     { label: labels.office, value: firstInsightText(data, ["office_address", "address"], language) },
   ].filter((field) => field.value);
 
@@ -143,20 +95,39 @@ export function CompanyInsightSection({ language, section }: { language: AppLang
   );
 }
 
-export function RatingInsightSection({ language, section }: { language: AppLanguage; section: DashboardSymbolInsightSection }) {
+export function RatingInsightSection({ language, section, symbol }: { language: AppLanguage; section: DashboardSymbolInsightSection; symbol: string }) {
   const labels = getMessages(language).dashboard.rating;
   const summary = isRecord(section.data.summary) ? section.data.summary : {};
   const latest = isRecord(section.data.latest) ? section.data.latest : {};
-  const evaluate = isRecord(summary.evaluate) ? summary.evaluate : isRecord(latest.evaluate) ? latest.evaluate : {};
+  const distribution = isRecord(latest.evaluate) ? latest.evaluate : {};
+  const consensus = isRecord(summary.evaluate) ? summary.evaluate : {};
+  const target = isRecord(latest.target) ? latest.target : {};
   const ccy = firstInsightText(summary, ["ccy_symbol"], language);
+  const price = (value: string) => value ? `${ccy}${value}` : "";
+  const hasBreakdown = ["buy", "over", "hold", "under", "sell", "total"].some((key) => distribution[key] != null);
+  const counts = hasBreakdown ? distribution : consensus;
+  const recommendation = firstInsightText(summary, ["recommend"], language);
+  const ratingNames = new Map([
+    ["StrongBuy", labels.strongBuy], ["Buy", labels.buy], ["Hold", labels.hold], ["Sell", labels.sell],
+    ["StrongSell", labels.strongSell], ["Underperform", labels.under], ["NoOpinion", labels.noOpinion], ["Unknown", labels.unknown],
+  ]);
   const fields = [
-    { label: labels.recommend, value: firstInsightText(summary, ["recommend"], language) },
-    { label: labels.target, value: [ccy, firstInsightText(summary, ["target"], language)].filter(Boolean).join("") },
+    { label: labels.recommend, value: ratingNames.get(recommendation.replace(/^InstitutionRecommend\./, "")) ?? recommendation },
+    { label: labels.target, value: price(firstInsightText(summary, ["target"], language)) },
     { label: labels.change, value: firstInsightText(summary, ["change"], language) },
-    { label: labels.updated, value: firstInsightText(summary, ["updated_at"], language) },
-    { label: labels.buy, value: [firstInsightText(evaluate, ["strong_buy"], language), firstInsightText(evaluate, ["buy"], language)].filter(Boolean).join(" / ") },
-    { label: labels.hold, value: firstInsightText(evaluate, ["hold"], language) },
-    { label: labels.sell, value: [firstInsightText(evaluate, ["sell"], language), firstInsightText(evaluate, ["under"], language)].filter(Boolean).join(" / ") },
+    { label: labels.updated, value: dateInsightText(summary.updated_at, language) },
+  ].filter((field) => field.value);
+  const detailFields = [
+    { label: labels.lowTarget, value: price(firstInsightText(target, ["lowest_price"], language)) },
+    { label: labels.highTarget, value: price(firstInsightText(target, ["highest_price"], language)) },
+    { label: labels.analysts, value: firstInsightText(distribution, ["total"], language) },
+    { label: labels.industry, value: firstInsightText(latest, ["industry_name"], language) },
+    { label: hasBreakdown ? labels.over : labels.strongBuy, value: firstInsightText(counts, [hasBreakdown ? "over" : "strong_buy"], language) },
+    { label: labels.buy, value: firstInsightText(counts, ["buy"], language) },
+    { label: labels.hold, value: firstInsightText(counts, ["hold"], language) },
+    { label: labels.under, value: firstInsightText(counts, ["under"], language) },
+    { label: labels.sell, value: firstInsightText(counts, ["sell"], language) },
+    { label: labels.noOpinion, value: firstInsightText(distribution, ["no_opinion"], language) },
   ].filter((field) => field.value);
 
   return (
@@ -168,67 +139,15 @@ export function RatingInsightSection({ language, section }: { language: AppLangu
           ))}
         </div>
       ) : null}
-    </InsightBlock>
-  );
-}
-
-export function ListInsightSection({
-  icon,
-  kind,
-  language,
-  section,
-  title,
-}: {
-  icon: ReactNode;
-  kind: "dividend" | "action" | "filing";
-  language: AppLanguage;
-  section: DashboardSymbolInsightSection;
-  title: string;
-}) {
-  const emptyLabel = getMessages(language).dashboard.emptyLabel;
-  const records = sectionRecords(section).slice(0, 4);
-
-  function recordTitle(record: Record<string, unknown>) {
-    if (kind === "dividend") return firstInsightText(record, ["desc", "title", "name"], language);
-    if (kind === "action") return firstInsightText(record, ["act_desc", "action", "act_type", "title"], language);
-    return firstInsightText(record, ["title", "name", "filing_title", "type", "desc"], language);
-  }
-
-  function recordMeta(record: Record<string, unknown>) {
-    if (kind === "dividend") {
-      return [
-        dateInsightText(record.ex_date, language) ? `${getMessages(language).dashboard.ex} ${dateInsightText(record.ex_date, language)}` : "",
-        dateInsightText(record.payment_date, language) ? `${getMessages(language).dashboard.pay} ${dateInsightText(record.payment_date, language)}` : "",
-      ].filter(Boolean).join(" · ");
-    }
-    if (kind === "action") {
-      return [
-        dateInsightText(record.date_str || record.date, language),
-        firstInsightText(record, ["act_type", "date_type"], language),
-      ].filter(Boolean).join(" · ");
-    }
-    return [
-      dateInsightText(record.date || record.publish_time || record.released_at || record.time, language),
-      firstInsightText(record, ["type", "source"], language),
-    ].filter(Boolean).join(" · ");
-  }
-
-  return (
-    <InsightBlock icon={icon} section={section} title={title}>
-      {records.length > 0 ? (
-        <div className="divide-y divide-border/55 border-y border-border/55">
-          {records.map((record, index) => {
-            const itemTitle = recordTitle(record) || emptyLabel;
-            const meta = recordMeta(record);
-            return (
-              <div className="min-w-0 py-2.5" key={`${itemTitle}-${index}`}>
-                <p className="line-clamp-2 text-sm font-semibold">{itemTitle}</p>
-                {meta ? <p className="mt-1 truncate text-xs text-muted-foreground">{meta}</p> : null}
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
+      {detailFields.length > 0 && (
+        <InsightDisclosure historyKey={`${symbol}:rating`} summary={<span className="text-sm font-medium">{labels.details}</span>}>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+            {detailFields.map(({ label, value }) => (
+              <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-medium tabular-nums">{value}</dd></div>
+            ))}
+          </dl>
+        </InsightDisclosure>
+      )}
     </InsightBlock>
   );
 }
@@ -236,12 +155,14 @@ export function ListInsightSection({
 export function SymbolInsightsPanel({
   canFundamentals,
   error,
+  financialsLink,
   insights,
   language,
   loading,
 }: {
   canFundamentals: boolean;
   error: string;
+  financialsLink?: (key: string) => ReactNode;
   insights: DashboardSymbolInsightsResponse | null;
   language: AppLanguage;
   loading: boolean;
@@ -280,10 +201,16 @@ export function SymbolInsightsPanel({
       ) : (
         <div className="space-y-4">
           <CompanyInsightSection language={language} section={insights.company} />
-          <RatingInsightSection language={language} section={insights.institution_rating} />
-          <ListInsightSection icon={<CalendarDays />} kind="dividend" language={language} section={insights.dividends} title={labels.dividends} />
-          <ListInsightSection icon={<Landmark />} kind="action" language={language} section={insights.corporate_actions} title={labels.actions} />
-          <ListInsightSection icon={<FileText />} kind="filing" language={language} section={insights.filings} title={labels.filings} />
+          <RatingInsightSection language={language} section={insights.institution_rating} symbol={insights.symbol} />
+          <InsightBlock icon={<CalendarDays />} section={insights.dividends} title={labels.dividends}>
+            <InsightRecords kind="dividend" language={language} section={insights.dividends} symbol={insights.symbol} />
+          </InsightBlock>
+          <InsightBlock icon={<Landmark />} section={insights.corporate_actions} title={labels.actions}>
+            <InsightRecords financialsLink={financialsLink} kind="action" language={language} section={insights.corporate_actions} symbol={insights.symbol} />
+          </InsightBlock>
+          <InsightBlock icon={<FileText />} section={insights.filings} title={labels.filings}>
+            <InsightRecords kind="filing" language={language} section={insights.filings} symbol={insights.symbol} />
+          </InsightBlock>
         </div>
       )}
     </div>

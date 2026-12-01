@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.constants.security import Permission
 from app.core.app_store import PERMISSION_DESCRIPTIONS, get_app_store
+from app.core.orm.repositories.identity import UsernameAlreadyExistsError
 from app.core.security import CurrentUser, hash_password, public_user, require_permissions
 from app.schemas.auth import (
     RoleListResponse,
@@ -24,8 +25,12 @@ router = APIRouter()
 def list_users(
     _: CurrentUser = Depends(require_permissions(Permission.USERS_MANAGE)),
 ) -> UserListResponse:
-    users = [UserPublic.model_validate(public_user(user)) for user in get_app_store().list_users()]
-    return UserListResponse(users=users, total=len(users))
+    store = get_app_store()
+    users = [UserPublic.model_validate(public_user(user)) for user in store.list_users()]
+    # 分配角色只需要名称；角色权限明细仍由独立的角色管理接口提供。
+    return UserListResponse(
+        users=users, total=len(users), role_names=store.identity.list_role_names()
+    )
 
 
 @router.post("", response_model=UserPublic)
@@ -41,6 +46,8 @@ def create_user(
             role_names=request.roles or ["user"],
             is_active=request.is_active,
         )
+    except UsernameAlreadyExistsError as exc:
+        raise HTTPException(status_code=HTTPStatus.CONFLICT, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
     get_app_store().audit(current.id, "users.create", user["id"], {"username": user["username"]})

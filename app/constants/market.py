@@ -1,5 +1,60 @@
 """market 领域常量的唯一定义。"""
 
+from datetime import time
+from enum import StrEnum
+from typing import Literal
+
+INTRADAY_MARKETS = {
+    "US": ("US", "America/New_York"),
+    "HK": ("HK", "Asia/Hong_Kong"),
+    "SH": ("CN", "Asia/Shanghai"),
+    "SZ": ("CN", "Asia/Shanghai"),
+    "SG": ("SG", "Asia/Singapore"),
+}
+
+
+class VolumeMarket(StrEnum):
+    US = "US"
+    HK = "HK"
+    CN = "CN"
+
+
+MARKET_VOLUME_SESSIONS = 20
+MARKET_VOLUME_PREVIEW_SESSIONS = 5
+MARKET_VOLUME_CACHE_SECONDS = 3600
+MARKET_VOLUME_RETRY_SECONDS = 60
+MARKET_VOLUME_TIMEOUT_SECONDS = 10
+CBOE_VOLUME_CSV = (
+    "https://cdn.cboe.com/resources/us/equities/market-statistics/"
+    "historical-market-volume/market_history_{year}.csv"
+)
+HKEX_STATS_ORIGIN = "https://www.hkex.com.hk"
+HKEX_VOLUME_ARCHIVE = "/eng/stat/smstat/mthbull/rpt_data_statistics_archive_trading_data"
+HKEX_VOLUME_ARCHIVE_LIMIT = 2
+HKEX_DAILY_QUOTES = HKEX_STATS_ORIGIN + "/eng/stat/smstat/dayquot"
+HKEX_DAILY_CALENDAR = HKEX_DAILY_QUOTES + "/qtn.asp"
+HKEX_DAILY_REPORTS = ("/d{day}e.htm", "/GEM/e_G{day}.htm")
+HKEX_REPORT_HEADER_BYTES = 8192
+HKEX_VOLUME_WORKERS = 4
+THS_ALL_A_CODE = "883957"
+THS_ALL_A_SERIES_URL = f"https://d.10jqka.com.cn/v4/line/bk_{THS_ALL_A_CODE}/01/{{period}}.js"
+CN_TRADING_SNAPSHOT_KEY = "market.trading.cn"
+CN_MARKET_CLOSE = time(15)
+type MarketCurrency = Literal["USD", "HKD", "CNY"]
+MARKET_CURRENCIES: dict[VolumeMarket, MarketCurrency] = {
+    VolumeMarket.US: "USD",
+    VolumeMarket.HK: "HKD",
+    VolumeMarket.CN: "CNY",
+}
+VOLUME_SOURCES = {
+    VolumeMarket.US: (
+        "Cboe",
+        "https://www.cboe.com/markets/us/equities/market-statistics/historical-market-volume",
+    ),
+    VolumeMarket.HK: ("HKEX", HKEX_DAILY_CALENDAR),
+    VolumeMarket.CN: ("同花顺", f"https://q.10jqka.com.cn/thshy/detail/code/{THS_ALL_A_CODE}/"),
+}
+
 DEFAULT_INDICES = [
     {"symbol": "HSI.HK", "name": "恒生指数", "enabled": True},
     {"symbol": "HSCEI.HK", "name": "国企指数", "enabled": True},
@@ -14,6 +69,8 @@ DEFAULT_CONFIG = {
     "indices": DEFAULT_INDICES,
     "refresh_interval": 60,
 }
+
+RETIRED_DASHBOARD_INDEX_SYMBOLS = frozenset({".SOX.US", "SOX.US", "SOX"})
 
 SYMBOL_ALIASES = {
     # Longbridge 对部分指数会返回带前导点的 symbol，配置和结果统一归一成无前导点格式。
@@ -95,32 +152,11 @@ DEFAULT_TRADE_COUNT = 50
 MAX_TRADE_COUNT = 500
 DEFAULT_TECHNICAL_BAR_COUNT = 300
 DEFAULT_TECHNICAL_SERIES_LIMIT = 120
-TEMPERATURE_NEUTRAL = 50
+TEMPERATURE_MARKETS = frozenset({"US", "HK", "CN", "SG"})
+MARKET_TEMPERATURE_PATH = "/v1/quote/market_temperature"
 TEMPERATURE_MAX = 100
-TEMPERATURE_CHANGE_MULTIPLIER = 16.5
-TEMPERATURE_HOT = 80
-TEMPERATURE_WARM = 60
-TEMPERATURE_STABLE = 40
-TEMPERATURE_COOL = 20
-
-
-FALLBACK_MARKET_INDICES = {
-    "CN": [
-        "000001.SH",  # 上证综指
-        "000300.SH",  # 沪深300
-        "399001.SZ",  # 深证成指
-        "399006.SZ",  # 创业板指
-    ],
-    "HK": [
-        "HSI.HK",  # 恒生指数
-        "HSCEI.HK",  # 国企指数
-    ],
-    "US": [
-        ".SPX.US",  # S&P 500
-        ".NDX.US",  # 纳斯达克100
-        ".DJI.US",  # 道琼斯
-    ],
-}
+TEMPERATURE_RETRY_DELAYS_SECONDS = (1.0, 2.0)
+TEMPERATURE_RETRY_JITTER_SECONDS = 0.25
 
 
 DEFAULT_REFRESH_INTERVAL = 60

@@ -11,8 +11,9 @@ import {
 import type { AppLanguage } from "@/i18n";
 import { formatTemplate, getMessages, i18n } from "@/i18n";
 import { getConfigReadiness, listTools, seedDemoData, sendTelegramTestMessage, testConfigConnection } from "@/lib/api";
-import { toDraft } from "@/lib/config";
+import { DEFAULT_LLM_MODEL, toDraft } from "@/lib/config";
 import type { MarketConfigEditor } from "@/lib/market-config-controller";
+import { usePageViewState } from "@/lib/page-view";
 import { MAX_TELEGRAM_PHOTOS, parseTelegramPhotos } from "@/lib/telegram";
 import type { AppConfig, ConfigDraft, ConfigReadinessResponse, LongbridgeOAuthStatus, ToolInfo } from "@/types/app";
 import { Bot, Cpu, LayoutDashboard, LockKeyhole, MessageCircle, Plug, SlidersHorizontal, TrendingUp } from "lucide-react";
@@ -64,7 +65,8 @@ export function useSettings({
 
   const defaultTab = initialTab === "market" && !canReadMarket ? "model" : initialTab ?? "model";
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>(defaultTab);
+  const [selectedTab, setActiveTab] = usePageViewState<SettingsTab>("settingsTab", defaultTab);
+  const activeTab = selectedTab === "market" && !canReadMarket ? "model" : selectedTab;
 
   const [wideNavigation, setWideNavigation] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
 
@@ -127,10 +129,6 @@ export function useSettings({
   const activeSection = navigationGroups.flatMap((group) => group.items).find((item) => item.value === activeTab);
 
   useEffect(() => {
-    setActiveTab(defaultTab);
-  }, [defaultTab]);
-
-  useEffect(() => {
     const query = window.matchMedia("(min-width: 1024px)");
     const updateNavigation = () => setWideNavigation(query.matches);
     query.addEventListener("change", updateNavigation);
@@ -169,10 +167,13 @@ export function useSettings({
   const isEmbeddingCodexOAuth = draft?.embedding_auth_mode === "codex";
 
   const reasoningEffortLabels = {
+    auto: copy.reasoningEffortAuto,
     minimal: copy.reasoningEffortMinimal,
     low: copy.reasoningEffortLow,
     medium: copy.reasoningEffortMedium,
     high: copy.reasoningEffortHigh,
+    xhigh: copy.reasoningEffortXhigh,
+    max: copy.reasoningEffortMax,
   };
 
   const toolChoiceLabels = {
@@ -317,11 +318,7 @@ export function useSettings({
       : isCompatibleBase(compatibleSnapshot.apiBase)
         ? compatibleSnapshot.apiBase
         : OPENAI_API_BASE;
-    const nextModel = draft?.llm_model && draft.llm_model !== CODEX_DEFAULT_MODEL
-      ? draft.llm_model
-      : compatibleSnapshot.model && compatibleSnapshot.model !== CODEX_DEFAULT_MODEL
-        ? compatibleSnapshot.model
-        : "gpt-4o";
+    const nextModel = draft?.llm_model || compatibleSnapshot.model || DEFAULT_LLM_MODEL;
     patchDraft({
       llm_provider: provider,
       llm_auth_mode: "api_key",

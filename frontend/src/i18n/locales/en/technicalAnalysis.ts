@@ -22,6 +22,7 @@ export default {
   "open": "Open",
   "close": "Close",
   "price": "Price",
+  "averagePrice": "Avg",
   "volume": "Volume",
   "lineChangeRate": "Line Change %"
 };

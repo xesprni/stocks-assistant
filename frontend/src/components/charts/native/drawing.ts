@@ -1,5 +1,5 @@
 import { TIME_AXIS_HEIGHT } from "@/components/charts/native/constants";
-import { formatNumber, formatTimeLabel, isIntradayScale } from "@/components/charts/native/format";
+import { formatIntradayPrice, formatNumber, formatTimeLabel, intradayPercentLabel, isIntradayScale } from "@/components/charts/native/format";
 import {
   buildPaneLayouts,
   clamp,
@@ -17,8 +17,20 @@ import {
   type NativeChartViewport,
   type NativeCrosshairState,
   type NativeCrosshairValueState,
+  type NativeSessionAxis,
   type PaneLayout,
 } from "@/components/charts/native/types";
+
+// 保持约一个 CSS 像素的粗细，并将两条边落在完整的设备像素上。
+function alignedStroke(position: number, scale: number, width: number) {
+  return Math.round((position - width / 2) * scale) / scale + width / 2;
+}
+
+// 横轴按样本等距绘制。转折点的切线取水平，同向时取较小斜率，避免曲线越过真实高低点。
+function monotoneSlope(incoming: number, outgoing: number) {
+  const sign = Math.sign(incoming);
+  return sign === Math.sign(outgoing) ? sign * Math.min(Math.abs(incoming), Math.abs(outgoing)) : 0;
+}
 
 export function drawLinePath(
   ctx: CanvasRenderingContext2D,
@@ -28,32 +40,67 @@ export function drawLinePath(
   series: Extract<CachedSeries, { type: "line" }>,
   from: number,
   to: number,
+  shade = false,
 ) {
   ctx.save();
   ctx.beginPath();
-  ctx.rect(layout.x, layout.y, layout.width, layout.height);
+  ctx.rect(layout.x, layout.y + layout.legendHeight, layout.width, layout.height - layout.legendHeight);
   ctx.clip();
   ctx.strokeStyle = series.color ?? "#2962ff";
   ctx.lineWidth = series.lineWidth ?? 1.4;
+  if (series.smooth) ctx.lineCap = "round";
   ctx.setLineDash(series.dashed ? [5, 4] : []);
   ctx.beginPath();
-  let active = false;
+  const yForValue = (value: number) => valueToY(value, range, layout);
+  const bottom = layout.y + layout.height;
+  if (shade) {
+    const fill = ctx.createLinearGradient(0, layout.y, 0, bottom);
+    fill.addColorStop(0, ctx.strokeStyle);
+    fill.addColorStop(1, "transparent");
+    ctx.fillStyle = fill;
+  }
+  let segmentStartX = 0;
   for (let index = from; index <= to; index++) {
     const point = series.points[index];
-    if (!point) {
-      active = false;
-      continue;
-    }
+    if (!point) continue;
+    const previous = index > from ? series.points[index - 1] : null;
     const x = xForIndex(index);
-    const y = valueToY(point.value, range, layout);
-    if (!active) {
+    const y = yForValue(point.value);
+    if (!previous) {
       ctx.moveTo(x, y);
-      active = true;
+      segmentStartX = x;
+      // 刚开盘或缺口间只有一个样本时，用圆形线帽标出该点。
+      if (series.smooth && !series.points[index + 1]) ctx.lineTo(x, y);
+    } else if (series.smooth) {
+      const delta = point.value - previous.value;
+      const before = series.points[index - 2];
+      const after = series.points[index + 1];
+      const startSlope = monotoneSlope(before ? previous.value - before.value : delta, delta);
+      const endSlope = monotoneSlope(delta, after ? after.value - point.value : delta);
+      const startX = xForIndex(index - 1);
+      const thirdWidth = (x - startX) / 3;
+      ctx.bezierCurveTo(
+        startX + thirdWidth, yForValue(previous.value + startSlope / 3),
+        x - thirdWidth, yForValue(point.value - endSlope / 3),
+        x, y,
+      );
     } else {
       ctx.lineTo(x, y);
     }
+    if (shade && (index === to || !series.points[index + 1])) {
+      // 每段单独闭合，缺失和未来的分钟保持空白。
+      ctx.stroke();
+      ctx.lineTo(x, bottom);
+      ctx.lineTo(segmentStartX, bottom);
+      ctx.closePath();
+      ctx.save();
+      ctx.globalAlpha = 0.18;
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+    }
   }
-  ctx.stroke();
+  if (!shade) ctx.stroke();
   ctx.restore();
 }
 
@@ -69,7 +116,7 @@ export function drawHistogram(
 ) {
   ctx.save();
   ctx.beginPath();
-  ctx.rect(layout.x, layout.y, layout.width, layout.height);
+  ctx.rect(layout.x, layout.y + layout.legendHeight, layout.width, layout.height - layout.legendHeight);
   ctx.clip();
   const barWidth = Math.max(1, Math.min(spacing * 0.72, 10));
   const baselineY = valueToY(series.baseline, range, layout);
@@ -100,10 +147,12 @@ export function drawCandles(
   ctx.rect(layout.x, layout.y, layout.width, layout.height);
   ctx.clip();
   const bodyWidth = Math.max(1, Math.min(spacing * 0.62, 14));
+  const scaleX = ctx.getTransform().a;
+  ctx.lineWidth = Math.max(1, Math.round(scaleX)) / scaleX;
   for (let index = from; index <= to; index++) {
     const point = series.points[index];
     if (!point) continue;
-    const x = xForIndex(index);
+    const x = alignedStroke(xForIndex(index), scaleX, ctx.lineWidth);
     const openY = valueToY(point.open, range, layout);
     const closeY = valueToY(point.close, range, layout);
     const highY = valueToY(point.high, range, layout);
@@ -111,7 +160,6 @@ export function drawCandles(
     const color = point.close >= point.open ? theme.up : theme.down;
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
-    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x, highY);
     ctx.lineTo(x, lowY);
@@ -163,7 +211,7 @@ export function legendColorForSeries(series: CachedSeries, index: number | null,
   return series.color ?? theme.mutedText;
 }
 
-export function legendTextForSeries(series: CachedSeries, index: number | null) {
+export function legendTextForSeries(series: CachedSeries, index: number | null, format = formatNumber) {
   const title = series.title ?? series.id;
   if (index == null) return title;
   if (series.type === "candlestick") {
@@ -173,7 +221,7 @@ export function legendTextForSeries(series: CachedSeries, index: number | null) 
   }
   const point = series.points[index];
   if (!point) return title;
-  return `${title} ${formatNumber(point.value)}`;
+  return `${title} ${format(point.value)}`;
 }
 
 export function drawPaneLegend(
@@ -195,16 +243,16 @@ export function drawPaneLegend(
   ctx.textAlign = "left";
 
   const startX = layout.x + 8;
-  const startY = layout.y + 14;
+  const startY = layout.y + (layout.legendHeight ? 10 : 14);
   const maxX = layout.x + layout.width - 8;
-  const maxY = layout.y + layout.height - 8;
+  const maxY = layout.y + (layout.legendHeight ? layout.legendHeight - 4 : layout.height - 8);
 
   function layoutEntries(valueIndex: number | null) {
     let x = startX + (layout.label ? ctx.measureText(layout.label).width + 12 : 0);
     let y = startY;
     const entries: { item: CachedSeries; text: string; x: number; y: number; marker: boolean }[] = [];
     for (const item of paneSeries) {
-      const text = legendTextForSeries(item, valueIndex);
+      const text = legendTextForSeries(item, valueIndex, layout.intraday ? formatIntradayPrice : formatNumber);
       const point = valueIndex == null ? null : item.points[valueIndex];
       // 窄屏将 OHLC 按完整的字段和值换行，不能把整段文本裁掉或挤掉后面的长周期均线。
       const parts = item.type === "candlestick" && point && "open" in point && ctx.measureText(text).width + 30 > maxX - startX
@@ -256,6 +304,35 @@ export function drawPaneLegend(
   ctx.restore();
 }
 
+function drawLastPrice(
+  ctx: CanvasRenderingContext2D,
+  layout: PaneLayout,
+  range: { min: number; max: number },
+  line: Extract<CachedSeries, { type: "line" }>,
+  viewport: NativeChartViewport,
+  xForIndex: (index: number) => number,
+  strokeWidth: number,
+) {
+  let index = line.points.length - 1;
+  while (index >= 0 && !line.points[index]) index--;
+  const last = line.points[index];
+  if (!last || index < viewport.from || index > viewport.to) return null;
+  const y = valueToY(last.value, range, layout);
+  ctx.save();
+  ctx.strokeStyle = ctx.fillStyle = line.color ?? "#2962ff";
+  ctx.lineWidth = strokeWidth;
+  ctx.setLineDash([3, 4]);
+  ctx.beginPath();
+  ctx.moveTo(layout.x, y);
+  ctx.lineTo(layout.axisX, y);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(xForIndex(index), y, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  return index;
+}
+
 export function drawChart(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -267,6 +344,7 @@ export function drawChart(
   viewport: NativeChartViewport,
   crosshair: (NativeCrosshairState & { y: number }) | null,
   formatCrosshairValueLabel?: (state: NativeCrosshairValueState) => string | null | undefined,
+  sessionAxis?: NativeSessionAxis,
 ) {
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = theme.background;
@@ -276,11 +354,17 @@ export function drawChart(
   if (times.length === 0) return layouts;
 
   const normalized = normalizeViewport(viewport, times.length);
-  const intradayScale = isIntradayScale(times);
+  const priceLayout = layouts.find((layout) => layout.intraday);
+  const priceLine = priceLayout && series.find((item) =>
+    item.paneId === priceLayout.id && item.id === priceLayout.intraday?.priceSeriesId);
+  const intradayScale = !!priceLayout || isIntradayScale(times);
   const from = Math.max(0, Math.floor(normalized.from) - 2);
   const to = Math.min(times.length - 1, Math.ceil(normalized.to) + 2);
   const baseMapper = createXMapper(layouts[0], normalized);
   const xForIndex = baseMapper.indexToX;
+  const { a: scaleX, d: scaleY } = ctx.getTransform();
+  const verticalStroke = Math.max(1, Math.round(scaleX)) / scaleX;
+  const horizontalStroke = Math.max(1, Math.round(scaleY)) / scaleY;
 
   ctx.font = "11px Inter, ui-sans-serif, system-ui, sans-serif";
   ctx.textBaseline = "middle";
@@ -291,30 +375,57 @@ export function drawChart(
     paneRanges.set(layout.id, range);
 
     ctx.fillStyle = theme.background;
-    ctx.fillRect(layout.x, layout.y, layout.width + layout.axisWidth, layout.height);
+    ctx.fillRect(0, layout.y, width, layout.height);
     ctx.strokeStyle = theme.border;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = horizontalStroke;
+    const dividerY = alignedStroke(layout.y + layout.height - horizontalStroke / 2, scaleY, horizontalStroke);
     ctx.beginPath();
-    ctx.moveTo(layout.x, layout.y + layout.height - 0.5);
-    ctx.lineTo(layout.x + layout.width + layout.axisWidth, layout.y + layout.height - 0.5);
+    ctx.moveTo(0, dividerY);
+    ctx.lineTo(width, dividerY);
     ctx.stroke();
 
     ctx.strokeStyle = theme.grid;
     const bounds = paddedBounds(layout);
-    for (let tick = 1; tick <= 3; tick++) {
-      const y = bounds.top + (bounds.height * tick) / 4;
+    const tickCount = layout.intraday ? 2 : layout.legendHeight ? clamp(Math.floor(bounds.height / 18), 1, 4) : 4;
+    const step = (range.max - range.min) / tickCount;
+    for (let tick = 0; tick <= tickCount; tick++) {
+      const value = range.max - step * tick;
+      const y = bounds.top + (bounds.height * tick) / tickCount;
+      if (layout.intraday || (tick > 0 && tick < tickCount)) {
+        const lineY = alignedStroke(y, scaleY, horizontalStroke);
+        ctx.beginPath();
+        ctx.moveTo(layout.x, lineY);
+        ctx.lineTo(layout.axisX, lineY);
+        ctx.stroke();
+      }
+      ctx.fillStyle = theme.mutedText;
+      if (layout.intraday) {
+        const close = layout.intraday.previousClose;
+        const percent = intradayPercentLabel(value, close);
+        if (close != null && percent !== "0.00%") {
+          ctx.fillStyle = value > close ? theme.upText ?? theme.up : theme.downText ?? theme.down;
+        }
+        ctx.textAlign = "right";
+        ctx.fillText(formatIntradayPrice(value, step), layout.x - 5, y, layout.x - 8);
+        if (percent != null) {
+          ctx.textAlign = "left";
+          ctx.fillText(percent, layout.axisX + 5, y, layout.axisWidth - 8);
+        }
+      } else {
+        ctx.textAlign = "left";
+        ctx.fillText((layout.valueAxis?.format ?? formatNumber)(value), layout.axisX + 7, y);
+      }
+    }
+    const close = layout.intraday?.previousClose;
+    if (close != null && close >= range.min && close <= range.max) {
+      const y = alignedStroke(valueToY(close, range, layout), scaleY, horizontalStroke);
+      ctx.strokeStyle = theme.mutedText;
+      ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.moveTo(layout.x, y);
-      ctx.lineTo(layout.x + layout.width, y);
+      ctx.lineTo(layout.axisX, y);
       ctx.stroke();
-    }
-
-    ctx.textAlign = "left";
-    for (let tick = 0; tick <= 4; tick++) {
-      const value = range.max - ((range.max - range.min) * tick) / 4;
-      const y = bounds.top + (bounds.height * tick) / 4;
-      ctx.fillStyle = theme.mutedText;
-      ctx.fillText(formatNumber(value), layout.axisX + 7, y);
+      ctx.setLineDash([]);
     }
   }
 
@@ -322,19 +433,23 @@ export function drawChart(
   const verticalTicks = clamp(Math.round(layouts[0].width / targetGridPx), 2, 12);
   let lastTimeLabelRight = -Infinity;
   ctx.strokeStyle = theme.grid;
-  for (let tick = 0; tick <= verticalTicks; tick++) {
-    const logical = normalized.from + ((viewportCount(normalized) - 1) * tick) / verticalTicks;
-    const index = clamp(Math.round(logical), 0, times.length - 1);
-    const x = xForIndex(index);
+  ctx.lineWidth = verticalStroke;
+  const fullSession = sessionAxis?.ticks.length && normalized.from === 0 && normalized.to === times.length - 1;
+  const tickIndices = fullSession
+    ? sessionAxis.ticks.map((time) => times.indexOf(time)).filter((i) => i >= 0)
+    : Array.from({ length: verticalTicks + 1 }, (_, tick) =>
+      Math.round(normalized.from + ((viewportCount(normalized) - 1) * tick) / verticalTicks));
+  for (const index of new Set(tickIndices)) {
+    const x = alignedStroke(xForIndex(index), scaleX, verticalStroke);
     for (const layout of layouts) {
       ctx.beginPath();
-      ctx.moveTo(x, layout.y);
+      ctx.moveTo(x, layout.y + layout.legendHeight);
       ctx.lineTo(x, layout.y + layout.height);
       ctx.stroke();
     }
     ctx.fillStyle = theme.mutedText;
     ctx.textAlign = "center";
-    const label = formatTimeLabel(times[index], intradayScale);
+    const label = formatTimeLabel(times[index], intradayScale, sessionAxis?.timeZone);
     const halfLabelWidth = ctx.measureText(label).width / 2;
     const labelX = clamp(x, halfLabelWidth + 4, width - halfLabelWidth - 4);
     // 窄屏首尾刻度保持完整；网格可更密，但时间文字不能互相覆盖。
@@ -349,14 +464,20 @@ export function drawChart(
     const range = paneRanges.get(item.paneId);
     if (!layout || !range) continue;
     if (item.type === "candlestick") drawCandles(ctx, layout, range, xForIndex, baseMapper.spacing, item, theme, from, to);
-    if (item.type === "line") drawLinePath(ctx, layout, range, xForIndex, item, from, to);
+    if (item.type === "line") {
+      drawLinePath(ctx, layout, range, xForIndex, item, from, to, item === priceLine);
+    }
     if (item.type === "histogram") drawHistogram(ctx, layout, range, xForIndex, baseMapper.spacing, item, from, to);
   }
+  const priceRange = priceLayout && paneRanges.get(priceLayout.id);
+  const lastPriceIndex = priceLayout && priceRange && priceLine?.type === "line"
+    ? drawLastPrice(ctx, priceLayout, priceRange, priceLine, normalized, xForIndex, horizontalStroke)
+    : null;
 
   if (crosshair && crosshair.index >= 0 && crosshair.index < times.length) {
-    const x = xForIndex(crosshair.index);
+    const x = alignedStroke(xForIndex(crosshair.index), scaleX, verticalStroke);
     ctx.strokeStyle = theme.crosshair;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = verticalStroke;
     ctx.setLineDash([4, 4]);
     const chartBottom = Math.max(...layouts.map((layout) => layout.y + layout.height));
     ctx.beginPath();
@@ -371,32 +492,40 @@ export function drawChart(
       if (range) {
         const bounds = paddedBounds(activeLayout);
         const y = clamp(crosshair.y, bounds.top, bounds.bottom);
+        const lineY = alignedStroke(y, scaleY, horizontalStroke);
         ctx.strokeStyle = theme.crosshair;
+        ctx.lineWidth = horizontalStroke;
         ctx.setLineDash([4, 4]);
         ctx.beginPath();
-        ctx.moveTo(activeLayout.x, y);
-        ctx.lineTo(activeLayout.x + activeLayout.width, y);
+        ctx.moveTo(activeLayout.x, lineY);
+        ctx.lineTo(activeLayout.x + activeLayout.width, lineY);
         ctx.stroke();
         ctx.setLineDash([]);
         const ratio = 1 - (y - bounds.top) / bounds.height;
         const value = range.min + ratio * (range.max - range.min);
-        const valueLabel = formatCrosshairValueLabel?.({
-          index: crosshair.index,
-          time: times[crosshair.index],
-          paneId: activeLayout.id,
-          value,
-        }) || formatNumber(value);
-        drawTextPill(ctx, valueLabel, activeLayout.axisX + activeLayout.axisWidth - 4, y, theme, "right");
+        if (activeLayout.intraday) {
+          drawTextPill(ctx, formatIntradayPrice(value, (range.max - range.min) / 2), activeLayout.x - 1, y, theme, "right", width);
+          const percent = intradayPercentLabel(value, activeLayout.intraday.previousClose);
+          if (percent != null) drawTextPill(ctx, percent, activeLayout.axisX, y, theme, "left", width);
+        } else {
+          const valueLabel = formatCrosshairValueLabel?.({
+            index: crosshair.index,
+            time: times[crosshair.index],
+            paneId: activeLayout.id,
+            value,
+          }) || (activeLayout.valueAxis?.format ?? formatNumber)(value);
+          drawTextPill(ctx, valueLabel, activeLayout.axisX + activeLayout.axisWidth - 4, y, theme, "right");
+        }
       }
     }
 
-    const timeLabel = formatTimeLabel(times[crosshair.index], intradayScale);
+    const timeLabel = formatTimeLabel(times[crosshair.index], intradayScale, sessionAxis?.timeZone);
     drawTextPill(ctx, timeLabel, x + 6, height - TIME_AXIS_HEIGHT / 2, theme, "left", width);
   }
 
   const legendIndex = crosshair && crosshair.index >= 0 && crosshair.index < times.length ? crosshair.index : null;
   for (const layout of layouts) {
-    drawPaneLegend(ctx, layout, series, legendIndex, theme);
+    drawPaneLegend(ctx, layout, series, legendIndex ?? (layout.legendHeight ? lastPriceIndex : null), theme);
   }
 
   return layouts;

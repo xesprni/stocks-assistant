@@ -40,6 +40,7 @@ export default {
   "manual": "manual",
   "schedule": "schedule",
   "noOutput": "无输出",
+  "runImages": "查看图片（{count}）",
   "noRecords": "暂无执行记录",
   "emptyTitle": "暂无定时任务",
   "emptyHint": "点击 Add Task 创建 Cron 或间隔调度。",

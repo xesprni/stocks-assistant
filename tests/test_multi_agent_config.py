@@ -66,6 +66,23 @@ def test_runtime_limits_validate_defaults_boundaries_and_reject_invalid_values(f
                 model(**{field: value})
 
 
+def test_temperature_reset_round_trips_without_overwriting_inherited_settings(
+    multi_agent_config_client,
+):
+    client, store, users, current = multi_agent_config_client
+    url = "/api/v1/config"
+    assert client.get(url).json()["llm_temperature"] is None
+    assert client.patch(url, json={"llm_temperature": 0}).json()["llm_temperature"] == 0
+    current["user"] = users["alice"]
+    assert client.patch(url, json={"llm_reasoning_effort": "xhigh"}).json()["llm_temperature"] == 0
+    assert "llm_temperature" not in store.get_user_config(users["alice"].id)
+    assert client.patch(url, json={"llm_temperature": None}).status_code == 200
+    config_module.clear_effective_settings_cache()
+    assert client.get(url).json()["llm_temperature"] is None
+    assert client.get(url).json()["llm_reasoning_effort"] == "xhigh"
+    assert get_effective_settings(users["bob"].id).llm_temperature == 0
+
+
 def test_runtime_settings_exposed_persisted_and_isolated_per_user(multi_agent_config_client):
     client, store, users, current = multi_agent_config_client
     response = client.get("/api/v1/config")

@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 export function NativeStockChart({
   times,
+  sessionAxis,
   panes,
   series,
   theme,
@@ -22,7 +23,7 @@ export function NativeStockChart({
 }: NativeStockChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const sizeRef = useRef({ width: 0, height: 0, dpr: 1 });
+  const sizeRef = useRef({ width: 0, height: 0 });
   const viewportRef = useRef<NativeChartViewport>({ from: 0, to: 0 });
   const crosshairRef = useRef<(NativeCrosshairState & { y: number }) | null>(null);
   const dragRef = useRef<{ panMode: PointerPanMode; pointerType: string; startX: number; startY: number; startViewport: NativeChartViewport } | null>(null);
@@ -44,7 +45,7 @@ export function NativeStockChart({
   const [tooltipState, setTooltipState] = useState<NativeChartTooltipState | null>(null);
 
   const cachedSeries = useMemo(() => cacheSeries(times, series), [times, series]);
-  const dataRef = useRef({ times, panes, series: cachedSeries, theme, primaryRangeSeriesId });
+  const dataRef = useRef({ times, sessionAxis, panes, series: cachedSeries, theme, primaryRangeSeriesId, formatCrosshairValueLabel });
 
   function clearLongPressTimer() {
     if (longPressTimerRef.current == null) return;
@@ -70,8 +71,8 @@ export function NativeStockChart({
   }, []);
 
   useLayoutEffect(() => {
-    dataRef.current = { times, panes, series: cachedSeries, theme, primaryRangeSeriesId };
-  }, [cachedSeries, panes, primaryRangeSeriesId, theme, times]);
+    dataRef.current = { times, sessionAxis, panes, series: cachedSeries, theme, primaryRangeSeriesId, formatCrosshairValueLabel };
+  }, [cachedSeries, panes, primaryRangeSeriesId, theme, times, sessionAxis, formatCrosshairValueLabel]);
 
   useEffect(() => {
     callbacksRef.current = { onVisibleRangeChange, onNearStart, onNearEnd };
@@ -83,9 +84,17 @@ export function NativeStockChart({
       rafRef.current = null;
       const canvas = canvasRef.current;
       if (!canvas) return;
+      const { width, height } = sizeRef.current;
+      if (!width || !height) return;
+      const dpr = window.devicePixelRatio || 1;
+      const pixelWidth = Math.max(1, Math.round(width * dpr));
+      const pixelHeight = Math.max(1, Math.round(height * dpr));
+      // 设置尺寸会清空画布，在同一帧完成调整和重绘，避免 WebKit 在两者之间显示空白。
+      if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+      if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
-      const { width, height } = sizeRef.current;
+      ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
       const current = dataRef.current;
       layoutsRef.current = drawChart(
         ctx,
@@ -97,7 +106,8 @@ export function NativeStockChart({
         current.theme,
         viewportRef.current,
         crosshairRef.current,
-        formatCrosshairValueLabel,
+        current.formatCrosshairValueLabel,
+        current.sessionAxis,
       );
     });
   };
@@ -156,30 +166,35 @@ export function NativeStockChart({
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
-    const resize = () => {
-      const rect = container.getBoundingClientRect();
-      const width = Math.max(1, Math.floor(rect.width));
-      const height = Math.max(1, Math.floor(rect.height));
-      const dpr = Math.max(1, window.devicePixelRatio || 1);
-      sizeRef.current = { width, height, dpr };
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      const ctx = canvas.getContext("2d");
-      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 跨屏或页面缩放可能只改变像素密度，不触发 ResizeObserver。
+    let density = window.devicePixelRatio;
+    let resolution = window.matchMedia(`(resolution: ${density}dppx)`);
+    const onDensityChange = () => {
+      if (density === window.devicePixelRatio) return;
+      resolution.removeEventListener("change", onDensityChange);
+      density = window.devicePixelRatio;
+      resolution = window.matchMedia(`(resolution: ${density}dppx)`);
+      resolution.addEventListener("change", onDensityChange);
+      scheduleDraw();
+    };
+    resolution.addEventListener("change", onDensityChange);
+    window.addEventListener("resize", onDensityChange);
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      sizeRef.current = { width, height };
       scheduleDraw();
       emitVisibleRange();
-    };
-
-    const observer = new ResizeObserver(resize);
+    });
     observer.observe(container);
-    resize();
     return () => {
       observer.disconnect();
+      resolution.removeEventListener("change", onDensityChange);
+      window.removeEventListener("resize", onDensityChange);
       if (rafRef.current != null) window.cancelAnimationFrame(rafRef.current);
       // StrictMode 会重新建立布局 effect；取消后必须释放标记，允许下一次绘制。
       rafRef.current = null;
+      canvas.width = 0;
+      canvas.height = 0;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -227,6 +242,10 @@ export function NativeStockChart({
 
     lastDataRef.current = { fitKey, length: times.length, first, last };
     emitVisibleRange();
+    // 实时报价可能改变可见价格范围。鼠标停在原处时也要同步浮层里的横线读数。
+    if (crosshairRef.current && tooltipState && panes.some((pane) => pane.intraday)) {
+      updateCrosshair(tooltipState.x, tooltipState.y);
+    }
     scheduleDraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [times, fitKey, cachedSeries]);
@@ -234,12 +253,13 @@ export function NativeStockChart({
   useEffect(() => {
     scheduleDraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [panes, cachedSeries, theme]);
+  }, [panes, cachedSeries, theme, sessionAxis]);
 
   const pointFromEvent = (event: PointerEvent<HTMLCanvasElement> | WheelEvent) => {
     const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 0, y: 0 };
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    if (!rect?.width || !rect.height) return { x: 0, y: 0 };
+    const { width, height } = sizeRef.current;
+    return { x: (event.clientX - rect.left) * width / rect.width, y: (event.clientY - rect.top) * height / rect.height };
   };
 
   const paneForY = (y: number) => {
@@ -255,7 +275,8 @@ export function NativeStockChart({
     const viewport = normalizeViewport(viewportRef.current, current.times.length);
     const from = clamp(Math.floor(viewport.from), 0, current.times.length - 1);
     const to = clamp(Math.ceil(viewport.to), 0, current.times.length - 1);
-    const range = visiblePaneRange(current.series, layout, from, to);
+    const pane = current.panes.find((candidate) => candidate.id === paneId) ?? layout;
+    const range = visiblePaneRange(current.series, pane, from, to);
     const bounds = paddedBounds(layout);
     const clampedY = clamp(y, bounds.top, bounds.bottom);
     const ratio = 1 - (clampedY - bounds.top) / bounds.height;
@@ -286,6 +307,15 @@ export function NativeStockChart({
     }
     const mapper = createXMapper(layoutsRef.current[0], normalizeViewport(viewportRef.current, current.times.length));
     const index = clamp(Math.round(mapper.xToIndex(x)), 0, current.times.length - 1);
+    if (current.sessionAxis) {
+      const intraday = current.panes.find((pane) => pane.intraday)?.intraday;
+      const price = current.series.find((item) => item.id === intraday?.priceSeriesId);
+      if (price && !price.points[index]) {
+        crosshairRef.current = null;
+        setTooltipState(null);
+        return;
+      }
+    }
     const paneId = paneForY(y);
     const next = { index, time: current.times[index], paneId, paneValue: paneValueForY(paneId, y), x, y };
     crosshairRef.current = { index: next.index, time: next.time, paneId: next.paneId, y };
@@ -411,7 +441,7 @@ export function NativeStockChart({
     <div ref={containerRef} className={["native-stock-chart", className].filter(Boolean).join(" ")} style={{ minWidth: 0, position: "relative" }}>
       <canvas
         ref={canvasRef}
-        className="native-stock-chart-canvas block h-full w-full"
+        className="native-stock-chart-canvas absolute inset-0 block h-full w-full"
         style={{ cursor: dragRef.current ? "grabbing" : "crosshair", touchAction: "none" }}
         onContextMenu={(event) => event.preventDefault()}
         onPointerDown={(event) => {

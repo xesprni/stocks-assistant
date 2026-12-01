@@ -9,21 +9,30 @@ agent executor already understands.
 import json
 import logging
 from collections.abc import Generator
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from typing import Any
 
 import httpx
 
+from app.constants.configuration import (
+    CODEX_DEFAULT_MODEL,
+    CODEX_OAUTH_API_BASE,
+    DEFAULT_LLM_API_BASE,
+    DEFAULT_LLM_MODEL,
+    DEFAULT_LLM_REASONING_EFFORT,
+)
+from app.constants.llm import ENABLED_REASONING_EFFORT, OPENAI_NON_REASONING_BY_DEFAULT
 from app.core.agent.models import LLMModel, LLMRequest
 from app.core.llm.client_pool import LLMClientPool, default_llm_client_pool
 from app.core.llm.client_pool import close_llm_client_pool as close_llm_client_pool
-from app.core.llm.errors import ProviderErrorKind, ProviderHTTPError
+from app.core.llm.errors import ProviderErrorKind, ProviderHTTPError, error_from_chunk
 from app.core.llm.message_codec import (
     image_data_urls,
     iter_sse_objects,
     split_message_blocks,
     text_only_chat_payload,
 )
+from app.core.llm.model_defaults import is_openai_reasoning_model, model_id
 
 logger = logging.getLogger("stocks-assistant.llm")
 
@@ -100,6 +109,39 @@ def _normalize_tool_choice(value: Any) -> str | None:
     return None
 
 
+def _apply_generation_parameters(
+    payload: dict[str, Any], request: LLMRequest, *, responses: bool, codex_backend: bool = False
+) -> None:
+    name = model_id(payload["model"])
+    reasoning_model = is_openai_reasoning_model(name)
+    thinking = getattr(request, "thinking_enabled", False)
+    supports_temperature = not reasoning_model or (
+        name in OPENAI_NON_REASONING_BY_DEFAULT and not thinking
+    )
+    if request.temperature is not None and supports_temperature and not codex_backend:
+        payload["temperature"] = request.temperature
+    if request.max_tokens:
+        if responses:
+            payload["max_output_tokens"] = request.max_tokens
+        elif reasoning_model:
+            payload["max_completion_tokens"] = request.max_tokens
+        else:
+            payload["max_tokens"] = request.max_tokens
+
+    if not thinking or name.startswith(("gpt-4", "gpt-3.5")):
+        return
+    effort = getattr(request, "reasoning_effort", None)
+    if not effort or effort == DEFAULT_LLM_REASONING_EFFORT:
+        # 部分 GPT 型号默认关闭推理，用户开启思考时需显式启用；其余模型使用服务端默认强度。
+        effort = ENABLED_REASONING_EFFORT if name in OPENAI_NON_REASONING_BY_DEFAULT else None
+    if responses:
+        payload["reasoning"] = {"summary": "auto"}
+        if effort:
+            payload["reasoning"]["effort"] = effort
+    elif effort:
+        payload["reasoning_effort"] = effort
+
+
 class OpenAICompatibleProvider(LLMModel):
     """OpenAI 兼容 LLM 提供商
 
@@ -110,8 +152,8 @@ class OpenAICompatibleProvider(LLMModel):
     def __init__(
         self,
         api_key: str,
-        api_base: str = "https://api.openai.com/v1",
-        model: str = "gpt-4o",
+        api_base: str = DEFAULT_LLM_API_BASE,
+        model: str = DEFAULT_LLM_MODEL,
         timeout: int = 180,
         client_pool: LLMClientPool | None = None,
     ):
@@ -191,18 +233,14 @@ class OpenAICompatibleProvider(LLMModel):
         payload: dict[str, Any] = {
             "model": request.model or self.model,
             "messages": messages,
-            "temperature": request.temperature,
             "stream": stream,
         }
-        if request.max_tokens:
-            payload["max_tokens"] = request.max_tokens
+        _apply_generation_parameters(payload, request, responses=False)
         if request.tools:
             payload["tools"] = [{"type": "function", "function": t} for t in request.tools]
             tool_choice = _normalize_tool_choice(getattr(request, "tool_choice", None))
             if tool_choice:
                 payload["tool_choice"] = tool_choice
-        if getattr(request, "thinking_enabled", False):
-            payload["reasoning_effort"] = getattr(request, "reasoning_effort", None) or "medium"
         return payload
 
     def _convert_messages_to_openai(self, messages: list[dict]) -> list[dict]:
@@ -318,8 +356,8 @@ class OpenAIResponsesProvider(LLMModel):
     def __init__(
         self,
         api_key: str,
-        api_base: str = "https://api.openai.com/v1",
-        model: str = "gpt-5.2-codex",
+        api_base: str = DEFAULT_LLM_API_BASE,
+        model: str = CODEX_DEFAULT_MODEL,
         timeout: int = 180,
         extra_headers: dict[str, str] | None = None,
         store_response: bool | None = None,
@@ -337,6 +375,18 @@ class OpenAIResponsesProvider(LLMModel):
 
     def call(self, request: LLMRequest) -> dict:
         """Call the Responses API and return a Chat Completions shaped response."""
+        if self.api_base == CODEX_OAUTH_API_BASE:
+            # Codex 登录端点使用 SSE；连接测试和历史摘要也从完成事件读取同一份响应。
+            with closing(self._stream_events(request)) as events:
+                for event in events:
+                    if event.get("type") == "response.completed" and isinstance(
+                        event.get("response"), dict
+                    ):
+                        return self._adapt_response_to_chat(event["response"])
+                    if event.get("type") in {"response.failed", "response.incomplete", "error"}:
+                        error = self._stream_event_to_chat_chunks(event, {})[0]
+                        raise error_from_chunk(error)
+            raise httpx.RemoteProtocolError("Codex stream ended without a completed response")
         payload = self._build_payload(request, stream=False)
         headers = self._headers()
         url = f"{self.api_base}/responses"
@@ -347,18 +397,22 @@ class OpenAIResponsesProvider(LLMModel):
 
     def call_stream(self, request: LLMRequest) -> Generator[dict, None, None]:
         """Stream Responses API events as Chat Completions shaped chunks."""
+        state: dict[str, Any] = {"saw_function_call": False, "argument_buffers": {}}
+        with closing(self._stream_events(request)) as events:
+            for event in events:
+                yield from self._stream_event_to_chat_chunks(event, state)
+
+    def _stream_events(self, request: LLMRequest) -> Generator[dict, None, None]:
         payload = self._build_payload(request, stream=True)
         headers = self._headers()
         url = f"{self.api_base}/responses"
 
-        state: dict[str, Any] = {"saw_function_call": False, "argument_buffers": {}}
         with (
             self._borrow_client() as client,
             client.stream("POST", url, json=payload, headers=headers) as resp,
         ):
             _raise_for_llm_status(resp, "Responses")
-            for event in iter_sse_objects(resp.iter_lines(), require_complete=True):
-                yield from self._stream_event_to_chat_chunks(event, state)
+            yield from iter_sse_objects(resp.iter_lines(), require_complete=True)
 
     def _build_payload(self, request: LLMRequest, stream: bool = False) -> dict:
         payload: dict[str, Any] = {
@@ -371,8 +425,9 @@ class OpenAIResponsesProvider(LLMModel):
             payload["instructions"] = request.system
         if stream:
             payload["stream"] = True
-        if request.max_tokens:
-            payload["max_output_tokens"] = request.max_tokens
+        _apply_generation_parameters(
+            payload, request, responses=True, codex_backend=self.api_base == CODEX_OAUTH_API_BASE
+        )
         if request.tools:
             payload["tools"] = [
                 {
@@ -387,15 +442,6 @@ class OpenAIResponsesProvider(LLMModel):
             tool_choice = _normalize_tool_choice(getattr(request, "tool_choice", None))
             if tool_choice:
                 payload["tool_choice"] = tool_choice
-        if getattr(request, "thinking_enabled", False):
-            payload["reasoning"] = {
-                "effort": getattr(request, "reasoning_effort", None) or "medium",
-                "summary": "auto",
-            }
-        if request.temperature is not None and not self._model_prefers_default_temperature(
-            request.model or self.model
-        ):
-            payload["temperature"] = request.temperature
         return payload
 
     def _convert_messages_to_responses(self, messages: list[dict]) -> list[dict]:
@@ -624,10 +670,6 @@ class OpenAIResponsesProvider(LLMModel):
         if call_id:
             tool_call["id"] = call_id
         return {"choices": [{"delta": {"tool_calls": [tool_call]}}]}
-
-    def _model_prefers_default_temperature(self, model: str) -> bool:
-        normalized = (model or "").lower()
-        return "codex" in normalized or normalized.startswith(("gpt-5", "o1", "o3", "o4"))
 
     def _borrow_client(self):
         # 测试/外部调用方替换 client 时只借用，不接管其生命周期。

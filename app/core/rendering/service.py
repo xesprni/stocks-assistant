@@ -11,9 +11,7 @@ import os
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
-import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -30,6 +28,7 @@ from app.constants.rendering import (
 from app.core.rendering.document import MAX_SOURCE_BYTES, canonical_json, prepare_document
 from app.core.rendering.layout import CROWDING_FIX_ORDER, VISUAL_CHECKLIST
 from app.core.tools.paths import resolve_workspace_path
+from app.core.tools.render_artifacts import new_image_artifact
 from app.schemas.rendering import (
     RenderImageRequest,
     RenderImageResult,
@@ -151,19 +150,8 @@ class RenderImageService:
     def _render(
         self, request: RenderImageRequest, document: str, snapshot_hash: str | None
     ) -> RenderImageResult:
-        artifact_id = uuid.uuid4().hex
-        # 与图片下载接口共用无符号链接的产物约定，避免成功生成却无法预览。
-        for directory in (self.workspace / "artifacts", self.workspace / "artifacts/renderings"):
-            if directory.is_symlink():
-                raise ValueError(
-                    "Rendering directories cannot be symbolic links outside workspace or inside it"
-                )
-        base = resolve_workspace_path(self.workspace, "artifacts/renderings")
-        base.mkdir(parents=True, exist_ok=True)
-        final_dir = resolve_workspace_path(self.workspace, f"artifacts/renderings/{artifact_id}")
-        # 临时目录完成所有检查后才发布；失败不会留下可误用的半张 PNG。
-        with tempfile.TemporaryDirectory(prefix=".render-", dir=base) as scratch:
-            work = Path(scratch)
+        with new_image_artifact(self.workspace) as (work, final_dir):
+            artifact_id = final_dir.name
             (work / "source.html").write_text(document, encoding="utf-8")
             if request.snapshot is not None:
                 (work / "snapshot.json").write_text(
@@ -207,6 +195,5 @@ class RenderImageService:
             )
             (work / "manifest.json").write_text(result.model_dump_json(indent=2), encoding="utf-8")
             job_path.unlink()
-            work.rename(final_dir)
         logger.info("Rendered artifact %s (%s x %s)", artifact_id, result.width, result.height)
         return result

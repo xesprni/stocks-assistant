@@ -5,6 +5,7 @@ import { REASONING_EFFORT_OPTIONS, TOOL_CHOICE_OPTIONS } from "@/components/conf
 import { MainAgentToolPermissions } from "@/components/config/ToolPermissions";
 import type { ConfigPageState } from "@/components/config/useSettings";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { TabsContent } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -39,10 +40,9 @@ export function SettingsAgent({
             onChange={(event) => patchDraft({ agent_max_steps: Number(event.target.value) })}
           />
         </Field>
-        <Field label={copy.contextTokens}>
+        <Field description={copy.contextTokensHint} label={copy.contextTokens}>
           <Input
-            min={1000}
-            step={1000}
+            min={0}
             type="number"
             value={draft.agent_max_context_tokens}
             onChange={(event) => patchDraft({ agent_max_context_tokens: Number(event.target.value) })}
@@ -58,27 +58,27 @@ export function SettingsAgent({
         </Field>
       </div>
       <div className="mt-6 grid items-start gap-x-5 gap-y-5 border-t border-border/60 pt-6 md:grid-cols-2">
-        <Field label={copy.temperature}>
+        <Field description={copy.temperatureHint} label={copy.temperature}>
           <Input
             max={2}
             min={0}
             step={0.1}
             type="number"
-            value={draft.llm_temperature}
-            onChange={(event) => patchDraft({ llm_temperature: Number(event.target.value) })}
+            placeholder={copy.modelDefault}
+            value={draft.llm_temperature ?? ""}
+            onChange={(event) => patchDraft({ llm_temperature: event.target.value === "" ? null : event.target.valueAsNumber })}
           />
         </Field>
         <Field description={copy.maxOutputTokensHint} label={copy.maxOutputTokens}>
           <Input
             min={0}
-            step={1024}
             type="number"
             value={draft.llm_max_output_tokens}
             onChange={(event) => patchDraft({ llm_max_output_tokens: Number(event.target.value) })}
           />
         </Field>
-        <Field label={copy.reasoningEffort}>
-          <ConfigSegmentedControl
+        <Field description={copy.reasoningEffortHint} label={copy.reasoningEffort}>
+          <Select
             options={REASONING_EFFORT_OPTIONS.map((value) => ({ value, label: reasoningEffortLabels[value] }))}
             value={draft.llm_reasoning_effort}
             onValueChange={(llm_reasoning_effort) => patchDraft({ llm_reasoning_effort })}

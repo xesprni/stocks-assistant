@@ -54,3 +54,5 @@ npm run test:browser:auth
 ```
 
 The same Playwright environment variables apply. Screenshots use `/tmp/stocks-2fa-*.png`. TOTP cryptography, replay, lockout, encryption, account isolation and old-database compatibility are covered by `tests/test_two_factor.py`.
+
+After a production build, `npm run test:browser:webkit` runs the workspace in Playwright WebKit with a 2× desktop and a 3× iPhone profile. It checks painted chart pixels, rotation, navigation focus and the login form with a simulated keyboard and safe-area insets. Install the matching browser with `playwright install webkit` in the Playwright environment used for the tests. The Chromium watchlist suite also switches pixel density on an open chart without changing its CSS size.

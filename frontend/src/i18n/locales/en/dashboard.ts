@@ -1,4 +1,15 @@
 export default {
+  "previousIndices": "Previous indices",
+  "nextIndices": "Next indices",
+  "tracked": "{count} tracked",
+  "sortOrder": { "movers": "Largest absolute moves first", "gainers": "Highest returns first", "losers": "Lowest returns first", "active": "Most active first" },
+  "intradayRange": "Intraday low to high",
+  "breadth": { "title": "Listed index breadth", "up": "Up", "flat": "Flat", "down": "Down" },
+  "pulse": {
+    "valuation": "Valuation", "lastReading": "Last official reading",
+    "temperature": "Temperature", "sentiment": "Sentiment",
+    "unavailable": "Longbridge has no temperature reading for this market yet.", "loadFailed": "Couldn’t load the Longbridge market temperature. Retrying automatically."
+  },
   "us": "US",
   "aShare": "A-share",
   "hk": "HK",
@@ -16,9 +27,36 @@ export default {
   "refreshing": "refreshing",
   "stale": "stale",
   "chartLabel": "Open chart {row_symbol}",
+  "backToMovers": "Back to watchlist movers",
+  "shortcuts": {
+    "label": "Stock details",
+    "chart": "Technical chart",
+    "financials": "Financial reports",
+    "news": "Company news",
+    "position": "My position"
+  },
   "highLowLabel": "H/L",
   "turnoverLabel": "Turnover",
   "volumeLabel": "Vol",
+  "marketTurnover": {
+    "title": "Market turnover",
+    "market": "Turnover market",
+    "currencies": { "USD": "USD", "HKD": "HKD", "CNY": "CNY" },
+    "amountColumn": "Turnover ({currency})",
+    "latest": "Latest trading day",
+    "sessions": "Last {count} sessions",
+    "tradeDate": "Trading day",
+    "dailyData": "Daily traded value",
+    "loadingHistory": "Loading earlier sessions",
+    "scope": {
+      "US": "US equity exchanges and off-exchange trade reporting facilities",
+      "HK": "HKEX Main Board and GEM at the close, including ETFs and warrants",
+      "CN": "THS All A across Shanghai, Shenzhen and Beijing"
+    },
+    "empty": "No published turnover for this market yet.",
+    "failed": "Market turnover is unavailable. Retrying automatically.",
+    "cached": "Refresh failed. Showing the last available figures."
+  },
   "chartRanges": {
     "1D": "1D",
     "5D": "5D",
@@ -63,6 +101,17 @@ export default {
   },
   "rating": {
     "title": "Institution rating",
+    "details": "Rating breakdown",
+    "lowTarget": "Lowest price target",
+    "highTarget": "Highest price target",
+    "analysts": "Analysts covering",
+    "industry": "Industry",
+    "strongBuy": "Strong buy",
+    "strongSell": "Strong sell",
+    "unknown": "Unrated",
+    "over": "Outperform",
+    "under": "Underperform",
+    "noOpinion": "No opinion",
     "recommend": "Consensus",
     "target": "Target",
     "change": "Change",
@@ -72,6 +121,21 @@ export default {
     "sell": "Sell"
   },
   "emptyLabel": "No records",
+  "records": {
+    "filing": "Filing",
+    "synopsis": "Filing summary",
+    "attachment": "Attachment {number}",
+    "attachments": "{count} attachments",
+    "recordDate": "Record date",
+    "payDate": "Payment date",
+    "dateType": "Date type",
+    "timezone": "Time zone",
+    "delay": "Delay notice",
+    "event": "Related webcast",
+    "start": "Webcast start",
+    "showMore": "Show remaining ({count})",
+    "collapse": "Show fewer"
+  },
   "ex": "Ex",
   "pay": "Pay",
   "insights": {

@@ -108,8 +108,11 @@ async function pasteCode(text) {
 async function requestLoginChallenge() {
   await page.getByLabel("用户名", { exact: true }).fill("fixture");
   await page.getByLabel("密码", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "显示密码", exact: true }).click();
+  assert.equal(await page.getByLabel("密码", { exact: true }).getAttribute("type"), "text");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await otpDigits.first().waitFor();
+  assert.equal(await page.getByLabel("密码", { exact: true }).getAttribute("type"), "password");
   assert.equal(await otpDigits.count(), 6);
   assert.equal(await page.getByLabel("恢复码", { exact: true }).count(), 0);
 }

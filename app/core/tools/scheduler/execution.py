@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.config import Settings
+from app.schemas.scheduler import ScheduledAgentOutput
 
 logger = logging.getLogger("stocks-assistant.scheduler")
 
@@ -13,13 +14,13 @@ logger = logging.getLogger("stocks-assistant.scheduler")
 class ScheduledTaskExecutor:
     def __init__(
         self,
-        run_agent: Callable[..., str],
+        run_agent: Callable[..., str | ScheduledAgentOutput],
         settings_factory: Callable[[str | None], Settings],
     ) -> None:
         self.run_agent = run_agent
         self.settings_factory = settings_factory
 
-    def __call__(self, task: dict[str, Any]) -> str:
+    def __call__(self, task: dict[str, Any]) -> str | ScheduledAgentOutput:
         from app.core.notifications import TelegramSender
         from app.core.security import user_workspace_dir
 
@@ -50,7 +51,8 @@ class ScheduledTaskExecutor:
             # 无归属的旧任务只允许远程图片；有用户归属时按该用户的目录读取附件。
             workspace = user_workspace_dir(settings.workspace_dir, user_id) if user_id else None
             telegram = TelegramSender.from_settings(settings, workspace_dir=workspace)
-            message = format_scheduled_telegram_message(task, result)
+            body = result.text if isinstance(result, ScheduledAgentOutput) else result
+            message = format_scheduled_telegram_message(task, body)
             telegram.send_message(message, photos=metadata.get("telegram_photos"))
 
         return result

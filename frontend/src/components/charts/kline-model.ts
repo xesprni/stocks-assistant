@@ -55,7 +55,7 @@ export function makeLineSeries(
   bars: { time: number }[],
   values: (number | null)[],
   dashed = false,
-): NativeChartSeries {
+): Extract<NativeChartSeries, { type: "line" }> {
   return {
     id,
     paneId,

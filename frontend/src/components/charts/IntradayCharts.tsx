@@ -1,25 +1,25 @@
 import { formatTemplate } from "@/i18n";
 import { ChartHoverCard } from "@/components/charts/ChartHoverCard";
-import { buildIntradayChartModel } from "@/components/charts/intraday-model";
-import {
-  NativeStockChart,
-  type NativeChartTooltipState,
-  type NativeCrosshairValueState
-} from "@/components/charts/NativeStockChart";
+import { buildIntradayChartModel, buildIntradayTimeline } from "@/components/charts/intraday-model";
+import { NativeStockChart, type NativeChartTooltipState } from "@/components/charts/NativeStockChart";
+import { formatIntradayPrice } from "@/components/charts/native/format";
 import {
   clampIntradayRefreshSeconds,
   INTRADAY_REFRESH_STORAGE_KEY,
   loadStoredIntradayRefreshSeconds,
   mergeIntradayBars,
   parseIntraday,
+  positivePrice,
+  sameLocalDate,
   type ParsedIntradayBar,
 } from "@/components/charts/technical-data";
-import { changeRate, formatChartNumber, formatHoverTime, formatSignedPercent, toneForRate } from "@/components/charts/technical-format";
+import { changeRate, formatHoverTime, formatSignedPercent, toneForRate } from "@/components/charts/technical-format";
 import { type TechnicalCopy } from "@/components/charts/technical-settings";
 import { useNativeChartTheme } from "@/components/charts/useNativeChartTheme";
 import { localeFor, type AppLanguage } from "@/i18n";
 import { getIntraday } from "@/lib/api";
 import { useChartColors } from "@/lib/color-scheme";
+import type { IntradaySession } from "@/types/app";
 import { RefreshCw } from "lucide-react";
 import {
   useCallback,
@@ -55,6 +55,7 @@ export function IntradayCharts({
   const [refreshSeconds, setRefreshSeconds] = useState(loadStoredIntradayRefreshSeconds);
   const [bars, setBars] = useState<ParsedIntradayBar[]>([]);
   const [prevClose, setPrevClose] = useState<number | null>(null);
+  const [session, setSession] = useState<IntradaySession | null>(null);
   const [fitKey, setFitKey] = useState(0);
 
   useEffect(() => { symbolRef.current = symbol; }, [symbol]);
@@ -74,10 +75,10 @@ export function IntradayCharts({
     }
   }, [refreshSeconds]);
 
-  const applyBars = useCallback((incoming: ParsedIntradayBar[], replaceAll: boolean) => {
+  const applyBars = useCallback((incoming: ParsedIntradayBar[], replaceAll: boolean, timeZone?: string) => {
     const merged = replaceAll
       ? { bars: incoming, changedStart: 0, replace: true }
-      : mergeIntradayBars(barsRef.current, incoming);
+      : mergeIntradayBars(barsRef.current, incoming, timeZone);
 
     barsRef.current = merged.bars;
     const last = merged.bars[merged.bars.length - 1];
@@ -89,31 +90,26 @@ export function IntradayCharts({
     }
   }, []);
 
-  const chartModel = useMemo(() => buildIntradayChartModel(bars, theme, prevClose), [bars, theme, prevClose]);
-  const times = useMemo(() => bars.map((bar) => bar.time), [bars]);
-  const changeRateBase = prevClose ?? bars[0]?.price;
-  const formatCrosshairValueLabel = useCallback((state: NativeCrosshairValueState) => {
-    if (state.paneId !== "price") return null;
-    const rate = changeRate(state.value, changeRateBase);
-    const price = formatChartNumber(state.value, language);
-    return rate == null ? price : `${price} ${formatSignedPercent(rate, language)}`;
-  }, [changeRateBase, language]);
+  const chartModel = useMemo(() => buildIntradayChartModel(bars, theme, prevClose, {
+    price: copy.price, average: copy.averagePrice, volume: copy.volume,
+  }), [bars, theme, prevClose, copy.price, copy.averagePrice, copy.volume]);
+  const { times, sessionAxis } = useMemo(() => buildIntradayTimeline(bars, session), [bars, session]);
   const renderTooltip = useCallback((state: NativeChartTooltipState) => {
-    const bar = bars[state.index];
+    const bar = bars.find((point) => point.time === state.time);
     if (!bar) return null;
-    const rate = changeRate(bar.price, changeRateBase);
-    const lineRate = state.paneId === "price" ? changeRate(state.paneValue, changeRateBase) : null;
+    const rate = changeRate(bar.price, prevClose);
+    const lineRate = state.paneId === "price" ? changeRate(state.paneValue, prevClose) : null;
     return (
       <ChartHoverCard
-        title={formatHoverTime(bar.time, language, true)}
+        title={formatHoverTime(bar.time, language, true, session?.time_zone)}
         metrics={[
-          { label: copy.price, value: formatChartNumber(bar.price, language) },
+          { label: copy.price, value: formatIntradayPrice(bar.price) },
           { label: copy.changeRate, value: formatSignedPercent(rate, language), tone: toneForRate(rate) },
           { label: copy.lineChangeRate, value: formatSignedPercent(lineRate, language), tone: toneForRate(lineRate) },
         ]}
       />
     );
-  }, [bars, changeRateBase, copy.changeRate, copy.lineChangeRate, copy.price, language]);
+  }, [bars, prevClose, session, copy.changeRate, copy.lineChangeRate, copy.price, language]);
 
   const load = useCallback((mode: "full" | "incremental" = "incremental") => {
     if (!symbol) return;
@@ -130,11 +126,12 @@ export function IntradayCharts({
       .then((res) => {
         if (requestSeqRef.current !== requestId || symbolRef.current !== requestSymbol) return;
         const bars = parseIntraday(res.bars);
-        applyBars(bars, mode === "full");
-        if (mode === "full" && res.prev_close) {
-          const parsed = parseFloat(res.prev_close);
-          setPrevClose(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
-        }
+        const zone = res.session?.time_zone ?? session?.time_zone;
+        const newSession = since == null || (bars.length > 0 && !sameLocalDate(since, bars[0].time, zone));
+        applyBars(bars, mode === "full" || newSession, zone);
+        const close = positivePrice(res.prev_close);
+        if (newSession || close != null) setPrevClose(close);
+        if (newSession || res.session) setSession(res.session ?? null);
         setLastUpdated(new Date().toLocaleTimeString(localeFor(language), {
           hour: "2-digit",
           minute: "2-digit",
@@ -148,13 +145,14 @@ export function IntradayCharts({
           setLoading(false);
         }
       });
-  }, [applyBars, language, symbol]);
+  }, [applyBars, language, session, symbol]);
 
   useEffect(() => {
     barsRef.current = [];
     lastTimestampRef.current = null;
     setBars([]);
     setPrevClose(null);
+    setSession(null);
     setLastUpdated("");
     load("full");
   }, [symbol]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -204,11 +202,11 @@ export function IntradayCharts({
       </div>
       <NativeStockChart
         times={times}
+        sessionAxis={sessionAxis}
         panes={chartModel.panes}
         series={chartModel.series}
         theme={theme}
         fitKey={`${symbol}:${fitKey}`}
-        formatCrosshairValueLabel={formatCrosshairValueLabel}
         renderTooltip={renderTooltip}
         className="technical-native-chart min-h-[500px] w-full flex-1 lg:min-h-0"
       />

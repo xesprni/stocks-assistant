@@ -2,6 +2,7 @@ import {
   AXIS_WIDTH,
   CENTERED_RANGE_PADDING_RATIO,
   FLAT_VALUE_RANGE_RATIO,
+  MIN_INTRADAY_GAP_RATIO,
   MIN_VISIBLE_BARS,
   PANE_VERTICAL_PADDING,
   RANGE_PADDING_RATIO,
@@ -52,18 +53,22 @@ export function panDeltaBars(deltaPixels: number, spacing: number, mode: Pointer
 }
 
 export function paddedBounds(layout: PaneLayout) {
-  const padding = Math.min(PANE_VERTICAL_PADDING, Math.max(2, layout.height * 0.05));
+  const plotHeight = layout.height - layout.legendHeight;
+  const padding = layout.legendHeight
+    ? Math.min(PANE_VERTICAL_PADDING, plotHeight / 4)
+    : Math.min(PANE_VERTICAL_PADDING, Math.max(2, plotHeight * 0.05));
   return {
-    top: layout.y + padding,
+    top: layout.y + layout.legendHeight + padding,
     bottom: layout.y + layout.height - padding,
-    height: Math.max(1, layout.height - padding * 2),
+    height: Math.max(1, plotHeight - padding * 2),
   };
 }
 
 export function buildPaneLayouts(width: number, height: number, panes: NativeChartPane[]) {
   const safePanes = panes.length > 0 ? panes : [{ id: "main", heightWeight: 1 }];
   const axisWidth = Math.min(AXIS_WIDTH, Math.max(54, width * 0.22));
-  const plotWidth = Math.max(1, width - axisWidth);
+  const leftAxisWidth = safePanes.some((pane) => pane.intraday) ? axisWidth : 0;
+  const plotWidth = Math.max(1, width - axisWidth - leftAxisWidth);
   const paneHeight = Math.max(1, height - TIME_AXIS_HEIGHT);
   const totalWeight = safePanes.reduce((sum, pane) => sum + Math.max(0.1, pane.heightWeight), 0);
   let y = 0;
@@ -73,13 +78,17 @@ export function buildPaneLayouts(width: number, height: number, panes: NativeCha
     const layout = {
       id: pane.id,
       label: pane.label,
-      x: 0,
+      x: leftAxisWidth,
       y,
       width: plotWidth,
       height: Math.max(1, h),
-      axisX: plotWidth,
+      legendHeight: leftAxisWidth ? Math.min(plotWidth < 230 ? 34 : 20, h * 0.4) : 0,
+      axisX: leftAxisWidth + plotWidth,
       axisWidth,
+      intraday: pane.intraday,
       centerValue: pane.centerValue,
+      zeroBased: pane.zeroBased,
+      valueAxis: pane.valueAxis,
     };
     y += layout.height;
     return layout;
@@ -152,7 +161,7 @@ export function paneValueRange(series: CachedSeries[], paneId: string, from: num
     min = Math.min(min, range.min);
     max = Math.max(max, range.max);
   }
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: 0, max: 1 };
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
   return { min, max };
 }
 
@@ -187,14 +196,34 @@ export function symmetricRange(
 
 export function visiblePaneRange(
   series: CachedSeries[],
-  pane: { id: string; centerValue?: number },
+  pane: Pick<NativeChartPane, "id" | "centerValue" | "intraday" | "valueAxis" | "zeroBased">,
   from: number,
   to: number,
 ) {
-  const rawRange = paneValueRange(series, pane.id, from, to);
-  return pane.centerValue != null && Number.isFinite(pane.centerValue)
-    ? symmetricRange(rawRange, pane.centerValue)
-    : paddedRange(rawRange);
+  if (pane.valueAxis) return pane.valueAxis.range;
+  let rawRange = paneValueRange(series, pane.id, from, to);
+  // 放大到尚未交易的分钟时，沿用当日实价刻度。
+  if (!rawRange && pane.intraday) {
+    rawRange = paneValueRange(series, pane.id, 0, (series[0]?.points.length ?? 0) - 1);
+  }
+  rawRange ??= { min: 0, max: 1 };
+  if (pane.zeroBased) return { min: 0, max: rawRange.max || 1 };
+  if (!pane.intraday) {
+    return pane.centerValue != null && Number.isFinite(pane.centerValue)
+      ? symmetricRange(rawRange, pane.centerValue)
+      : paddedRange(rawRange);
+  }
+  const close = pane.intraday.previousClose;
+  if (close != null) {
+    // 昨收附近保留对称刻度。若单边缺口大于可见振幅且超过昨收的 1%，按实际走势取景。
+    const gap = Math.max(rawRange.min - close, close - rawRange.max);
+    if (gap <= Math.max(rawRange.max - rawRange.min, close * MIN_INTRADAY_GAP_RATIO)) {
+      const centered = symmetricRange(rawRange, close);
+      if (centered.min >= 0) return centered;
+    }
+  }
+  const range = paddedRange(rawRange);
+  return { min: Math.max(0, range.min), max: range.max };
 }
 
 export function valueToY(value: number, range: { min: number; max: number }, layout: PaneLayout) {

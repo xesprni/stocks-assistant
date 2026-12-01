@@ -79,7 +79,7 @@ app/
 
 ### 核心流程
 
-**认证与权限**：除健康检查、初始化、登录、刷新令牌、退出登录、MCP OAuth callback 外，`/api/*` 默认需要 Bearer JWT。权限通过 `require_permissions(...)` 控制，角色和权限定义在 `app/core/app_store.py`。
+**认证与权限**：除健康检查、初始化、登录、刷新令牌、退出登录，以及 MCP 和长桥 OAuth 的浏览器回调外，`/api/*` 默认需要 Bearer JWT。长桥授权由已登录用户发起，浏览器回调通过一次性 state 绑定原作用域，后端使用 PKCE 换取 Token，并在提交前复核权限。权限通过 `require_permissions(...)` 控制，角色和权限定义在 `app/core/app_store.py`。
 
 **Agent 对话**：用户消息进入 `/api/v1/agent/chat` 或 `/api/v1/agent/stream` 后，每次请求创建新的 `Agent` 实例；会话历史由 `app/core/session` 持久化。`AgentStreamExecutor` 多轮循环调用 LLM、解析 tool calls、执行工具、把工具结果返回 LLM，直到无工具调用或达到 `agent_max_steps`。SSE 会过滤私有推理，只暴露状态、工具、子 Agent 和最终消息等公开事件。
 

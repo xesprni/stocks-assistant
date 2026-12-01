@@ -8,6 +8,7 @@ import { ToggleRow } from "@/components/common/ToggleRow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { AppLanguage } from "@/i18n";
 import { formatTemplate, i18n } from "@/i18n";
@@ -77,9 +78,11 @@ export function SubAgentsPage({
 }) {
   const common = i18n[language].common;
   const copy = i18n[language].subagents;
-  const [roles, setRoles] = useState<Record<string, SubAgentRoleConfig>>({});
-  const [form, setForm] = useState<SubAgentRoleForm>(emptySubAgentRoleForm);
-  const [selectedName, setSelectedName] = useState("");
+  const roles = useMemo(() => Object.fromEntries(
+    Object.entries(config?.multi_agent_roles ?? {}).map(([name, role]) => [name, normalizeSubAgentRole(role)]),
+  ), [config?.multi_agent_roles]);
+  const [draftRole, setForm] = useState<SubAgentRoleForm | null>(null);
+  const [selectedId, setSelectedName] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolInfo[]>([]);
   const [enabled, setEnabled] = useState(true);
   const [maxParallel, setMaxParallel] = useState(3);
@@ -96,19 +99,15 @@ export function SubAgentsPage({
 
   const dangerousTools = config?.multi_agent_dangerous_tools ?? ["bash", "write_file", "scheduler", "watchlist", "portfolio"];
   const roleNames = Object.keys(roles).sort();
+  const selectedName = selectedId === "" || (selectedId && roleNames.includes(selectedId))
+    ? selectedId : roleNames[0] ?? "";
   const selectedRole = selectedName ? roles[selectedName] : undefined;
+  const form = draftRole ?? (selectedRole ? roleToForm(selectedName, selectedRole) : emptySubAgentRoleForm);
+  const templates = config?.multi_agent_role_templates ?? {};
   const hasUnsavedNameChange = selectedName && form.name.trim() !== selectedName;
 
   useEffect(() => {
     if (!config) return;
-    const normalized: Record<string, SubAgentRoleConfig> = {};
-    for (const [name, role] of Object.entries(config.multi_agent_roles ?? {})) {
-      normalized[name] = normalizeSubAgentRole(role);
-    }
-    setRoles(normalized);
-    const firstName = Object.keys(normalized).sort()[0] ?? "";
-    setSelectedName(firstName);
-    setForm(firstName ? roleToForm(firstName, normalized[firstName]) : emptySubAgentRoleForm);
     setEnabled(config.multi_agent_enabled);
     setMaxParallel(config.multi_agent_max_parallel_agents);
     setMaxTasksPerBatch(config.multi_agent_max_tasks_per_batch ?? 12);
@@ -127,13 +126,13 @@ export function SubAgentsPage({
 
   function selectRole(name: string) {
     setSelectedName(name);
-    setForm(roleToForm(name, roles[name]));
+    setForm(null);
     setMessage("");
     setError("");
   }
 
   function patchForm(patch: Partial<SubAgentRoleForm>) {
-    setForm((current) => ({ ...current, ...patch }));
+    setForm((current) => ({ ...(current ?? form), ...patch }));
   }
 
   function handleNewRole() {
@@ -187,6 +186,7 @@ export function SubAgentsPage({
     const name = form.name.trim();
     if (!name) return copy.missingName;
     if (!/^[A-Za-z0-9_-]+$/.test(name)) return copy.badName;
+    if (name !== selectedName && roleNames.includes(name)) return copy.nameInUse;
     if (!form.description.trim()) return copy.missingDescription;
     if (!form.system_prompt.trim()) return copy.missingPrompt;
     if (form.tool_allowlist.includes("delegate_agent")) return copy.blockedDelegate;
@@ -229,9 +229,8 @@ export function SubAgentsPage({
         multi_agent_max_depth: Number(maxDepth),
         multi_agent_roles: nextRoles,
       });
-      setRoles(next.multi_agent_roles);
       setSelectedName(name);
-      setForm(roleToForm(name, next.multi_agent_roles[name]));
+      setForm(null);
       onSaved(next);
       setMessage(copy.savedMessage);
     } catch (err) {
@@ -257,10 +256,9 @@ export function SubAgentsPage({
     setError("");
     try {
       const next = await saveConfig({ multi_agent_roles: nextRoles });
-      setRoles(next.multi_agent_roles);
       const firstName = Object.keys(next.multi_agent_roles).sort()[0] ?? "";
       setSelectedName(firstName);
-      setForm(firstName ? roleToForm(firstName, next.multi_agent_roles[firstName]) : emptySubAgentRoleForm);
+      setForm(null);
       onSaved(next);
       setMessage(copy.deletedMessage);
     } catch (err) {
@@ -336,6 +334,22 @@ export function SubAgentsPage({
                   {copy.add}
                 </Button>
               </div>
+              {Object.keys(templates).length > 0 ? (
+                <Select
+                  aria-label={copy.addFromTemplate}
+                  placeholder={copy.addFromTemplate}
+                  value=""
+                  options={Object.keys(templates).map((name) => ({
+                    value: name, label: name === "image_specialist" ? copy.imageSpecialist : name,
+                  }))}
+                  onValueChange={(name) => {
+                    setSelectedName("");
+                    setForm(roleToForm(name, templates[name]));
+                    setMessage(copy.newMessage);
+                    setError("");
+                  }}
+                />
+              ) : null}
 
               <div className="space-y-2">
                 {roleNames.map((name) => {
@@ -424,6 +438,17 @@ export function SubAgentsPage({
                     placeholder={copy.promptPlaceholder}
                   />
                 </Field>
+                {form.tool_allowlist.some((name) => name === "generate_image" || name === "ocr_image") ? (
+                  <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md bg-muted/40 p-3 text-xs">
+                    {form.tool_allowlist.includes("generate_image") ? (
+                      <span>{i18n[language].config.imageGenerationSection} · {config.image_generation_model || copy.modelMissing}</span>
+                    ) : null}
+                    {form.tool_allowlist.includes("ocr_image") ? (
+                      <span>OCR · {config.ocr_model || copy.modelMissing}</span>
+                    ) : null}
+                    <Button size="sm" variant="outline" onClick={onOpenConfig}>{copy.configureModels}</Button>
+                  </div>
+                ) : null}
               </div>
 
               <div className="rounded-md border border-border/80 bg-background/50 p-4">

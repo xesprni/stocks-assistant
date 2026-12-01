@@ -16,9 +16,36 @@ export default {
   "refreshing": "刷新中",
   "stale": "可能过期",
   "chartLabel": "打开图表 {row_symbol}",
+  "backToMovers": "返回自选异动",
+  "shortcuts": {
+    "label": "个股详情",
+    "chart": "技术图表",
+    "financials": "财务报表",
+    "news": "相关新闻",
+    "position": "我的持仓"
+  },
   "highLowLabel": "高/低",
   "turnoverLabel": "成交额",
   "volumeLabel": "成交量",
+  "marketTurnover": {
+    "title": "市场成交额",
+    "market": "成交额市场",
+    "currencies": { "USD": "美元", "HKD": "港元", "CNY": "人民币" },
+    "amountColumn": "成交额（{currency}）",
+    "latest": "最新交易日",
+    "sessions": "近 {count} 个交易日",
+    "tradeDate": "交易日",
+    "dailyData": "每日市场成交额",
+    "loadingHistory": "正在加载更早的交易日",
+    "scope": {
+      "US": "美国股票交易所及场外交易报告设施合计",
+      "HK": "港交所主板及 GEM 收市合计，含 ETF、权证等",
+      "CN": "同花顺全 A，覆盖上海、深圳和北京市场"
+    },
+    "empty": "该市场暂无已发布的成交额。",
+    "failed": "市场成交额暂时无法读取，将自动重试。",
+    "cached": "刷新失败，显示上次数据"
+  },
   "chartRanges": {
     "1D": "1天",
     "5D": "5天",
@@ -38,6 +65,17 @@ export default {
   },
   "previousLabel": "上一页自选",
   "nextLabel": "下一页自选",
+  "previousIndices": "上一组指数",
+  "nextIndices": "下一组指数",
+  "tracked": "共 {count} 只",
+  "sortOrder": { "movers": "按涨跌幅绝对值", "gainers": "涨幅优先", "losers": "跌幅优先", "active": "按交易活跃度" },
+  "intradayRange": "日内最低价至最高价",
+  "breadth": { "title": "所列指数涨跌分布", "up": "上涨", "flat": "平盘", "down": "下跌" },
+  "pulse": {
+    "valuation": "市场估值", "lastReading": "上次官方读数",
+    "temperature": "温度", "sentiment": "市场情绪",
+    "unavailable": "长桥暂未提供该市场的温度", "loadFailed": "暂时无法读取长桥市场温度，将自动重试。"
+  },
   "portfolio": {
     "marketValue": "持仓市值",
     "cost": "成本",
@@ -63,6 +101,17 @@ export default {
   },
   "rating": {
     "title": "机构评级",
+    "details": "评级明细",
+    "lowTarget": "最低目标价",
+    "highTarget": "最高目标价",
+    "analysts": "覆盖分析师",
+    "industry": "所属行业",
+    "strongBuy": "强烈买入",
+    "strongSell": "强烈卖出",
+    "unknown": "暂无评级",
+    "over": "跑赢大市",
+    "under": "跑输大市",
+    "noOpinion": "无评级意见",
     "recommend": "共识",
     "target": "目标价",
     "change": "变化",
@@ -72,6 +121,21 @@ export default {
     "sell": "卖出"
   },
   "emptyLabel": "暂无记录",
+  "records": {
+    "filing": "公告",
+    "synopsis": "公告摘要",
+    "attachment": "附件 {number}",
+    "attachments": "{count} 个附件",
+    "recordDate": "股权登记日",
+    "payDate": "派付日",
+    "dateType": "日期类型",
+    "timezone": "时区",
+    "delay": "延期说明",
+    "event": "相关直播",
+    "start": "直播开始时间",
+    "showMore": "查看其余 {count} 条",
+    "collapse": "收起列表"
+  },
   "ex": "除权",
   "pay": "派付",
   "insights": {

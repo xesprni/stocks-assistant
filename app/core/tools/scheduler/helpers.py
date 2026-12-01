@@ -64,6 +64,7 @@ def run_to_response(run: dict[str, Any] | TaskRunResponse) -> TaskRunResponse:
         ended_at=run.get("ended_at"),
         duration_ms=int(run.get("duration_ms", 0) or 0),
         output_preview=run.get("output_preview", ""),
+        rendered_images=run.get("rendered_images", []),
         error=run.get("error"),
     )
 

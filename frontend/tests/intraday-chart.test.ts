@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buildIntradayChartModel, buildIntradayTimeline } from "../src/components/charts/intraday-model";
+import { formatIntradayPrice, formatTimeLabel, intradayPercentLabel } from "../src/components/charts/native/format";
+import { cacheSeries, visiblePaneRange } from "../src/components/charts/native/geometry";
+import type { NativeChartTheme } from "../src/components/charts/native/types";
+import { mergeIntradayBars, parseIntraday } from "../src/components/charts/technical-data";
+
+const theme: NativeChartTheme = {
+  background: "white", text: "black", mutedText: "gray", border: "gray", grid: "gray",
+  crosshair: "gray", axisBackground: "white", up: "green", down: "red", blue: "blue",
+  orange: "orange", purple: "purple", yellow: "yellow",
+};
+const open = Date.parse("2026-11-30T09:30:00-05:00") / 1000;
+function samples(prices: number[]) {
+  return prices.map((price, i) => ({ time: open + i * 60, price, avg_price: price, volume: 100 }));
+}
+function rangeFor(prices: number[], close: number | null, from = 0) {
+  const bars = samples(prices);
+  const model = buildIntradayChartModel(bars, theme, close);
+  return visiblePaneRange(cacheSeries(bars.map((b) => b.time), model.series), model.panes[0], from, bars.length - 1);
+}
+
+test("both gap directions fit the visible prices and keep the previous close as percentage base", () => {
+  const close = 119.5;
+  const up = rangeFor([close, 125.58, 128.89, 127.41], close, 1);
+  assert.ok(up.min > close && up.min < 125.58 && up.max > 128.89 && up.max - up.min < 4);
+  const down = rangeFor([107.2, 108.7, 107.9], close);
+  assert.ok(down.max < close && down.max > 108.7 && down.min < 107.2 && down.max - down.min < 2);
+  assert.equal(intradayPercentLabel(127.41, close), "+6.62%");
+  assert.equal(intradayPercentLabel(107.9, close), "-9.71%");
+  assert.equal(intradayPercentLabel(close, close), "0.00%");
+  assert.equal(intradayPercentLabel(127.41, null), null);
+});
+
+test("near-close prices stay symmetric, a flat gap is legible, and a missing average stays blank", () => {
+  const near = rangeFor([99.8, 100.3], 100);
+  assert.equal((near.min + near.max) / 2, 100);
+  const flat = rangeFor([125], 100);
+  assert.ok(flat.min > 100 && flat.min < 125 && flat.max > 125);
+  const penny = rangeFor([0.0061, 0.0063], null);
+  assert.notEqual(formatIntradayPrice(penny.min), formatIntradayPrice(penny.max));
+  const rows = ["127.4", "0", "bad", "128"].map((price, i) => ({
+    price, timestamp: open + i * 60, avg_price: i === 3 ? "125" : "0", volume: "1", turnover: price,
+  }));
+  const bars = parseIntraday([...rows, { ...rows[0], price: "127.41" }]);
+  assert.equal(bars.length, 2);
+  assert.equal(bars[0].price, 127.41);
+  const model = buildIntradayChartModel(bars, theme, 119.5);
+  const lines = cacheSeries(bars.map((b) => b.time), model.series);
+  const avg = lines.find((s) => s.id === "avg");
+  assert.ok(avg?.type === "line");
+  assert.equal(avg.points[0], null);
+  const range = visiblePaneRange(lines, model.panes[0], 0, 1);
+  assert.ok(range.min > 119.5 && range.min < 125 && range.max > 128);
+});
+
+test("the session clock reserves untraded minutes, skips lunch and preserves real timestamps", () => {
+  const close = open + 390 * 60;
+  const bars = samples([126.62, 127.41]);
+  const session = { time_zone: "America/New_York", periods: [{ opens_at: open, closes_at: close }] };
+  const { times, sessionAxis } = buildIntradayTimeline(bars, session);
+  assert.equal(times.length, 391);
+  assert.deepEqual(sessionAxis?.ticks.map((t) => formatTimeLabel(t, true, session.time_zone)), ["09:30", "12:00", "16:00"]);
+  const model = buildIntradayChartModel(bars, theme, 119.5);
+  const cached = cacheSeries(times, model.series);
+  assert.ok(cached.every((line) => line.points.slice(2).every((p) => p == null)));
+  assert.deepEqual(visiblePaneRange(cached, model.panes[0], 100, 150), visiblePaneRange(cached, model.panes[0], 0, 1));
+  const lunch = { ...session, periods: [
+    { opens_at: open, closes_at: open + 150 * 60 }, { opens_at: open + 210 * 60, closes_at: close },
+  ] };
+  const split = buildIntradayTimeline(bars, lunch);
+  assert.equal(split.times[150], open + 150 * 60);
+  assert.equal(split.times[151], open + 210 * 60);
+  const short = buildIntradayTimeline(bars, { ...session, periods: [{ opens_at: open, closes_at: open + 210 * 60 }] });
+  assert.equal(short.times.length, 211);
+  assert.deepEqual(buildIntradayTimeline(bars).times, bars.map((bar) => bar.time));
+  const late = { ...bars[1], time: open + 5 * 3600 };
+  assert.equal(mergeIntradayBars(bars, [late], session.time_zone).bars.length, 3);
+  assert.equal(mergeIntradayBars(bars, [{ ...late, time: open + 86400 }], session.time_zone).bars.length, 1);
+});

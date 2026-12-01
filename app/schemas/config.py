@@ -7,6 +7,10 @@ from pydantic import Field, field_validator
 from app.constants.configuration import (
     DEFAULT_APP_THEME_COLOR,
     DEFAULT_AUTH_MAX_DEVICES_PER_USER,
+    DEFAULT_LLM_API_BASE,
+    DEFAULT_LLM_MAX_OUTPUT_TOKENS,
+    DEFAULT_LLM_REASONING_EFFORT,
+    DEFAULT_LLM_TOOL_CHOICE,
     DEFAULT_MCP_TOOL_TIMEOUT_SECONDS,
     DEFAULT_MEMORY_CURATOR_MIN_CONFIDENCE,
     DEFAULT_MEMORY_CURATOR_MIN_IMPORTANCE,
@@ -26,8 +30,18 @@ from app.constants.configuration import (
     ThemeColor,
 )
 from app.constants.notifications import TELEGRAM_MESSAGE_LIMIT
+from app.core.llm.model_defaults import normalize_reasoning_effort
 from app.schemas.base import AppModel as BaseModel
 from app.schemas.notifications import TelegramPhotos
+
+
+class SubAgentRoleTemplate(BaseModel):
+    description: str
+    system_prompt: str
+    tool_allowlist: list[str]
+    max_steps: int
+    allow_dangerous_tools: bool
+    allow_all_mcp_tools: bool
 
 
 class AppConfig(BaseModel):
@@ -43,10 +57,10 @@ class AppConfig(BaseModel):
     llm_codex_auth_file: str = ""
     llm_codex_api_base: str = ""
     llm_codex_model: str = ""
-    llm_temperature: float = 0.0
-    llm_max_output_tokens: int = 0
-    llm_reasoning_effort: str = "medium"
-    llm_tool_choice: str = "auto"
+    llm_temperature: float | None = None
+    llm_max_output_tokens: int = DEFAULT_LLM_MAX_OUTPUT_TOKENS
+    llm_reasoning_effort: str = DEFAULT_LLM_REASONING_EFFORT
+    llm_tool_choice: str = DEFAULT_LLM_TOOL_CHOICE
     has_codex_oauth: bool = False
     codex_oauth_account_id_masked: str = ""
     codex_oauth_error: str = ""
@@ -65,6 +79,15 @@ class AppConfig(BaseModel):
     embedding_codex_oauth_error: str = ""
     embedding_api_key_masked: str = ""
     has_embedding_api_key: bool = False
+
+    image_generation_api_base: str = DEFAULT_LLM_API_BASE
+    image_generation_model: str = ""
+    image_generation_api_key_masked: str = ""
+    has_image_generation_api_key: bool = False
+    ocr_api_base: str = DEFAULT_LLM_API_BASE
+    ocr_model: str = ""
+    ocr_api_key_masked: str = ""
+    has_ocr_api_key: bool = False
 
     workspace_dir: str
     app_language: str = "zh"
@@ -97,6 +120,7 @@ class AppConfig(BaseModel):
     multi_agent_max_depth: int = Field(default=1, ge=0, le=1)
     multi_agent_dangerous_tools: list[str] = Field(default_factory=list)
     multi_agent_roles: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    multi_agent_role_templates: dict[str, SubAgentRoleTemplate] = Field(default_factory=dict)
 
     knowledge_enabled: bool
     memory_enabled: bool
@@ -164,6 +188,13 @@ class ConfigUpdate(BaseModel):
     embedding_codex_api_base: str | None = None
     embedding_codex_model: str | None = None
 
+    image_generation_api_base: str | None = None
+    image_generation_api_key: str | None = None
+    image_generation_model: str | None = None
+    ocr_api_base: str | None = None
+    ocr_api_key: str | None = None
+    ocr_model: str | None = None
+
     workspace_dir: str | None = None
     app_language: str | None = None
     app_theme_color: ThemeColor | None = None
@@ -171,7 +202,7 @@ class ConfigUpdate(BaseModel):
         default=None, ge=1, le=MAX_AUTH_MAX_DEVICES_PER_USER
     )
     agent_max_steps: int | None = None
-    agent_max_context_tokens: int | None = None
+    agent_max_context_tokens: int | None = Field(default=None, ge=0)
     agent_max_context_turns: int | None = None
     agent_tool_allowlist: list[str] | None = None
     agent_allow_all_mcp_tools: bool | None = None
@@ -226,12 +257,7 @@ class ConfigUpdate(BaseModel):
     @field_validator("llm_reasoning_effort", mode="before")
     @classmethod
     def validate_llm_reasoning_effort(cls, value: Any) -> str | None:
-        if value is None:
-            return value
-        normalized = str(value or "medium").strip().lower().replace("-", "_")
-        if normalized in {"minimal", "low", "medium", "high"}:
-            return normalized
-        return "medium"
+        return normalize_reasoning_effort(value) if value is not None else None
 
     @field_validator("llm_tool_choice", mode="before")
     @classmethod

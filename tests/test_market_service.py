@@ -1,10 +1,15 @@
 import json
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
+from zoneinfo import ZoneInfo
 
+from app.constants.longbridge import API_RATE_LIMIT_CODE, TOKEN_EXPIRED_CODE
+from app.constants.market import TEMPERATURE_RETRY_DELAYS_SECONDS, TEMPERATURE_RETRY_JITTER_SECONDS
+from app.core.market.errors import LongbridgeTokenExpiredError, LongbridgeUnavailableError
 from app.core.market.service import MarketService
 from app.core.serialization import to_payload
 
@@ -182,6 +187,203 @@ class FakeMarketService(MarketService):
 
 
 class MarketServiceConfigTest(unittest.TestCase):
+    def test_intraday_chart_uses_exchange_day_and_sessions_only_on_first_load_or_rollover(self):
+        zone = ZoneInfo("America/New_York")
+        opening = datetime(2026, 11, 27, 9, 30, tzinfo=zone)
+        closing = opening.replace(hour=13, minute=0)
+        bar = SimpleNamespace(timestamp=opening, price="127.410", avg_price="127.461")
+        pre = SimpleNamespace(
+            trade_session="TradeSession.Pre", begin_time=time(4), end_time=time(9, 30)
+        )
+        regular = SimpleNamespace(
+            trade_session="TradeSession.Intraday",
+            begin_time=opening.time(),
+            end_time=closing.time(),
+        )
+        ctx = Mock()
+        ctx.quote.return_value = [SimpleNamespace(prev_close="119.500")]
+        ctx.intraday.return_value = [bar]
+        ctx.trading_session.return_value = [
+            SimpleNamespace(market="Market.HK", trade_sessions=[regular]),
+            SimpleNamespace(market="Market.US", trade_sessions=[pre, regular]),
+        ]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("app.core.market.longbridge_data.datetime", wraps=datetime) as clock,
+        ):
+            service = FakeMarketService(tmp, ctx)
+            clock.now.return_value = opening
+            first = service.get_intraday("SKHY.US", include_session=True)
+            self.assertEqual(first.prev_close, "119.500")
+            self.assertEqual(first.session.time_zone, zone.key)
+            self.assertEqual(
+                [(p.opens_at, p.closes_at) for p in first.session.periods],
+                [(int(opening.timestamp()), int(closing.timestamp()))],
+            )
+            ctx.trading_session.assert_called_once_with()
+            update = service.get_intraday(
+                "SKHY.US", since=int(opening.timestamp()), include_session=True
+            )
+            self.assertIsNone(update.session)
+            self.assertEqual(update.bars[0].price, "127.410")
+            self.assertIsNone(service.get_intraday("SKHY.US").session)
+            ctx.trading_session.assert_called_once_with()
+
+            ctx.trading_session.side_effect = RuntimeError("schedule unavailable")
+            rollover = service.get_intraday(
+                "SKHY.US",
+                since=int((opening - timedelta(days=1)).timestamp()),
+                include_session=True,
+            )
+            self.assertEqual(rollover.session.periods, [])
+            self.assertEqual(rollover.bars, first.bars)
+            clock.now.return_value = opening + timedelta(days=1)
+            stale = service.get_intraday("SKHY.US", include_session=True)
+            self.assertEqual(stale.session.periods, [])
+            self.assertEqual(ctx.trading_session.call_count, 2)
+
+    def test_temperature_normalizes_cn_and_preserves_source_timestamp_and_zero(self):
+        quote = FakeQuoteContext()
+        settings = SimpleNamespace(app_language="zh")
+        when = 1796021701
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("app.core.market.longbridge_data.create_http_client") as factory,
+        ):
+            service = FakeMarketService(tmp, quote)
+            for market, field, value in (
+                ("CN", "updated_at", when),
+                (" cn ", "updated_at", str(when)),
+                ("SH", "timestamp", when),
+                ("sz", "timestamp", str(when)),
+                ("A", "updated_at", when),
+            ):
+                factory.return_value.request.return_value = {
+                    "temperature": 0,
+                    "valuation": 12,
+                    "sentiment": 0,
+                    "description": None,
+                    field: value,
+                }
+                result = service.get_market_temperature(market, settings=settings)
+                factory.assert_called_with(settings)
+                factory.return_value.request.assert_called_with(
+                    "GET",
+                    "/v1/quote/market_temperature?market=CN",
+                    headers={"Accept-Language": "zh-CN"},
+                )
+                self.assertEqual(
+                    (result.market, result.source, result.temperature), ("CN", "longbridge", 0)
+                )
+                self.assertEqual(
+                    (result.valuation, result.sentiment, result.updated_at),
+                    (12, 0, when),
+                )
+            for market in ("eu", "Crypto"):
+                with self.assertRaises(ValueError):
+                    service.get_market_temperature(market)
+            self.assertEqual(quote.requested_symbols, [])
+
+    def test_temperature_uses_only_official_readings_for_hk_and_cn(self):
+        quote = FakeQuoteContext()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("app.core.market.longbridge_data.create_http_client") as factory,
+        ):
+            service = FakeMarketService(tmp, quote)
+            request = factory.return_value.request
+            for market, temperature, valuation, sentiment in (
+                ("HK", 55, 38, 73),
+                ("CN", 61, 67, 56),
+            ):
+                with self.subTest(market=market):
+                    request.side_effect = None
+                    request.return_value = {
+                        "temperature": temperature,
+                        "valuation": valuation,
+                        "sentiment": sentiment,
+                        "description": "适中且保持稳定",
+                        "updated_at": "1796044806",
+                    }
+                    result = service.get_market_temperature(market.lower())
+                    self.assertEqual((result.source, result.market), ("longbridge", market))
+                    self.assertEqual(
+                        request.call_args.args[1], f"/v1/quote/market_temperature?market={market}"
+                    )
+                    self.assertEqual(
+                        (result.temperature, result.valuation, result.sentiment),
+                        (temperature, valuation, sentiment),
+                    )
+                    self.assertEqual(result.updated_at, 1796044806)
+
+                    for empty in (None, {}, {"temperature": None}):
+                        request.return_value = empty
+                        self.assertIsNone(service.get_market_temperature(market).temperature)
+                    for bad_score in (-1, 101):
+                        request.return_value = {"temperature": bad_score}
+                        with self.assertRaises(LongbridgeUnavailableError):
+                            service.get_market_temperature(market)
+                    request.side_effect = RuntimeError("upstream unavailable")
+                    with self.assertRaises(LongbridgeUnavailableError):
+                        service.get_market_temperature(market)
+                    self.assertEqual(quote.requested_symbols, [])
+
+    def test_temperature_retries_rate_limit_within_a_bound_and_preserves_auth_errors(self):
+        class OpenAPIError(Exception):
+            def __init__(self, code):
+                self.code = code
+
+        limited = OpenAPIError(API_RATE_LIMIT_CODE)
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("app.core.market.longbridge_data.create_http_client") as factory,
+            patch("app.core.market.longbridge_data.sleep") as wait,
+        ):
+            service = FakeMarketService(tmp, FakeQuoteContext())
+            request = factory.return_value.request
+            request.side_effect = [limited, {"temperature": 61, "updated_at": "1796044806"}]
+            result = service.get_market_temperature("CN")
+            self.assertEqual((result.temperature, result.source), (61, "longbridge"))
+            self.assertEqual(request.call_count, 2)
+            self.assertEqual(request.call_args_list[0], request.call_args_list[1])
+            wait.assert_called_once()
+
+            request.reset_mock()
+            wait.reset_mock()
+            request.side_effect = limited
+            with self.assertRaises(LongbridgeUnavailableError):
+                service.get_market_temperature("HK")
+            self.assertEqual(request.call_count, 1 + len(TEMPERATURE_RETRY_DELAYS_SECONDS))
+            for call, delay in zip(
+                wait.call_args_list, TEMPERATURE_RETRY_DELAYS_SECONDS, strict=True
+            ):
+                self.assertGreaterEqual(call.args[0], delay)
+                self.assertLessEqual(call.args[0], delay + TEMPERATURE_RETRY_JITTER_SECONDS)
+
+            request.reset_mock()
+            wait.reset_mock()
+            request.side_effect = OpenAPIError(TOKEN_EXPIRED_CODE)
+            with self.assertRaises(LongbridgeTokenExpiredError):
+                service.get_market_temperature("HK")
+            request.assert_called_once()
+            wait.assert_not_called()
+
+    def test_capital_flow_omits_missing_samples_and_preserves_exact_zero(self):
+        quote = FakeQuoteContext()
+        quote.capital_flow = Mock(
+            return_value=[
+                SimpleNamespace(timestamp=4, inflow="0.000"),
+                SimpleNamespace(timestamp=None, inflow="10"),
+                SimpleNamespace(timestamp=1, inflow=None),
+                SimpleNamespace(timestamp=2, inflow="-123456789012345.6789"),
+            ]
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            result = FakeMarketService(tmp, quote).get_capital_flow("00700.hk")
+        quote.capital_flow.assert_called_once_with("700.HK")
+        self.assertEqual([p.inflow for p in result.lines], ["-123456789012345.6789", "0.000"])
+        self.assertEqual(result.total, 2)
+
     def test_get_config_normalizes_legacy_hk_index_symbols(self):
         with tempfile.TemporaryDirectory() as tmp:
             config_path = Path(tmp) / "market_config.json"
@@ -230,6 +432,35 @@ class MarketServiceConfigTest(unittest.TestCase):
             saved["indices"], [{"symbol": "HSI.HK", "name": "恒生指数", "enabled": True}]
         )
         self.assertEqual(stored, saved)
+
+    def test_retired_dashboard_index_is_omitted_from_config_and_quote_requests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            quotes = FakeQuoteContext()
+            service = FakeMarketService(tmp, quotes)
+            defaults = service.get_config()
+            legacy = {
+                "indices": [
+                    {"symbol": " .sox.us ", "name": "费半"},
+                    {"symbol": ".IXIC.US", "name": "纳指", "enabled": False},
+                    "HSI.HK",
+                    "SOX.US",
+                ],
+                "refresh_interval": 30,
+            }
+            service.config_repository.save(legacy)
+            config = service.get_config()
+            self.assertEqual(
+                [(row.symbol, row.enabled) for row in config.indices],
+                [(".IXIC.US", False), ("HSI.HK", True)],
+            )
+            self.assertEqual(config.refresh_interval, 30)
+            service.get_index_quotes()
+            self.assertEqual(quotes.requested_symbols, ["HSI.HK"])
+            self.assertEqual(service.save_config(legacy), config)
+            self.assertEqual(service.config_repository.load(), config.model_dump())
+
+            self.assertEqual(service.save_config({"indices": [".SOX.US"]}), defaults)
+            self.assertEqual(service.get_config(), defaults)
 
     def test_fetch_quotes_normalizes_legacy_symbols_and_metadata_maps(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -2,6 +2,7 @@ import { catalogsFor } from "@/i18n";
 import { Clock, History, Loader2, Pencil, Play, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { RenderImagePreview } from "@/components/RenderImagePreview";
 import type { ConfirmFn } from "@/components/common/ConfirmDialog";
 import { Field } from "@/components/common/Field";
 import { SideDrawer } from "@/components/common/SideDrawer";
@@ -15,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { AppLanguage } from "@/i18n";
 import { formatTemplate, i18n } from "@/i18n";
 import { createSchedulerTask, deleteSchedulerTask, listSchedulerTaskRuns, listSchedulerTasks, runSchedulerTaskNow, toggleSchedulerTask, updateSchedulerTask } from "@/lib/api";
+import { parseRenderedImages } from "@/lib/rendered-images";
 import { MAX_TELEGRAM_PHOTOS, parseTelegramPhotos } from "@/lib/telegram";
 import { cn } from "@/lib/utils";
 import type { SchedulerTask, SchedulerTaskRun } from "@/types/app";
@@ -22,6 +24,20 @@ import type { SchedulerTask, SchedulerTaskRun } from "@/types/app";
 // ── Scheduler Page ──────────────────────────────────────────────────────────
 
 const schedulerPageCopy = catalogsFor("scheduler");
+
+function RunImages({ run, language }: { run: SchedulerTaskRun; language: AppLanguage }) {
+  const [open, setOpen] = useState(false);
+  const images = parseRenderedImages(run.rendered_images);
+  if (!images.length) return null;
+  return (
+    <details className="mt-2" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-xs text-primary">
+        {formatTemplate(schedulerPageCopy[language].runImages, { count: images.length })}
+      </summary>
+      {open ? images.map((image) => <RenderImagePreview key={image.artifact_id} artifact={image} language={language} />) : null}
+    </details>
+  );
+}
 
 const cronTemplateValues = ["* * * * *", "*/5 * * * *", "*/30 * * * *", "0 * * * *", "0 9 * * *", "0 9 * * 1-5", "0 18 * * *", "0 22 * * *"];
 
@@ -378,6 +394,7 @@ export function SchedulerPage({ confirmAction, language, telegramEnabled }: { co
                             ) : (
                               <p className="mt-1 text-xs text-muted-foreground">{copy.noOutput}</p>
                             )}
+                            <RunImages run={run} language={language} />
                           </div>
                         ))}
                       </div>

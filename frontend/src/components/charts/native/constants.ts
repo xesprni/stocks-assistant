@@ -10,6 +10,8 @@ export const RANGE_PADDING_RATIO = 0.035;
 
 export const CENTERED_RANGE_PADDING_RATIO = 0.025;
 
+export const MIN_INTRADAY_GAP_RATIO = 0.01;
+
 export const FLAT_VALUE_RANGE_RATIO = 0.0005;
 
 export const EDGE_LOAD_THRESHOLD = 4;

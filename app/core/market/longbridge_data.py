@@ -2,27 +2,34 @@
 
 from __future__ import annotations
 
-import contextlib
-from datetime import date, datetime
+import logging
+from datetime import date, datetime, time
+from random import uniform
+from time import sleep
 from typing import Any
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
+from app.constants.longbridge import API_RATE_LIMIT_CODE
 from app.constants.market import (
     DEFAULT_CANDLESTICK_COUNT,
     DEFAULT_TECHNICAL_BAR_COUNT,
     DEFAULT_TECHNICAL_SERIES_LIMIT,
     DEFAULT_TRADE_COUNT,
-    FALLBACK_MARKET_INDICES,
+    INTRADAY_MARKETS,
+    MARKET_TEMPERATURE_PATH,
     MAX_CANDLESTICK_COUNT,
     MAX_TRADE_COUNT,
-    TEMPERATURE_CHANGE_MULTIPLIER,
-    TEMPERATURE_COOL,
-    TEMPERATURE_HOT,
-    TEMPERATURE_MAX,
-    TEMPERATURE_NEUTRAL,
-    TEMPERATURE_STABLE,
-    TEMPERATURE_WARM,
+    TEMPERATURE_MARKETS,
+    TEMPERATURE_RETRY_DELAYS_SECONDS,
+    TEMPERATURE_RETRY_JITTER_SECONDS,
 )
-from app.core.market.errors import LongbridgeUnavailableError
+from app.core.market.errors import (
+    LongbridgeUnavailableError,
+    longbridge_error_code,
+    raise_if_token_expired,
+)
+from app.core.market.longbridge_context import content_language, create_http_client
 from app.core.market.technical_indicators import calculate_technical_indicators
 from app.core.market.utils import (
     canonical_symbol,
@@ -38,6 +45,9 @@ from app.schemas.market import (
     CapitalFlowItem,
     CapitalFlowResponse,
     IntradayItem,
+    IntradayPeriod,
+    IntradaySession,
+    LongbridgeTemperatureReading,
     MarketTemperatureResponse,
 )
 from app.schemas.market_data import (
@@ -58,6 +68,8 @@ from app.schemas.market_data import (
     Trades,
     TradingDays,
 )
+
+logger = logging.getLogger("stocks-assistant.market")
 
 
 class LongbridgeMarketDataMixin:
@@ -189,6 +201,8 @@ class LongbridgeMarketDataMixin:
         since: int | None = None,
         trade_sessions: str | None = None,
         settings: Any = None,
+        *,
+        include_session: bool = False,
     ) -> Intraday:
         """拉取今日分时数据。"""
         symbol = canonical_symbol(symbol)
@@ -208,13 +222,53 @@ class LongbridgeMarketDataMixin:
         prev_close = self._fetch_prev_close(ctx, symbol)
         if since is not None:
             bars = [bar for bar in bars if int(bar.timestamp) >= since]
+        session = None
+        if include_session and bars:
+            last_timestamp = max(bar.timestamp for bar in bars)
+            session = self._intraday_session(ctx, symbol, last_timestamp, since)
         return Intraday(
             source="Longbridge QuoteContext.intraday",
             symbol=symbol,
             trade_sessions=trade_sessions_name,
             prev_close=prev_close,
+            session=session,
             bars=bars,
         )
+
+    def _intraday_session(
+        self, ctx: Any, symbol: str, last_timestamp: int, since: int | None
+    ) -> IntradaySession | None:
+        venue = INTRADAY_MARKETS.get(symbol.rpartition(".")[2])
+        if venue is None:
+            return None
+        market, time_zone = venue
+        zone = ZoneInfo(time_zone)
+        day = datetime.fromtimestamp(last_timestamp, zone).date()
+        # SDK 只提供各市场当日时段，不能套用到假日返回的上一交易日。日内轮询沿用首包时段。
+        if since is not None and since >= datetime.combine(day, time.min, zone).timestamp():
+            return None
+        observed = IntradaySession(time_zone=time_zone, periods=[])
+        if day != datetime.now(zone).date():
+            return observed
+        try:
+            sessions = next(
+                (s.trade_sessions for s in ctx.trading_session() if enum_name(s.market) == market),
+                [],
+            )
+            periods = [
+                IntradayPeriod(
+                    opens_at=int(datetime.combine(day, item.begin_time, zone).timestamp()),
+                    closes_at=int(datetime.combine(day, item.end_time, zone).timestamp()),
+                )
+                for item in sessions
+                if enum_name(item.trade_session) == "Intraday" and item.begin_time < item.end_time
+            ]
+            periods.sort(key=lambda period: period.opens_at)
+        except Exception:
+            # 时段是图表附加信息；获取失败时仍交付已取得的真实分时数据。
+            logger.debug("Intraday session unavailable for %s", symbol, exc_info=True)
+            return observed
+        return IntradaySession(time_zone=time_zone, periods=periods)
 
     def get_capital_flow(self, symbol: str, settings: Any = None) -> CapitalFlowResponse:
         """拉取标的当日资金净流入时序。"""
@@ -230,7 +284,7 @@ class LongbridgeMarketDataMixin:
 
         # Longbridge 返回的是盘中资金净流入曲线；按时间排序后前端和工具都能稳定消费。
         lines = sorted(
-            (self._serialize_capital_flow_line(item) for item in raw),
+            (line for item in raw if (line := self._serialize_capital_flow_line(item)) is not None),
             key=lambda item: item.timestamp,
         )
         return CapitalFlowResponse(
@@ -379,120 +433,57 @@ class LongbridgeMarketDataMixin:
             series=calculation.series,
         )
 
-    # 各市场主要指数，用于 market_temperature API 无数据时回退估算
-
     def get_market_temperature(
         self, market: str = "US", settings: Any = None
     ) -> MarketTemperatureResponse:
-        """获取市场温度。market: US / HK / CN
-
-        优先使用 Longbridge market_temperature API；若该接口对某些市场（如 CN）无数据，
-        则基于主要指数涨跌幅估算市场温度作为回退。
-        """
-        try:
-            from longbridge.openapi import Market
-        except ImportError as exc:
-            raise LongbridgeUnavailableError("Longbridge SDK is not installed") from exc
-
-        market_map = {"US": Market.US, "HK": Market.HK, "CN": Market.CN}
-        lb_market = market_map.get(market, Market.US)
-        ctx = self._quote_context(settings=settings)
-
-        # 先尝试 Longbridge 官方市场温度接口
-        api_data: MarketTemperatureResponse | None = None
-        try:
-            resp = ctx.market_temperature(lb_market)
-            api_data = MarketTemperatureResponse(
-                market=market,
-                temperature=getattr(resp, "temperature", None),
-                description=getattr(resp, "description", ""),
-                sentiment=getattr(resp, "sentiment", None),
-                updated_at=getattr(resp, "updated_at", None),
-            )
-        except Exception:
-            api_data = None
-
-        # API 返回了有效温度 → 直接使用
-        if api_data and api_data.temperature is not None:
-            return api_data
-
-        # API 无数据 → 基于主要指数涨跌幅回退估算
-        fallback = self._compute_fallback_temperature(market, settings=settings)
-        if fallback.temperature is not None:
-            return fallback
-
-        # 回退也失败时返回原始 API 数据（可能含 null 字段），保证响应结构一致
-        if api_data is not None:
-            return api_data
-        raise LongbridgeUnavailableError(f"Market temperature data is not available for {market}")
-
-    def _compute_fallback_temperature(
-        self, market: str, settings: Any = None
-    ) -> MarketTemperatureResponse:
-        """基于主要指数涨跌幅估算市场温度（回退方案）。
-
-        当 Longbridge market_temperature API 对某市场（典型为 CN）无数据时调用。
-        拉取该市场核心指数实时报价，取加权平均涨跌幅映射到 0-100 温度区间。
-        """
-        indices = FALLBACK_MARKET_INDICES.get(market)
-        if not indices:
-            return MarketTemperatureResponse(
-                market=market, temperature=None, description="", sentiment=None, updated_at=None
-            )
-
-        try:
-            quotes_data = self.get_realtime_quotes(indices, settings=settings)
-        except Exception:
-            return MarketTemperatureResponse(
-                market=market, temperature=None, description="", sentiment=None, updated_at=None
-            )
-
-        # 收集各指数涨跌幅（change_rate 格式如 "1.23%"）
-        change_rates: list[float] = []
-        for q in quotes_data.quotes:
-            cr_str = q.change_rate
-            if cr_str:
-                with contextlib.suppress(TypeError, ValueError):
-                    change_rates.append(float(str(cr_str).rstrip("%")))
-
-        if not change_rates:
-            return MarketTemperatureResponse(
-                market=market, temperature=None, description="", sentiment=None, updated_at=None
-            )
-
-        avg_cr = sum(change_rates) / len(change_rates)
-
-        # 涨跌幅映射到温度：0% → 50（中性），+3% → ~100（过热），-3% → ~0（冰点）
-        temperature = max(
-            0,
-            min(
-                TEMPERATURE_MAX, round(TEMPERATURE_NEUTRAL + avg_cr * TEMPERATURE_CHANGE_MULTIPLIER)
-            ),
-        )
-        sentiment = max(
-            0,
-            min(
-                TEMPERATURE_MAX, round(TEMPERATURE_NEUTRAL + avg_cr * TEMPERATURE_CHANGE_MULTIPLIER)
-            ),
-        )
-
-        if temperature >= TEMPERATURE_HOT:
-            desc = "市场情绪高涨"
-        elif temperature >= TEMPERATURE_WARM:
-            desc = "市场偏暖"
-        elif temperature >= TEMPERATURE_STABLE:
-            desc = "市场情绪平稳"
-        elif temperature >= TEMPERATURE_COOL:
-            desc = "市场偏冷"
-        else:
-            desc = "市场情绪低迷"
-
+        """读取长桥发布的市场温度及其估值、情绪和更新时间。"""
+        _, market = self._longbridge_market(market)
+        if market not in TEMPERATURE_MARKETS:
+            raise ValueError("market must be one of: US, HK, CN, SG")
+        client = create_http_client(settings)
+        query = urlencode({"market": market})
+        language = "en" if content_language(settings) == "en" else "zh-CN"
+        delays = iter(TEMPERATURE_RETRY_DELAYS_SECONDS)
+        while True:
+            try:
+                # 5.6.1 的强类型接口只接受字符串时间，直接解析原始 data 可兼容整数时间。
+                raw = client.request(
+                    "GET",
+                    f"{MARKET_TEMPERATURE_PATH}?{query}",
+                    headers={"Accept-Language": language},
+                )
+                resp = LongbridgeTemperatureReading.model_validate({} if raw is None else raw)
+                break
+            except Exception as exc:
+                code = longbridge_error_code(exc)
+                delay = next(delays, None) if code == API_RATE_LIMIT_CODE else None
+                if delay is not None:
+                    # 三个市场共用接口秒级配额。等窗口结束，错开多个标签页的重试。
+                    wait = delay + uniform(0, TEMPERATURE_RETRY_JITTER_SECONDS)
+                    logger.info(
+                        "长桥市场温度限流，%.2f 秒后重试 market=%s code=%s", wait, market, code
+                    )
+                    sleep(wait)
+                    continue
+                logger.warning(
+                    "长桥市场温度读取失败 market=%s error=%s code=%s",
+                    market,
+                    type(exc).__name__,
+                    code,
+                )
+                raise_if_token_expired(exc)
+                raise LongbridgeUnavailableError(
+                    f"Longbridge market temperature is unavailable ({market})"
+                ) from exc
+        if resp.temperature is None:
+            logger.info("长桥尚未提供市场温度 market=%s", market)
         return MarketTemperatureResponse(
             market=market,
-            temperature=temperature,
-            description=f"{desc}（基于指数涨跌幅估算）",
-            sentiment=sentiment,
-            updated_at=int(datetime.now().timestamp()),
+            temperature=resp.temperature,
+            description=resp.description or "",
+            valuation=resp.valuation,
+            sentiment=resp.sentiment,
+            updated_at=resp.updated_at,
         )
 
     def _longbridge_period(self, period: str):
@@ -756,11 +747,12 @@ class LongbridgeMarketDataMixin:
             avg_price=stringify(getattr(item, "avg_price", None)) or "0",
         )
 
-    def _serialize_capital_flow_line(self, item: Any) -> CapitalFlowItem:
-        return CapitalFlowItem(
-            timestamp=timestamp(getattr(item, "timestamp", None)) or 0,
-            inflow=stringify(getattr(item, "inflow", None)) or "0",
-        )
+    def _serialize_capital_flow_line(self, item: Any) -> CapitalFlowItem | None:
+        when = timestamp(getattr(item, "timestamp", None))
+        inflow = stringify(getattr(item, "inflow", None))
+        if not when or inflow in (None, ""):
+            return None
+        return CapitalFlowItem(timestamp=when, inflow=inflow)
 
     def _serialize_trade(self, item: Any) -> Trade:
         return Trade(

@@ -1,7 +1,9 @@
 export default {
   "title": "AI Chat",
-  "greeting": "{name}, hello. Ask me any financial question",
-  "greetingAnonymous": "Hello. Ask me any financial question",
+  "greeting": "What are you researching today, {name}?",
+  "greetingAnonymous": "What are you researching today?",
+  "watchlistPrompt": "Summarize my watchlist movers",
+  "indicesPrompt": "Review the major indices",
   "exploreTitle": "Explore",
   "explorePortfolio": "Analyze portfolio",
   "fullscreen": "Fullscreen",

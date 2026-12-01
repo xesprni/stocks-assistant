@@ -11,6 +11,7 @@ from app.constants.market import (
 from app.constants.market import (
     DEFAULT_INDICES as DEFAULT_INDICES,
 )
+from app.constants.market import RETIRED_DASHBOARD_INDEX_SYMBOLS
 from app.core.market.config_repository import MarketConfigRepository
 from app.core.market.errors import LongbridgeUnavailableError
 from app.core.market.longbridge_data import LongbridgeMarketDataMixin
@@ -53,14 +54,16 @@ def _normalize_config(config: Any) -> MarketDashboardConfig:
     if not isinstance(config, dict):
         return _default_config()
 
-    normalized = _default_config().model_dump()
+    default_config = _default_config()
+    normalized = default_config.model_dump()
     normalized.update(config)
 
-    indices = normalized.get("indices") or DEFAULT_INDICES
+    # 长桥不提供费半行情。先过滤旧配置，这样只选过费半时也会沿用首页默认列表。
+    configured = map(_normalize_index_config, config.get("indices") or [])
+    indices = [item for item in configured if item.symbol not in RETIRED_DASHBOARD_INDEX_SYMBOLS]
     seen: set[str] = set()
     normalized_indices = []
-    for index in indices:
-        item = _normalize_index_config(index)
+    for item in indices or default_config.indices:
         symbol = item.symbol
         # 配置文件可能来自旧版本或手工编辑，保存/读取时顺手去掉空 symbol 和重复项。
         if not symbol or symbol in seen:

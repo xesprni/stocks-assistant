@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drawLinePath, drawPaneLegend } from "../src/components/charts/native/drawing";
-import { buildPaneLayouts, cacheSeries, createXMapper, visiblePaneRange } from "../src/components/charts/native/geometry";
+import { buildPaneLayouts, cacheSeries, createXMapper, valueToY, visiblePaneRange } from "../src/components/charts/native/geometry";
+import { buildIntradayChartModel } from "../src/components/charts/intraday-model";
 import { buildKLineChartModel } from "../src/components/charts/kline-model";
 import { MA_PERIODS } from "../src/components/charts/technical-settings";
 import type { NativeChartTheme } from "../src/components/charts/native/types";
@@ -18,15 +19,69 @@ const series = cacheSeries(bars.map((bar) => bar.time), model.series);
 function canvasProbe() {
   const text: { value: string; x: number; y: number; width: number }[] = [];
   const points: { x: number; y: number }[] = [];
+  const curves: { startControlY: number; endControlY: number; x: number; y: number }[] = [];
   const ctx = {
     save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, stroke() {}, setLineDash() {}, fillRect() {},
     measureText: (value: string) => ({ width: value.length * 6 }),
     fillText(value: string, x: number, y: number) { text.push({ value, x, y, width: value.length * 6 }); },
     moveTo(x: number, y: number) { points.push({ x, y }); },
     lineTo(x: number, y: number) { points.push({ x, y }); },
+    bezierCurveTo(_x1: number, startControlY: number, _x2: number, endControlY: number, x: number, y: number) {
+      curves.push({ startControlY, endControlY, x, y });
+    },
   } as unknown as CanvasRenderingContext2D;
-  return { ctx, text, points };
+  return { ctx, text, points, curves };
 }
+
+test("smooth intraday lines pass through every sample and preserve peaks, troughs and flats", () => {
+  const samples = [102, 108, 108, 94, 103, 105, 101].map((price, index) => ({
+    time: 9 * index, price, volume: 100, avg_price: (price + 100) / 2,
+  }));
+  const chart = buildIntradayChartModel(samples, theme);
+  const series = cacheSeries(samples.map((bar) => bar.time), chart.series);
+  const layout = buildPaneLayouts(360, 220, chart.panes)[0];
+  const { indexToX } = createXMapper(layout, { from: 0, to: samples.length - 1 });
+  const range = visiblePaneRange(series, layout, 0, samples.length - 1);
+
+  for (const id of ["price", "avg"]) {
+    const line = series.find((item) => item.id === id);
+    assert.ok(line?.type === "line");
+    const ys = samples.map((bar) => valueToY(id === "price" ? bar.price : bar.avg_price, range, layout));
+    const { ctx, points, curves } = canvasProbe();
+    drawLinePath(ctx, layout, range, indexToX, line, 0, samples.length - 1);
+    assert.deepEqual(points, [{ x: indexToX(0), y: ys[0] }]);
+    assert.equal(curves.length, samples.length - 1);
+    curves.forEach(({ startControlY, endControlY, x, y }, index) => {
+      assert.equal(x, indexToX(index + 1));
+      assert.equal(y, ys[index + 1]);
+      const min = Math.min(ys[index], y);
+      const max = Math.max(ys[index], y);
+      assert.ok([startControlY, endControlY].every((control) => control >= min && control <= max));
+      if (index > 0) {
+        const leftSlope = ys[index] - curves[index - 1].endControlY;
+        assert.ok(Math.abs(startControlY - ys[index] - leftSlope) < 1e-9, "smooth tangent at the shared point");
+      }
+    });
+    const cropped = canvasProbe();
+    drawLinePath(cropped.ctx, layout, range, indexToX, line, 2, 4);
+    assert.deepEqual(cropped.curves, curves.slice(2, 4));
+  }
+});
+
+test("smooth paths restart at missing samples and mark isolated points", () => {
+  const times = [0, 1, 2, 3, 4, 5, 6];
+  const [line] = cacheSeries(times, [{
+    type: "line", smooth: true, id: "flow", paneId: "flow",
+    data: [0, 1, 3, 5, 6].map((time) => ({ time, value: time - 3 })),
+  }]);
+  assert.ok(line.type === "line");
+  const layout = buildPaneLayouts(300, 150, [{ id: "flow", heightWeight: 1 }])[0];
+  const { ctx, points, curves } = canvasProbe();
+  drawLinePath(ctx, layout, { min: -3, max: 3 }, (index) => index, line, 0, 6);
+  assert.deepEqual(curves.map(({ x }) => x), [1, 6]);
+  assert.deepEqual(points.map(({ x }) => x), [0, 3, 3, 5]);
+  assert.equal(ctx.lineCap, "round");
+});
 
 test("mobile crosshair legends keep all six MA values and OHLC metrics within the price pane", () => {
   for (const width of [294, 358, 363, 634]) {

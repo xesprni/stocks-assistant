@@ -1,12 +1,12 @@
 import { ConfigChoiceCard, ConfigField as Field } from "@/components/config/ConfigForm";
 import { ConfigSection } from "@/components/config/ConfigSection";
-import { CODEX_DEFAULT_MODEL, CODEX_OAUTH_API_BASE } from "@/components/config/settings-model";
+import { CODEX_DEFAULT_MODEL, CODEX_OAUTH_API_BASE, OPENAI_API_BASE } from "@/components/config/settings-model";
 import type { ConfigPageState } from "@/components/config/useSettings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TabsContent } from "@/components/ui/tabs";
-import { Cpu, Database, KeyRound, TerminalSquare } from "lucide-react";
+import { Cpu, Database, ImagePlus, KeyRound, ScanText, TerminalSquare } from "lucide-react";
 
 type Props = Pick<ConfigPageState, "copy" | "isCodexOAuth" | "selectLlmProvider" | "patchDraft" | "draft" | "isEmbeddingCodexOAuth" | "selectEmbeddingProvider"> & { draft: NonNullable<ConfigPageState["draft"]> };
 
@@ -191,5 +191,29 @@ export function SettingsModel({ copy, isCodexOAuth, selectLlmProvider, patchDraf
         )}
       </div>
     </ConfigSection>
+    {(["image_generation", "ocr"] as const).map((kind) => (
+      <ConfigSection
+        key={kind}
+        title={kind === "ocr" ? copy.ocrSection : copy.imageGenerationSection}
+        description={kind === "ocr" ? copy.ocrSectionHint : copy.imageGenerationSectionHint}
+        icon={kind === "ocr" ? <ScanText className="size-4 text-secondary" /> : <ImagePlus className="size-4 text-primary" />}
+      >
+        <div className="grid items-start gap-x-5 gap-y-5 md:grid-cols-2">
+          <Field className="md:col-span-2" label={copy.imageModelApiBase}>
+            <Input placeholder={OPENAI_API_BASE} value={draft[`${kind}_api_base`]}
+              onChange={(event) => patchDraft({ [`${kind}_api_base`]: event.target.value })} />
+          </Field>
+          <Field label={copy.imageModelName}>
+            <Input value={draft[`${kind}_model`]} placeholder={copy.imageModelPlaceholder}
+              onChange={(event) => patchDraft({ [`${kind}_model`]: event.target.value })} />
+          </Field>
+          <Field label={copy.imageModelApiKey}>
+            <Input type="password" autoComplete="new-password" value={draft[`${kind}_api_key`]}
+              placeholder={draft[`${kind}_api_key_masked`] || copy.imageModelKeyPlaceholder}
+              onChange={(event) => patchDraft({ [`${kind}_api_key`]: event.target.value })} />
+          </Field>
+        </div>
+      </ConfigSection>
+    ))}
   </TabsContent>);
 }

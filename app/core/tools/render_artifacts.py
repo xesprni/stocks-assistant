@@ -1,11 +1,33 @@
 """Resolve private rendering artifacts without exposing arbitrary workspace files."""
 
+import tempfile
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from re import fullmatch
 
 from app.constants.rendering import (
     _IMAGE_FILES as _IMAGE_FILES,
 )
+from app.core.tools.paths import resolve_workspace_path
+
+
+@contextmanager
+def new_image_artifact(workspace: Path) -> Iterator[tuple[Path, Path]]:
+    """给制图和生图提供相同的私有产物路径；文件全部写完后一次发布。"""
+    for directory in (workspace / "artifacts", workspace / "artifacts/renderings"):
+        if directory.is_symlink():
+            raise ValueError(
+                "Rendering directories cannot be symbolic links outside workspace or inside it"
+            )
+    base = resolve_workspace_path(workspace, "artifacts/renderings")
+    base.mkdir(parents=True, exist_ok=True)
+    final_dir = base / uuid.uuid4().hex
+    with tempfile.TemporaryDirectory(prefix=".render-", dir=base) as scratch:
+        work = Path(scratch)
+        yield work, final_dir
+        work.rename(final_dir)
 
 
 def rendered_image_path(workspace_dir: str, artifact_id: str, filename: str) -> Path:

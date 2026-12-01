@@ -1,9 +1,11 @@
 export default {
   "title": "AI 对话",
-  "greeting": "{name}，您好！您可以向我咨询任何金融问题",
-  "greetingAnonymous": "您好！您可以向我咨询任何金融问题",
+  "greeting": "{name}，今天想研究什么？",
+  "greetingAnonymous": "今天想研究什么？",
   "exploreTitle": "探索可能性",
   "explorePortfolio": "分析持仓列表",
+  "watchlistPrompt": "梳理自选股的涨跌异动",
+  "indicesPrompt": "回顾主要指数的表现",
   "fullscreen": "全屏",
   "promptDock": "Prompt Dock",
   "quickInput": "快捷输入",

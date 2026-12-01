@@ -257,7 +257,7 @@ function SecuritySidebar({
         )}
       </div>
 
-      <div className="min-h-0 flex-1 p-3 lg:overflow-y-auto">
+      <div className="min-h-0 flex-1 p-3 lg:overflow-y-auto" data-history-scroll="newsSymbols">
         {sourceMode === "watchlist" ? (
           <div className="space-y-2">
             {isLoadingWatchlist ? (
@@ -333,7 +333,7 @@ function SecurityNewsList({
         <Badge variant="muted">{news.length}</Badge>
       </div>
 
-      <div className="min-h-0 flex-1 p-3 lg:overflow-y-auto">
+      <div className="min-h-0 flex-1 p-3 lg:overflow-y-auto" data-history-scroll="stories">
         {message ? (
           <div className="finance-soft-state mb-3 rounded-md border border-border/80 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
             {message}

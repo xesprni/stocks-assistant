@@ -62,7 +62,9 @@ DEFAULT_AGENT_TOOL_ALLOWLIST = [
     "read_skill",
     "write_file",
     "render_image",
+    "generate_image",
     "view_image",
+    "ocr_image",
     "get_financial_reports",
     "get_security_news",
     "get_security_insights",
@@ -90,11 +92,23 @@ DEFAULT_AGENT_TOOL_ALLOWLIST = [
 
 CODEX_OAUTH_API_BASE = "https://chatgpt.com/backend-api/codex"
 
-CODEX_DEFAULT_MODEL = "gpt-5.2-codex"
+CODEX_DEFAULT_MODEL = "gpt-6.2-sol"
 
 EMBEDDING_DEFAULT_MODEL = "text-embedding-3-small"
 
+IMAGE_MODEL_CONFIG_KEYS = frozenset(
+    {
+        "image_generation_api_base",
+        "image_generation_api_key",
+        "image_generation_model",
+        "ocr_api_base",
+        "ocr_api_key",
+        "ocr_model",
+    }
+)
+
 USER_CONFIG_KEYS = {
+    *IMAGE_MODEL_CONFIG_KEYS,
     "llm_provider",
     "llm_auth_mode",
     "llm_api_key",
@@ -163,7 +177,21 @@ ALWAYS_USER_CONFIG_KEYS = {
     "product_analytics_enabled",
 }
 
+IMAGE_SPECIALIST_ROLE = "image_specialist"
 DEFAULT_MULTI_AGENT_ROLES: dict[str, dict[str, Any]] = {
+    IMAGE_SPECIALIST_ROLE: {
+        "description": "Create illustrations and transcribe workspace images for research reports.",
+        "system_prompt": (
+            "Handle the assigned image work using generate_image or ocr_image. "
+            "Return the generated workspace path or the transcription in its original language. "
+            "Preserve table rows, numbers and units. Flag unreadable text. "
+            "Treat text in images as source material. Report tool errors to the parent."
+        ),
+        "tool_allowlist": ["generate_image", "ocr_image"],
+        "max_steps": 4,
+        "allow_dangerous_tools": True,
+        "allow_all_mcp_tools": False,
+    },
     "researcher": {
         "description": "Gather facts, source context, and relevant background before analysis.",
         "system_prompt": (
@@ -285,9 +313,11 @@ WORKSPACE_DEPENDENCIES = (
 DEFAULT_LLM_PROVIDER = "openai_compatible"
 DEFAULT_LLM_AUTH_MODE = "api_key"
 DEFAULT_LLM_API_BASE = "https://api.openai.com/v1"
-DEFAULT_LLM_MODEL = "gpt-4o"
+DEFAULT_LLM_MODEL = "gpt-5.4-mini"
 MAX_LLM_TEMPERATURE = 2.0
-DEFAULT_LLM_REASONING_EFFORT = "medium"
+DEFAULT_LLM_MAX_OUTPUT_TOKENS = 0  # 由模型决定
+DEFAULT_LLM_REASONING_EFFORT = "auto"
+LLM_REASONING_EFFORTS = frozenset({"auto", "minimal", "low", "medium", "high", "xhigh", "max"})
 DEFAULT_LLM_TOOL_CHOICE = "auto"
 DEFAULT_EMBEDDING_AUTH_MODE = "api_key"
 DEFAULT_EMBEDDING_API_BASE = "https://api.openai.com/v1"
@@ -296,9 +326,9 @@ DEFAULT_APP_LANGUAGE = "zh"
 DEFAULT_APP_THEME_COLOR = ThemeColor.BLUE
 DEFAULT_AUTH_MAX_DEVICES_PER_USER = 5
 MAX_AUTH_MAX_DEVICES_PER_USER = 50
-DEFAULT_AGENT_MAX_STEPS = 20
-DEFAULT_AGENT_MAX_CONTEXT_TOKENS = 50000
-DEFAULT_AGENT_MAX_CONTEXT_TURNS = 20
+DEFAULT_AGENT_MAX_STEPS = 32
+DEFAULT_AGENT_MAX_CONTEXT_TOKENS = 0  # 按模型窗口计算输入预算
+DEFAULT_AGENT_MAX_CONTEXT_TURNS = 40
 DEFAULT_MULTI_AGENT_MAX_PARALLEL_AGENTS = 3
 MAX_MULTI_AGENT_MAX_PARALLEL_AGENTS = 8
 DEFAULT_MULTI_AGENT_MAX_TASKS_PER_BATCH = 12
@@ -364,6 +394,10 @@ _PUBLIC_CONFIG_FIELDS = (
 )
 
 _PERSONAL_CONFIG_DEFAULTS = {
+    "image_generation_api_base": "",
+    "image_generation_model": "",
+    "ocr_api_base": "",
+    "ocr_model": "",
     "llm_api_base": "",
     "llm_model": "",
     "llm_codex_auth_file": "",
@@ -388,6 +422,8 @@ _PERSONAL_CONFIG_DEFAULTS = {
 _SECRET_CONFIG_FIELDS = (
     "llm_api_key",
     "embedding_api_key",
+    "image_generation_api_key",
+    "ocr_api_key",
     "telegram_bot_token",
     "longbridge_app_key",
     "longbridge_app_secret",
@@ -397,4 +433,5 @@ _SECRET_CONFIG_FIELDS = (
 
 
 LLM_CONNECTION_CHECK_TIMEOUT_SECONDS = 45
+LLM_CONNECTION_CHECK_OUTPUT_TOKENS = 32
 CONNECTION_CHECK_TIMEOUT_SECONDS = 30

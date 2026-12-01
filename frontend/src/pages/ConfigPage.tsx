@@ -129,7 +129,7 @@ export function ConfigPage(props: ConfigPageProps) {
                 </button>
               </div>
             </aside>
-            <div className="min-h-0 min-w-0 px-4 py-6 sm:px-6 lg:overflow-y-auto lg:px-8">
+            <div className="min-h-0 min-w-0 px-4 py-6 sm:px-6 lg:overflow-y-auto lg:px-8" data-history-scroll="settings">
               <div className="mx-auto w-full max-w-[1080px]">
                 <div className="mb-6">
                   <h2 className="text-lg font-semibold tracking-tight">{activeSection?.label}</h2>

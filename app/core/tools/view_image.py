@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import io
 from pathlib import Path
 from typing import Any
 
@@ -13,8 +12,8 @@ from app.constants.tools import (
 from app.constants.tools import (
     MAX_IMAGE_PIXELS as MAX_IMAGE_PIXELS,
 )
+from app.core.rendering.raster import read_workspace_image
 from app.core.tools.base_tool import BaseTool, ToolResult
-from app.core.tools.paths import resolve_workspace_path
 
 
 class ViewImageTool(BaseTool):
@@ -43,41 +42,16 @@ class ViewImageTool(BaseTool):
         if not isinstance(path, str) or not path.strip():
             return ToolResult.fail("path must be a non-empty string")
         try:
-            from PIL import Image, UnidentifiedImageError
-        except ImportError:
-            return ToolResult.fail("Image viewing requires Pillow. Run: uv sync --extra rendering.")
-
-        try:
-            target = resolve_workspace_path(self.workspace_dir, path.strip())
-            if not target.is_file():
-                return ToolResult.fail("Image file not found")
-            # 先限制输入字节，再解码像素；不能把任意本地文件当作图片传给模型。
-            with target.open("rb") as handle:
-                data = handle.read(MAX_IMAGE_BYTES + 1)
-            if len(data) > MAX_IMAGE_BYTES:
-                return ToolResult.fail("Image exceeds the 20 MiB limit; view a rendered crop.")
-            with Image.open(io.BytesIO(data)) as picture:
-                image_format = picture.format
-                width, height = picture.size
-                if image_format not in {"PNG", "JPEG"}:
-                    return ToolResult.fail("Only PNG and JPEG images are supported")
-                if width * height > MAX_IMAGE_PIXELS:
-                    return ToolResult.fail("Image exceeds 50 million pixels; view a rendered crop.")
-                if getattr(picture, "n_frames", 1) != 1:
-                    return ToolResult.fail("Animated images are not supported")
-                picture.verify()
-            # verify 校验容器结构，load 确认像素可解码；始终发送原图，不插值放大。
-            with Image.open(io.BytesIO(data)) as picture:
-                picture.load()
-            mime_type = "image/png" if image_format == "PNG" else "image/jpeg"
-            relative_path = target.relative_to(self.workspace_dir).as_posix()
+            relative_path, image = read_workspace_image(
+                self.workspace_dir, path.strip(), MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS
+            )
             return ToolResult.success(
                 {
                     "path": relative_path,
-                    "mime_type": mime_type,
-                    "width": width,
-                    "height": height,
-                    "size_bytes": len(data),
+                    "mime_type": image.mime_type,
+                    "width": image.width,
+                    "height": image.height,
+                    "size_bytes": len(image.data),
                     "instruction": "Inspect the attached image visually before reporting findings.",
                 },
                 # 图片只沿模型私有通道传递，公共工具事件只保留上面的元数据。
@@ -88,12 +62,12 @@ class ViewImageTool(BaseTool):
                             "source_path": relative_path,
                             "source": {
                                 "type": "base64",
-                                "media_type": mime_type,
-                                "data": base64.b64encode(data).decode("ascii"),
+                                "media_type": image.mime_type,
+                                "data": base64.b64encode(image.data).decode("ascii"),
                             },
                         }
                     ]
                 },
             )
-        except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
+        except (OSError, RuntimeError, ValueError) as exc:
             return ToolResult.fail(f"Cannot view image: {exc}")

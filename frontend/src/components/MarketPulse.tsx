@@ -1,174 +1,103 @@
+import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Activity, CandlestickChart, Gauge, Loader2, Thermometer } from "lucide-react";
+
+import { useI18n } from "@/i18n/react";
 import { getMarketTemperature } from "@/lib/api";
+import { usePageViewState } from "@/lib/page-view";
 import type { MarketTemperature } from "@/types/app";
 
-const markets = [
-  { key: "US", label: "US", icon: "🇺🇸" },
-  { key: "HK", label: "HK", icon: "🇭🇰" },
-  { key: "CN", label: "CN", icon: "🇨🇳" },
-] as const;
+const markets = ["US", "HK", "CN"] as const;
+type Market = typeof markets[number];
+const marketTimeZones: Record<Market, string> = { US: "America/New_York", HK: "Asia/Hong_Kong", CN: "Asia/Shanghai" };
 
-function sentimentColor(val: number | null): string {
-  if (val === null) return "text-muted-foreground";
-  if (val >= 70) return "text-green-500";
-  if (val >= 40) return "text-yellow-500";
-  return "text-red-500";
+interface MarketReading {
+  reading?: MarketTemperature;
+  status: "ok" | "empty" | "failed";
 }
 
-function tempLabel(val: number | null): string {
-  if (val === null) return "--";
-  if (val >= 80) return "HOT";
-  if (val >= 50) return "WARM";
-  return "COLD";
-}
-
-export function MarketPulse() {
-  const [data, setData] = useState<Record<string, MarketTemperature | null>>({});
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [activeMarket, setActiveMarket] = useState<string>("US");
+export function MarketPulse({ refreshMs }: { refreshMs: number }) {
+  const { messages, number, date } = useI18n();
+  const labels = messages.dashboard;
+  const names = { US: labels.us, HK: labels.hk, CN: labels.aShare };
+  const [data, setData] = useState<Partial<Record<Market, MarketReading>>>({});
+  const [selected, setSelected] = usePageViewState<Market>("temperatureMarket", "US");
 
   useEffect(() => {
-    let cancelled = false;
-    async function fetchAll() {
-      setIsLoading(true);
-      setError(null);
-      const results: Record<string, MarketTemperature | null> = {};
-      await Promise.allSettled(
-        markets.map(async (m) => {
-          try {
-            results[m.key] = await getMarketTemperature(m.key);
-          } catch {
-            results[m.key] = null;
-          }
-        }),
-      );
-      if (!cancelled) {
-        setData(results);
-        const available = Object.values(results).some((item) => item?.temperature != null);
-        setError(available ? null : "market_unavailable");
-        setIsLoading(false);
+    const controller = new AbortController();
+    const pending = new Set<Market>();
+    async function load(market: Market) {
+      if (pending.has(market)) return;
+      pending.add(market);
+      let reading: MarketTemperature | undefined;
+      let status: MarketReading["status"] = "empty";
+      try {
+        const result = await getMarketTemperature(market, { signal: controller.signal, cache: "no-store" });
+        // 旧服务可能返回按指数涨跌幅换算的分数，不能用它替换该市场的官方读数。
+        if (result.market === market && result.source === "longbridge" && result.temperature != null) {
+          reading = result;
+          status = "ok";
+        }
+      } catch {
+        status = "failed";
       }
+      pending.delete(market);
+      if (controller.signal.aborted) return;
+      setData((previous) => ({
+        ...previous, [market]: { reading: reading ?? previous[market]?.reading, status },
+      }));
     }
-    fetchAll();
-    return () => { cancelled = true; };
-  }, []);
+    function refresh() {
+      if (!document.hidden) markets.forEach((market) => void load(market));
+    }
+    refresh();
+    const timer = window.setInterval(refresh, refreshMs);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [refreshMs]);
 
-  const active = data[activeMarket];
-  const hasData = active && active.temperature !== null;
-
-  if (error && !hasData) {
-    return (
-      <div className="overflow-hidden rounded-md bg-muted/20">
-        <div className="flex items-center justify-between border-b border-border/45 px-3 py-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <CandlestickChart className="size-4 text-primary" />
-            MARKET PULSE
-          </div>
-        </div>
-        <div className="grid h-32 place-items-center px-4 text-center">
-          <div>
-            <Thermometer className="mx-auto mb-2 size-6 text-muted-foreground" />
-            <p className="text-xs text-muted-foreground">Longbridge 未配置或不可用</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
+  const current = data[selected];
+  const reading = current?.reading;
+  const temperature = reading?.temperature;
   return (
-    <div className="overflow-hidden rounded-md bg-muted/20">
-      <div className="flex items-center justify-between border-b border-border/45 px-3 py-2">
-        <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-          <CandlestickChart className="size-4 text-primary" />
-          MARKET PULSE
-        </div>
-        {isLoading ? (
-          <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
-        ) : hasData ? (
-          <div className="flex items-center gap-1.5 text-xs text-primary">
-            <Activity className="size-3.5 animate-pulse" />
-            LIVE
-          </div>
-        ) : (
-          <div className="text-[10px] font-semibold text-muted-foreground">UNAVAILABLE</div>
-        )}
-      </div>
-
-      {/* Market tabs */}
-      <div className="flex border-b border-border/45">
-        {markets.map((m) => (
-          <button
-            key={m.key}
-            type="button"
-            className={`flex-1 px-2 py-1.5 text-xs font-medium transition-colors ${
-              activeMarket === m.key
-                ? "bg-primary/10 text-primary"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-            onClick={() => setActiveMarket(m.key)}
-          >
-            {m.icon} {m.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Main display */}
-      <div className="relative p-3">
-        <div className="absolute inset-0 [background-image:linear-gradient(var(--grid-line-soft)_1px,transparent_1px)] bg-[length:100%_28px]" />
-        <div className="relative flex items-center gap-4">
-          {/* Temperature gauge */}
-          <div className="flex flex-col items-center gap-1">
-            <div className="relative flex size-20 items-center justify-center rounded-full border-4 border-primary/20">
-              <span className="text-2xl font-bold text-primary">
-                {hasData ? active.temperature : "--"}
-              </span>
-            </div>
-            <span className="text-[10px] font-medium text-muted-foreground">
-              {hasData ? tempLabel(active.temperature) : "N/A"}
-            </span>
-          </div>
-
-          {/* Metrics */}
-          <div className="flex-1 space-y-3">
-            <div>
-              <p className="text-[10px] text-muted-foreground">Sentiment</p>
-              <div className="mt-0.5 flex items-center gap-2">
-                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-secondary transition-all"
-                    style={{ width: hasData && active.sentiment != null ? `${active.sentiment}%` : "0%" }}
-                  />
-                </div>
-                <span className={`text-xs font-semibold ${sentimentColor(active?.sentiment ?? null)}`}>
-                  {hasData && active.sentiment != null ? active.sentiment : "--"}
-                </span>
-              </div>
-            </div>
-            {hasData && active.description ? (
-              <p className="text-[10px] leading-4 text-muted-foreground">{active.description}</p>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom bar — mini sparkline for each market */}
-      <div className="flex items-center gap-1 border-t border-border/45 px-3 py-2">
-        <Gauge className="mb-1 size-4 text-muted-foreground" />
-        {markets.map((m) => {
-          const d = data[m.key];
-          const temp = d?.temperature;
+    <div className="market-pulse">
+      <div aria-label={labels.pulse.temperature} className="pulse-markets" role="group">
+        {markets.map((key) => {
+          const item = data[key];
           return (
-            <div key={m.key} className="flex-1 text-center">
-              <p className="text-[9px] text-muted-foreground">{m.label}</p>
-              <p className={`text-xs font-semibold ${temp != null ? (temp >= 50 ? "text-primary" : "text-red-500") : "text-muted-foreground"}`}>
-                {temp ?? "--"}
-              </p>
-            </div>
+            <button aria-pressed={selected === key} key={key} onClick={() => setSelected(key)} type="button">
+              <span>{names[key]}{item?.reading && item.status !== "ok" && ` · ${labels.pulse.lastReading}`}</span>
+              <strong>{item?.reading?.temperature ?? "—"}</strong>
+            </button>
           );
         })}
       </div>
+      {!current && <p className="pulse-state" role="status"><Loader2 className="size-4 animate-spin" />{messages.ui.common.loading}</p>}
+      {current && temperature == null && <p className="pulse-state">{current.status === "failed" ? labels.pulse.loadFailed : labels.pulse.unavailable}</p>}
+      {reading && temperature != null && (
+        <div className="pulse-detail">
+          <div className="pulse-caption">
+            <strong>{labels.pulse.temperature} {number(temperature)}</strong>
+            {reading.sentiment != null && <span>{labels.pulse.sentiment} <b>{number(reading.sentiment)}</b></span>}
+          </div>
+          <div aria-label={`${names[selected]} · ${labels.pulse.temperature}`} aria-valuemin={0} aria-valuemax={100}
+            aria-valuenow={temperature} className="pulse-ruler" role="meter">
+            <i style={{ left: `${Math.min(100, Math.max(0, temperature))}%` }} />
+          </div>
+          <div aria-hidden="true" className="pulse-axis"><span>0</span><span>50</span><span>100</span></div>
+          {reading.valuation != null && <p className="pulse-description">{labels.pulse.valuation} {number(reading.valuation)}</p>}
+          {reading.description && <p className="pulse-description">{reading.description}</p>}
+          <p className="pulse-description">
+            Longbridge{current.status !== "ok" && ` · ${labels.pulse.lastReading}`}
+            {reading.updated_at != null && <> · <time dateTime={new Date(reading.updated_at * 1000).toISOString()}>
+              {date(reading.updated_at * 1000, { timeZone: marketTimeZones[selected], month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short" })}
+            </time></>}
+          </p>
+        </div>
+      )}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { getNavigationGroups } from "@/components/shell/navigation";
 import { useChatRunController } from "@/hooks/useChatRunController";
 import { CHAT_AUTO_SCROLL_THRESHOLD, useConversations } from "@/hooks/useConversations";
 import { useMarketConfig } from "@/hooks/useMarketConfig";
+import { usePageHistory } from "@/hooks/usePageHistory";
 import { formatTemplate, getMessages, i18n, normalizeLanguage } from "@/i18n";
 import { I18nProvider } from "@/i18n/react";
 import {
@@ -21,11 +22,11 @@ import { createConfigAutosave, type ConfigSaveState } from "@/lib/config-autosav
 import { CONFIG_PAYLOAD_KEYS_BY_DRAFT_KEY, PERSONAL_CONFIG_PAYLOAD_KEYS } from "@/lib/config-fields";
 import { parseJsonObject } from "@/lib/json";
 import { readStoredText, readStoredValue, writeStoredBoolean, writeStoredValue } from "@/lib/local-storage";
-import { companyRouteFromPath, configTabFromPath, DEFAULT_PAGE_PERMISSION, normalizeRoutePath, pageFromPath, pathForCompany, pathForPage } from "@/lib/routes";
+import { PageViewContext } from "@/lib/page-view";
+import { companyRouteFromPath, DEFAULT_COMPANY_ROUTE, DEFAULT_PAGE_PERMISSION, pageFromPath, pathForCompany, pathForPage, type CompanyTab } from "@/lib/routes";
 import { effectiveTheme, isCompactChatViewport, isTheme, systemTheme } from "@/lib/shell-layout";
 import { useThemeColor } from "@/lib/theme-color";
 import { cn } from "@/lib/utils";
-import type { CompanyTab } from "@/pages/CompanyWorkspacePage";
 import type { ConfigTab } from "@/pages/ConfigPage";
 import type {
   AppConfig,
@@ -37,7 +38,7 @@ import {
   Loader2,
   ShieldCheck
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 const ChatPage = lazy(() => import("@/pages/ChatPage").then((module) => ({ default: module.ChatPage })));
 
@@ -106,14 +107,16 @@ function App() {
       </Suspense>
     );
   }
-  return <ConsoleApp key={auth.user.id} />;
+  return <ConsoleApp key={auth.user.id} userId={auth.user.id} />;
 }
 
-function ConsoleApp() {
+function ConsoleApp({ userId }: { userId: string }) {
   const auth = useAuth();
   const { showToast } = useToast();
-  const [page, setPage] = useState<Page>(() => pageFromPath(window.location.pathname));
-  const [companyRoute, setCompanyRoute] = useState(() => companyRouteFromPath(window.location.pathname) ?? { symbol: "AAPL.US", tab: "chart" as CompanyTab });
+  const mainContentRef = useRef<HTMLElement | null>(null);
+  const { navigate, visit } = usePageHistory(userId, mainContentRef);
+  const page = pageFromPath(visit.pathname);
+  const companyRoute = companyRouteFromPath(visit.pathname) ?? DEFAULT_COMPANY_ROUTE;
   const [selectedSymbol, setSelectedSymbol] = useState<string>("");
   const [theme, setTheme] = useState<Theme>(() => {
     const stored = readStoredValue("stocks-assistant-theme", ["system", "dark", "light"], "system");
@@ -132,16 +135,12 @@ function ConsoleApp() {
   const [dashboardChatExpanded, setDashboardChatExpanded] = useState(false);
   const [dashboardChatDrawerOpen, setDashboardChatDrawerOpen] = useState(false);
   const [dashboardChatFullscreen, setDashboardChatFullscreen] = useState(false);
-  const [configInitialTab, setConfigInitialTab] = useState<ConfigTab>(() => configTabFromPath(window.location.pathname) ?? "model");
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
-  const mainContentRef = useRef<HTMLElement | null>(null);
-  const previousPageRef = useRef<Page | null>(null);
   const shouldAutoScrollChatRef = useRef(true);
   const configAutosaveRef = useRef<ReturnType<typeof createConfigAutosave> | null>(null);
   const persistConfigRef = useRef(persistConfigChanges);
   persistConfigRef.current = persistConfigChanges;
-  const routeReadyRef = useRef(false);
   const chatHistory = useConversations();
   const confirmDialog = useConfirmDialog();
   const language = normalizeLanguage(draft?.app_language ?? config?.app_language);
@@ -180,36 +179,9 @@ function ConsoleApp() {
   const activePage = canPage(page) ? page : firstAllowedPage;
   const activeNavItem = navigationGroups.flatMap((group) => group.items).find((item) => item.id === activePage);
 
-  useEffect(() => {
-    const handlePopState = () => {
-      const nextCompanyRoute = companyRouteFromPath(window.location.pathname);
-      if (nextCompanyRoute) setCompanyRoute(nextCompanyRoute);
-      const nextTab = configTabFromPath(window.location.pathname);
-      if (nextTab) setConfigInitialTab(nextTab);
-      setPage(pageFromPath(window.location.pathname));
-    };
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
-
-  useEffect(() => {
-    if (!activePage) {
-      routeReadyRef.current = true;
-      return;
-    }
-    const nextPath = activePage === "company" ? pathForCompany(companyRoute) : pathForPage(activePage);
-    if (normalizeRoutePath(window.location.pathname) !== nextPath) {
-      const method = routeReadyRef.current && activePage === page ? "pushState" : "replaceState";
-      window.history[method]({ page: activePage }, "", `${nextPath}${window.location.search}${window.location.hash}`);
-    }
-    routeReadyRef.current = true;
-  }, [activePage, page, companyRoute]);
-
-  useEffect(() => {
-    if (!canPage(page) && firstAllowedPage) {
-      setPage(firstAllowedPage);
-    }
-  }, [page, auth.permissions, firstAllowedPage, pagePermissions]);
+  useLayoutEffect(() => {
+    if (activePage && activePage !== page) navigate(pathForPage(activePage), { replace: true });
+  }, [activePage, navigate, page]);
 
   useEffect(() => {
     setDashboardChatDrawerOpen(false);
@@ -279,21 +251,6 @@ function ConsoleApp() {
   useEffect(() => {
     document.title = `${activeNavItem?.label ?? ui.shell.noPageAccessTitle} — Stocks Assistant`;
   }, [activeNavItem?.label, language, ui.shell.noPageAccessTitle]);
-
-  useEffect(() => {
-    if (previousPageRef.current === null) {
-      previousPageRef.current = activePage;
-      return;
-    }
-    if (previousPageRef.current === activePage) return;
-    previousPageRef.current = activePage;
-    const frame = window.requestAnimationFrame(() => {
-      if (!mainContentRef.current) return;
-      mainContentRef.current.scrollTop = 0;
-      mainContentRef.current.focus({ preventScroll: true });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [activePage]);
 
   useEffect(() => {
     writeStoredBoolean(MOBILE_HEADER_VISIBLE_KEY, isMobileHeaderVisible);
@@ -382,11 +339,15 @@ function ConsoleApp() {
       llm_model: source.llm_model,
       llm_codex_auth_file: source.llm_codex_auth_file ?? "",
       llm_codex_api_base: source.llm_codex_api_base ?? "https://chatgpt.com/backend-api/codex",
-      llm_codex_model: source.llm_codex_model ?? "gpt-5.2-codex",
-      llm_temperature: Number(source.llm_temperature) || 0,
+      llm_codex_model: source.llm_codex_model,
+      llm_temperature: source.llm_temperature,
       llm_max_output_tokens: Math.max(0, Math.floor(Number(source.llm_max_output_tokens) || 0)),
-      llm_reasoning_effort: source.llm_reasoning_effort || "medium",
+      llm_reasoning_effort: source.llm_reasoning_effort,
       llm_tool_choice: source.llm_tool_choice || "auto",
+      image_generation_model: source.image_generation_model,
+      image_generation_api_base: source.image_generation_api_base,
+      ocr_model: source.ocr_model,
+      ocr_api_base: source.ocr_api_base,
       embedding_auth_mode: source.embedding_auth_mode ?? "api_key",
       embedding_api_base: source.embedding_api_base,
       embedding_model: source.embedding_model,
@@ -439,6 +400,8 @@ function ConsoleApp() {
     if (source.embedding_api_key.trim()) {
       payload.embedding_api_key = source.embedding_api_key.trim();
     }
+    if (source.image_generation_api_key.trim()) payload.image_generation_api_key = source.image_generation_api_key.trim();
+    if (source.ocr_api_key.trim()) payload.ocr_api_key = source.ocr_api_key.trim();
     if (source.telegram_bot_token.trim()) {
       payload.telegram_bot_token = source.telegram_bot_token.trim();
     }
@@ -511,10 +474,8 @@ function ConsoleApp() {
     if (nextPage === "fundamentals") {
       setSelectedSymbol("");
     }
-    if (nextPage === "config") {
-      setConfigInitialTab(configTab ?? "model");
-    }
-    setPage(nextPage);
+    const path = nextPage === "company" ? pathForCompany(companyRoute) : pathForPage(nextPage);
+    navigate(path, { values: configTab ? { configTab } : undefined });
     return true;
   }
 
@@ -524,10 +485,18 @@ function ConsoleApp() {
 
   function openCompany(symbol: string, tab: CompanyTab = "chart") {
     if (!canPage("company")) return false;
-    setCompanyRoute({ symbol: symbol.trim().toUpperCase(), tab });
-    setSelectedSymbol(symbol.trim().toUpperCase());
-    setPage("company");
+    const normalized = symbol.trim().toUpperCase();
+    const fromMovers = activePage === "overview" || (activePage === "company" && visit.entry.moversDepth > 0);
+    const depth = fromMovers ? visit.entry.moversDepth + 1 : 0;
+    navigate(pathForCompany({ symbol: normalized, tab }), { moversDepth: depth });
+    setSelectedSymbol(normalized);
     return true;
+  }
+
+  const legacyMover = typeof visit.view.values.dashboardSymbol === "string" ? visit.view.values.dashboardSymbol : "";
+  function returnToMovers() {
+    if (visit.entry.moversDepth > 0 && visit.entry.moversDepth < window.history.length) window.history.go(-visit.entry.moversDepth);
+    else navigate(pathForPage("overview"), { values: { dashboardSymbol: legacyMover } });
   }
 
   const renderDashboardChatPanel = (onClose?: () => void) => (
@@ -614,129 +583,133 @@ function ConsoleApp() {
               ref={mainContentRef}
               tabIndex={-1}
             >
-              <Suspense fallback={<PageFallback />}>
-                {!activePage ? (
-                  <section className="grid min-h-[min(32rem,70dvh)] place-items-center" role="status">
-                    <div className="apple-material-thick max-w-md rounded-[1.75rem] border border-border/60 px-7 py-8 text-center shadow-xl">
-                      <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground">
-                        <ShieldCheck className="size-5" />
-                      </span>
-                      <h1 className="mt-4 text-xl font-semibold tracking-[-0.02em] text-foreground">{ui.shell.noPageAccessTitle}</h1>
-                      <p className="mt-2 text-sm leading-6 text-muted-foreground">{ui.shell.noPageAccessBody}</p>
-                    </div>
-                  </section>
-                ) : null}
-                {activePage === "overview" ? (
-                  <DashboardPage
-                    canPermission={auth.can}
-                    chatExpanded={dashboardChatExpanded}
-                    chatPanel={renderDashboardChatPanel()}
-                    isMobileViewport={isMobileViewport}
-                    language={language}
-                    onOpenChart={(symbol) => {
-                      openCompany(symbol, "chart");
-                    }}
-                    marketConfig={marketSettings.savedConfig}
-                    onOpenMarketConfig={() => openConfig("market")}
-                    onOpenPortfolio={() => handleNavigate("portfolio")}
-                    onOpenWatchlist={() => handleNavigate("watchlist")}
-                    refreshInterval={marketSettings.savedConfig?.refresh_interval ?? 60}
-                  />
-                ) : null}
+              <PageViewContext.Provider key={visit.entry.key} value={visit.view}>
+                <Suspense fallback={<PageFallback />}>
+                  {!activePage ? (
+                    <section className="grid min-h-[min(32rem,70dvh)] place-items-center" role="status">
+                      <div className="apple-material-thick max-w-md rounded-[1.75rem] border border-border/60 px-7 py-8 text-center shadow-xl">
+                        <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground">
+                          <ShieldCheck className="size-5" />
+                        </span>
+                        <h1 className="mt-4 text-xl font-semibold tracking-[-0.02em] text-foreground">{ui.shell.noPageAccessTitle}</h1>
+                        <p className="mt-2 text-sm leading-6 text-muted-foreground">{ui.shell.noPageAccessBody}</p>
+                      </div>
+                    </section>
+                  ) : null}
+                  {activePage === "overview" ? (
+                    <DashboardPage
+                      userId={userId}
+                      canPermission={auth.can}
+                      chatExpanded={dashboardChatExpanded}
+                      onCollapseChat={() => setDashboardChatExpanded(false)}
+                      chatPanel={renderDashboardChatPanel()}
+                      isMobileViewport={isMobileViewport}
+                      language={language}
+                      onOpenCompany={canPage("company") ? openCompany : undefined}
+                      marketConfig={marketSettings.savedConfig}
+                      onOpenMarketConfig={canPage("config") ? () => openConfig("market") : undefined}
+                      onOpenPortfolio={() => handleNavigate("portfolio")}
+                      onOpenWatchlist={() => handleNavigate("watchlist")}
+                      refreshInterval={marketSettings.savedConfig?.refresh_interval ?? 60}
+                    />
+                  ) : null}
 
-                {activePage === "tracing" ? (
-                  <TracingPage
-                    activeSessionId={activeConvId}
-                    onOpenConfig={() => openConfig()}
-                    tracingEnabled={Boolean(config?.tracing_enabled)}
-                  />
-                ) : null}
+                  {activePage === "tracing" ? (
+                    <TracingPage
+                      activeSessionId={activeConvId}
+                      onOpenConfig={() => openConfig()}
+                      tracingEnabled={Boolean(config?.tracing_enabled)}
+                    />
+                  ) : null}
 
-                {activePage === "company" ? (
-                  <CompanyWorkspacePage
-                    language={language}
-                    onSymbolChange={(symbol) => openCompany(symbol, "chart")}
-                    onNavigateTab={(tab) => setCompanyRoute((current) => ({ ...current, tab }))}
-                    onOpenPortfolio={() => handleNavigate("portfolio")}
-                    symbol={companyRoute.symbol}
-                    tab={companyRoute.tab}
-                  />
-                ) : null}
+                  {activePage === "company" ? (
+                    <CompanyWorkspacePage
+                      canPermission={auth.can}
+                      language={language}
+                      onSymbolChange={(symbol) => openCompany(symbol, "chart")}
+                      onNavigateTab={(tab) => openCompany(companyRoute.symbol, tab)}
+                      onOpenPortfolio={() => handleNavigate("portfolio")}
+                      onReturnToMovers={(visit.entry.moversDepth > 0 || legacyMover) && canPage("overview") && auth.can("watchlist:read") ? returnToMovers : undefined}
+                      symbol={companyRoute.symbol}
+                      tab={companyRoute.tab}
+                    />
+                  ) : null}
 
-                {activePage === "watchlist" ? (
-                  <WatchlistPage
-                    language={language}
-                    selectedSymbol={selectedSymbol}
-                    onSelectedSymbolChange={setSelectedSymbol}
-                    onOpenFinancials={(symbol) => {
-                      openCompany(symbol, "financials");
-                    }}
-                  />
-                ) : null}
+                  {activePage === "watchlist" ? (
+                    <WatchlistPage
+                      language={language}
+                      selectedSymbol={selectedSymbol}
+                      onSelectedSymbolChange={setSelectedSymbol}
+                      onOpenFinancials={(symbol) => {
+                        openCompany(symbol, "financials");
+                      }}
+                    />
+                  ) : null}
 
-                {activePage === "news" ? <NewsPage initialSymbol={selectedSymbol || undefined} language={language} /> : null}
+                  {activePage === "news" ? <NewsPage initialSymbol={selectedSymbol || undefined} language={language} /> : null}
 
-                {activePage === "portfolio" ? (
-                  <PortfolioPage
-                    confirmAction={confirmDialog.confirm}
-                    language={language}
-                    refreshInterval={marketSettings.savedConfig?.refresh_interval ?? 60}
-                    onOpenFinancials={(symbol) => {
-                      openCompany(symbol, "financials");
-                    }}
-                  />
-                ) : null}
+                  {activePage === "portfolio" ? (
+                    <PortfolioPage
+                      confirmAction={confirmDialog.confirm}
+                      language={language}
+                      refreshInterval={marketSettings.savedConfig?.refresh_interval ?? 60}
+                      onOpenFinancials={(symbol) => {
+                        openCompany(symbol, "financials");
+                      }}
+                    />
+                  ) : null}
 
-                {activePage === "earnings" ? <EarningsRadarPage language={language} onOpenConfig={() => openConfig()} /> : null}
+                  {activePage === "earnings" ? <EarningsRadarPage language={language} onOpenConfig={() => openConfig()} /> : null}
 
-                {activePage === "fundamentals" ? <FinancialReportsPage language={language} initialSymbol={selectedSymbol || undefined} /> : null}
+                  {activePage === "fundamentals" ? <FinancialReportsPage language={language} initialSymbol={selectedSymbol || undefined} /> : null}
 
-                {activePage === "skills" ? <SkillsPage confirmAction={confirmDialog.confirm} language={language} /> : null}
+                  {activePage === "skills" ? <SkillsPage confirmAction={confirmDialog.confirm} language={language} /> : null}
 
-                {activePage === "subagents" ? (
-                  <SubAgentsPage
-                    config={config}
-                    confirmAction={confirmDialog.confirm}
-                    language={language}
-                    onSaved={applySavedConfig}
-                    onOpenConfig={() => openConfig()}
-                  />
-                ) : null}
+                  {activePage === "subagents" ? (
+                    <SubAgentsPage
+                      config={config}
+                      confirmAction={confirmDialog.confirm}
+                      language={language}
+                      onSaved={applySavedConfig}
+                      onOpenConfig={() => openConfig()}
+                    />
+                  ) : null}
 
-                {activePage === "memory" ? <MemoryPage confirmAction={confirmDialog.confirm} language={language} /> : null}
+                  {activePage === "memory" ? <MemoryPage confirmAction={confirmDialog.confirm} language={language} /> : null}
 
-                {activePage === "knowledge" ? <KnowledgePage language={language} /> : null}
+                  {activePage === "knowledge" ? <KnowledgePage language={language} /> : null}
 
-                {activePage === "scheduler" ? <SchedulerPage confirmAction={confirmDialog.confirm} language={language} telegramEnabled={Boolean(config?.telegram_enabled)} /> : null}
+                  {activePage === "scheduler" ? <SchedulerPage confirmAction={confirmDialog.confirm} language={language} telegramEnabled={Boolean(config?.telegram_enabled)} /> : null}
 
-                {activePage === "mcp" ? <MCPPage language={language} /> : null}
+                  {activePage === "mcp" ? <MCPPage language={language} /> : null}
 
-                {activePage === "security" ? <SecurityPage confirmAction={confirmDialog.confirm} language={language} /> : null}
+                  {activePage === "security" ? <SecurityPage confirmAction={confirmDialog.confirm} language={language} /> : null}
 
-                {activePage === "users" ? <UsersPage language={language} /> : null}
+                  {activePage === "users" ? <UsersPage language={language} /> : null}
 
-                {activePage === "config" ? (
-                  <ConfigPage
-                    canManageSystem={auth.can("config:write")}
-                    canReadMarket={auth.can("market:read")}
-                    canWriteMarket={auth.can("market:write")}
-                    config={config}
-                    configState={configState}
-                    draft={draft}
-                    enabledCount={enabledCount}
-                    handleSaveConfig={handleSaveConfig}
-                    onConfigBlur={handleSaveConfig}
-                    onConfigCompositionStart={() => configAutosaveRef.current?.compositionStart()}
-                    onConfigCompositionEnd={() => configAutosaveRef.current?.compositionEnd()}
-                    onLongbridgeAuthChanged={applyLongbridgeOAuthStatus}
-                    initialTab={configInitialTab}
-                    language={language}
-                    marketSettings={marketSettings.editor}
-                    patchDraft={patchDraft}
-                    setDraft={() => { configAutosaveRef.current?.reset(); marketSettings.reset(); }}
-                  />
-                ) : null}
-              </Suspense>
+                  {activePage === "config" ? (
+                    <ConfigPage
+                      canManageSystem={auth.can("config:write")}
+                      canReadMarket={auth.can("market:read")}
+                      canWriteMarket={auth.can("market:write")}
+                      config={config}
+                      configState={configState}
+                      draft={draft}
+                      enabledCount={enabledCount}
+                      handleSaveConfig={handleSaveConfig}
+                      onConfigBlur={handleSaveConfig}
+                      onConfigCompositionStart={() => configAutosaveRef.current?.compositionStart()}
+                      onConfigCompositionEnd={() => configAutosaveRef.current?.compositionEnd()}
+                      onLongbridgeAuthChanged={applyLongbridgeOAuthStatus}
+                      initialTab={visit.view.values.configTab as ConfigTab | undefined}
+                      language={language}
+                      marketSettings={marketSettings.editor}
+                      patchDraft={patchDraft}
+                      setDraft={() => { configAutosaveRef.current?.reset(); marketSettings.reset(); }}
+                    />
+                  ) : null}
+                </Suspense>
+              </PageViewContext.Provider>
             </main>
           </div>
           {activePage === "overview" && isMobileViewport && auth.can("chat:read") ? (

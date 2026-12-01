@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getFinancialReports, listWatchlist } from "@/lib/api";
+import { usePageViewState } from "@/lib/page-view";
 import { cn } from "@/lib/utils";
 import type {
   FinancialReportKind,
@@ -165,7 +166,7 @@ function StatementTable({ copy, query, table }: { copy: FinancialReportsCopy; ta
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="min-h-0 flex-1 overflow-auto" data-history-scroll={`statement:${table.code}`}>
         <table className="w-full min-w-[600px] border-collapse text-sm sm:min-w-[760px] lg:min-w-[860px]">
           <thead className="sticky top-0 z-10 bg-card">
             <tr className="border-b border-border/80">
@@ -352,13 +353,14 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
   const kindOptions = getKindOptions(language);
   const periodOptions = getPeriodOptions(language);
   const normalizedInitialSymbol = useMemo(() => normalizeSymbol(initialSymbol), [initialSymbol]);
-  const [symbol, setSymbol] = useState(normalizedInitialSymbol);
-  const [draftSymbol, setDraftSymbol] = useState(normalizedInitialSymbol);
-  const [kind, setKind] = useState<FinancialReportKind>("All");
-  const [period, setPeriod] = useState<FinancialReportPeriod | "">("QuarterlyFull");
+  const [symbol, setSymbol] = usePageViewState<string>("reportSymbol", normalizedInitialSymbol);
+  const [draftSymbol, setDraftSymbol] = useState(symbol);
+  const [kind, setKind] = usePageViewState<FinancialReportKind>("reportKind", "All");
+  const [period, setPeriod] = usePageViewState<FinancialReportPeriod | "">("reportPeriod", "QuarterlyFull");
   const [data, setData] = useState<FinancialReportsResponse | null>(null);
-  const [active, setActive] = useState("");
-  const [query, setQuery] = useState("");
+  const [active, setActive] = usePageViewState<string>("statement", "");
+  const [query, setQuery] = usePageViewState<string>("reportQuery", "");
+  const previousInitialSymbol = useRef(normalizedInitialSymbol);
   const [watchlistItems, setWatchlistItems] = useState<WatchlistItem[]>([]);
   const [isLoadingWatchlist, setIsLoadingWatchlist] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -389,7 +391,7 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
     [data?.statements],
   );
 
-  async function load(nextSymbol = symbol) {
+  async function load(nextSymbol = symbol, restoreStatement = false) {
     const normalized = nextSymbol.trim().toUpperCase();
     if (!normalized) return;
     setIsLoading(true);
@@ -399,7 +401,8 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
       setData(result);
       setSymbol(normalized);
       setDraftSymbol(normalized);
-      setActive(result.statements[0]?.code ?? "");
+      setActive((current) => restoreStatement && result.statements.some((item) => item.code === current)
+        ? current : result.statements[0]?.code ?? "");
     } catch (caught) {
       setData(null);
       setActive("");
@@ -428,7 +431,10 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
   }, []);
 
   useEffect(() => {
-    if (!normalizedInitialSymbol) {
+    const restoring = previousInitialSymbol.current === normalizedInitialSymbol;
+    previousInitialSymbol.current = normalizedInitialSymbol;
+    const initial = restoring ? symbol : normalizedInitialSymbol;
+    if (!initial) {
       setSymbol("");
       setDraftSymbol("");
       setData(null);
@@ -437,7 +443,7 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
       setQuery("");
       return;
     }
-    load(normalizedInitialSymbol);
+    load(initial, restoring);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [normalizedInitialSymbol]);
 

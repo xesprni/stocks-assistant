@@ -11,6 +11,9 @@ import type {
   MarketDashboardConfig,
   MarketQuotesResponse,
   MarketTemperature,
+  MarketTurnoverResponse,
+  MarketVolumeResponse,
+  VolumeMarket,
 } from "@/types/app";
 
 // ── Market dashboard ────────────────────────────────────────────────────────
@@ -73,6 +76,22 @@ export function getCapitalFlow(symbol: string, init?: RequestInit) {
   return request<CapitalFlowResponse>(`/api/v1/market/capital-flow?${params.toString()}`, init);
 }
 
-export function getMarketTemperature(market: string = "US") {
-  return request<MarketTemperature>(`/api/v1/market/temperature?market=${market}`);
+export function getMarketTemperature(market = "US", init?: RequestInit) {
+  return request<MarketTemperature>(`/api/v1/market/temperature?${new URLSearchParams({ market })}`, init);
+}
+
+type MarketHistoryOptions = RequestInit & { limit?: number };
+
+function getMarketHistory<T>(metric: "volume" | "turnover", market: VolumeMarket, { limit, ...init }: MarketHistoryOptions = {}) {
+  const params = new URLSearchParams({ market });
+  if (limit !== undefined) params.set("limit", String(limit));
+  return request<T>(`/api/v1/market/${metric}?${params}`, init);
+}
+
+export function getMarketVolume(market: VolumeMarket, options?: MarketHistoryOptions) {
+  return getMarketHistory<MarketVolumeResponse>("volume", market, options);
+}
+
+export function getMarketTurnover(market: VolumeMarket, options?: MarketHistoryOptions) {
+  return getMarketHistory<MarketTurnoverResponse>("turnover", market, options);
 }

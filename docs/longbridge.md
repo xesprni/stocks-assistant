@@ -1,6 +1,8 @@
 # Longbridge Developers Documentation
 
-项目当前固定使用 Python SDK **5.2.0**（2026-10-09 核对 [PyPI](https://pypi.org/project/longbridge/5.2.0/) 与[官方发布](https://github.com/longbridge/openapi/releases/tag/v5.2.0)）。`pyproject.toml`、`requirements.txt` 和 `uv.lock` 保持一致，使用 `uv sync --locked` 同步后重启后端。此版本的财报日历支持 `count`、`offset`、`next` 参数；但实测 Python 安装包的 `CalendarEventsResponse` 未暴露类型说明中列出的 `next_date`。财报雷达因此通过同一 SDK 的 `HttpClient` 获取原始响应游标并遍历分页，不能仅按日期分段后读取第一页。日内分页和日期游标需要分别遍历，`count` 不能当作过滤后记录数量。另一个破坏性变更是期权链改为单合约列表：用 `strike_price`、`direction`、`standard_attr` 配对，不再读取旧版的 `price`、`call_symbol`、`put_symbol`、`standard`。
+项目固定使用 Python SDK **5.6.1**，于 2026-11-30 核对。原生安装使用 `uv sync --locked` 同步后重启后端，Compose 部署需重新构建 API 与前端镜像。[PyPI 发行包](https://pypi.org/project/longbridge/5.6.1/) · [官方版本发布](https://github.com/longbridge/openapi/releases/tag/v5.6.1)
+
+财报雷达通过 SDK 的 `HttpClient` 获取原始日历游标并遍历分页。日内分页和日期游标需要分别遍历，`count` 不能当作过滤后记录数量。期权链使用单合约列表的 `strike_price`、`direction`、`standard_attr` 配对。
 
 财报雷达使用底层日历接口的 `symbols[]` 按所选股票查询，每批最多 10 个，同时请求 `report` 与 `financial`，与官方 CLI 保持一致。日内分页的合并结果可能重复，应依靠 offset/count 及请求上限终止，不按重复事件提前截断。SDK 5.2 的旧期权链地址返回 `404000` 时，回退到[官方 MCP 查询地址](https://github.com/longbridge/longbridge-mcp/blob/main/src/tools/quote.rs) `POST /quote/options/strikes`；其他错误保持传播，期权报价仍使用共享 QuoteContext。
 
@@ -92,6 +94,20 @@ openapi-trade.longbridge.com
 
 
 ## SDK 
+
+### 首页市场温度与个股资金流向
+
+长桥当前温度接口支持 US、HK、CN、SG。工作台向 `GET /v1/quote/market_temperature` 传入所选市场的大写代码。SH、SZ 和 A 映射到 CN。官方 HTTP 示例中的 `updated_at` 是整数 Unix 秒。对照实测，Python SDK 5.6.1 的 `QuoteContext.market_temperature(Market.CN)` 遇到整数时间会报 `expected a string`，接收到数字字符串时才会生成 `datetime` 类型的 `timestamp`。[官方市场温度与响应示例](https://open.longbridge.com/zh-CN/docs/market/market-temperature) · [市场代码与别名](https://open.longbridge.com/zh-CN/docs/cli/market-data/market-temp)
+
+工作台使用 SDK 的 `HttpClient` 和当前用户凭据直接读取官方接口，解析整数和数字字符串。温度、估值、情绪、描述和更新时间来自同一次发布，来源为 `longbridge`。多个市场同时请求可触发同一接口的秒级限流 `429002`。后端遇到该码会退避并错开重试，最多两次。上游请求最终失败时返回 503，官方暂无温度时返回空读数。[长桥错误码](https://open.longbridge.com/zh-CN/docs/error-codes)
+
+首页按行情刷新间隔和标签页恢复可见事件重新读取各市场。刷新失败时，已有读数标记为「上次官方读数」，保留原发布时间，按所属市场时区显示。
+
+打开个股详情或图表中的「资金」标签时，工作台调用 `QuoteContext.capital_flow(symbol)` 获取该证券的分钟净流入，显示盘中高低点和最后一个数据点的时间。金额以标的结算货币计，SDK 另提供 `capital_distribution(symbol)` 查询大、中、小单的流入与流出。[资金流向](https://open.longbridge.com/zh-CN/docs/quote/pull/capital-flow-intraday) · [资金分布](https://open.longbridge.com/zh-CN/docs/quote/pull/capital-distribution)
+
+### 分时图时段
+
+`GET /api/v1/market/intraday` 在首次加载及跨交易日刷新时，随当日分时返回交易所时区和常规交易时段。同日增量请求沿用已有时段。横轴按交易分钟展开，午休折叠，未来分钟留白。时段查询失败或行情属于上一交易日时，横轴使用已有样本。价格和均价取自分钟行情，涨跌幅以报价中的昨收计算。[当日交易时段](https://open.longbridge.com/zh-CN/docs/market/trade-session) · [分钟分时数据](https://open.longbridge.com/zh-CN/docs/quote/pull/intraday)
 
 ### 项目内容语言
 
@@ -264,7 +280,7 @@ openapi-trade.longbridge.com
 - [Market Trading Days](https://open.longbridge.com/docs/quote/pull/trade-day.md)
 - [Security Trades](https://open.longbridge.com/docs/quote/pull/trade.md)
 - [Security Depth](https://open.longbridge.com/docs/quote/pull/depth.md)
-- [Trading Session of The Day](https://open.longbridge.com/docs/quote/pull/trade-session.md)
+- [Trading Session of The Day](https://open.longbridge.com/zh-CN/docs/market/trade-session)
 - [Broker IDs](https://open.longbridge.com/docs/quote/pull/broker-ids.md)
 - [Real-time Quotes of Warrant](https://open.longbridge.com/docs/quote/pull/warrant-quote.md)
 - [Basic Information of Securities](https://open.longbridge.com/docs/quote/pull/static.md)
@@ -329,23 +345,18 @@ openapi-trade.longbridge.com
 
 配置页的长桥连接支持 `API Key` 和 `OAuth 2.0` 两种方式。默认保持原有 API Key
 行为；选择 OAuth 后点击授权，应用按系统/个人配置作用域动态注册独立客户端，
-通过 SDK `OAuthBuilder(...).build_async()` 完成授权，再用 `Config.from_oauth()`
+完成授权后通过 SDK `OAuthBuilder(...).build_async()` 恢复凭据，再用 `Config.from_oauth()`
 接入已有行情、财报、新闻、自选股等 service。无需手工填写 client_id，也不会复用
 其他用户或其他应用的 SDK 授权。管理员连接保存在系统配置，普通用户连接仅覆盖
 其个人配置；已有个人 API Key 配置仍使用原认证方式。
 
-- 授权接口：`POST /api/v1/config/longbridge/oauth/start`；查询状态：
-  `GET /api/v1/config/longbridge/oauth/status`；取消/断开：
-  `DELETE /api/v1/config/longbridge/oauth/disconnect`。均要求登录及 `config:read`，
-  系统配置写入额外遵循管理员权限。Token、授权码和原始 SDK 错误不会返回前端。
-- SDK 5.2 回调固定使用 `http://localhost:<端口>/callback`，仅监听后端本机；应用注册客户端时选择可用端口并通过 `callback_port` 传入。
-  浏览器与后端需运行在同一台电脑；远程部署需自行转发显示的回调端口，不能直接
-  使用远程浏览器本地地址完成授权。授权等待最多 5 分钟，最终以配置页状态为准。
-  SSH 部署可在授权页显示端口后使用
+- 启动、查询、断开分别通过 `POST /api/v1/config/longbridge/oauth/start`、`GET /api/v1/config/longbridge/oauth/status`、`DELETE /api/v1/config/longbridge/oauth/disconnect`。三者均要求登录及 `config:read`，系统配置写入还需管理员权限。
+- 从 localhost、127.0.0.1 或 [::1] 打开工作台时，注册、授权和换取 Token 使用同一个工作台源下的 `/callback`。例如从 `http://127.0.0.1:5175` 进入的 Safari 会回到同一端口。Vite 和 Docker 均沿用已有 Web 端口。回调页立即清除地址栏参数，通过 `POST /api/v1/config/longbridge/oauth/callback` 交回一次性授权码和 state。后端核对有效会话、使用原 PKCE S256 verifier 换取 Token，并在提交前再次验证发起者权限。浏览器只收到完成状态。
+- 远程工作台或无本机浏览器源的 API 客户端沿用 SDK 原生回调，监听后端的 IPv4 回环地址。SSH 部署可在授权页显示端口后使用
   `ssh -N -L <回调端口>:127.0.0.1:<回调端口> user@server`，保持转发后再打开授权
   链接；两端端口需相同，且应在授权超时前完成。
 - SDK 自动刷新并将 Token 缓存在
-  `~/.longbridge/openapi/tokens/<应用独立注册的 client_id>`。Python 5.2 未开放
+  `~/.longbridge/openapi/tokens/<应用独立注册的 client_id>`。Python SDK 未开放
   自定义 TokenStorage，这是应用 SQLite 加密配置以外的 **SDK 文件缓存例外**。
   应用创建目录为 `0700`、Token 文件为 `0600`，验证客户端绑定并拒绝符号链接；
   SDK 覆写刷新时保留权限。SQLite 仅保存认证方式和客户端 ID，不保存 Token。
@@ -355,12 +366,6 @@ openapi-trade.longbridge.com
   保留，可手工切回。此操作不等同于长桥服务端撤销授权，如需撤销，应在长桥账户
   中管理应用授权。
   取消仍在等待的授权仅清理本次尝试，保留之前有效的 API Key / OAuth 连接。
-- 已核对 SDK v5.2.0 的 state 校验与 300 秒超时实现；该版本原生浏览器流程未
-  实现 PKCE。原生 Future 直接取消会遗留监听器，因此应用通过独占的本机回调
-  发送拒绝信号，让 SDK 正常结束并清理监听器。
+- 两种流程均限时 5 分钟。取消原生授权时，应用向本次 SDK 监听器提交带原 state 的拒绝回调，以释放监听端口。
 
-依据：[官方认证文档](https://open.longbridge.com/zh-CN/docs/getting-started#认证方式)、
-[v5.2.0 授权与 state 校验](https://github.com/longbridge/openapi/blob/v5.2.0/rust/crates/oauth/src/client.rs)、
-[v5.2.0 OAuthBuilder](https://github.com/longbridge/openapi/blob/v5.2.0/rust/crates/oauth/src/builder.rs)、
-[v5.2.0 Token 缓存](https://github.com/longbridge/openapi/blob/v5.2.0/rust/crates/oauth/src/token.rs)、
-[v5.2.0 本机回调](https://github.com/longbridge/openapi/blob/v5.2.0/rust/crates/oauth/src/callback.rs)。
+依据见[官方认证文档](https://open.longbridge.com/zh-CN/docs/getting-started#认证方式)、[SDK 授权流程](https://github.com/longbridge/openapi/blob/v5.6.1/rust/crates/oauth/src/client.rs)、[Token 缓存格式](https://github.com/longbridge/openapi/blob/v5.6.1/rust/crates/oauth/src/token.rs)和[本机回调](https://github.com/longbridge/openapi/blob/v5.6.1/rust/crates/oauth/src/callback.rs)。

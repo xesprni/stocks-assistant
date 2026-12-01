@@ -18,6 +18,7 @@ import type { ChatInput, ChatInputMode, ChatMessage, Conversation } from "@/type
 import {
   Bot,
   BrainCircuit,
+  ChartNoAxesCombined,
   ChevronDown,
   BriefcaseBusiness,
   History,
@@ -29,6 +30,7 @@ import {
   Plus,
   Send,
   Square,
+  Star,
   Trash2,
   X
 } from "lucide-react";
@@ -134,8 +136,10 @@ export function ChatPage({
     ? formatTemplate(uiCopy.greeting, { name: displayName })
     : uiCopy.greetingAnonymous;
   const explorePrompts = [
+    { icon: <Star className="size-4" />, label: uiCopy.watchlistPrompt, prompt: uiCopy.watchlistPrompt },
+    { icon: <ChartNoAxesCombined className="size-4" />, label: uiCopy.indicesPrompt, prompt: uiCopy.indicesPrompt },
     {
-      icon: <BriefcaseBusiness className="size-5" />,
+      icon: <BriefcaseBusiness className="size-4" />,
       label: uiCopy.explorePortfolio,
       prompt: getMessages(language).chat.analyzePortfolio,
     },
@@ -592,30 +596,14 @@ export function ChatPage({
               </div>
             ) : null}
             {isNewConversation ? (
-              <div className={cn("mx-auto w-full max-w-5xl space-y-10 py-6 sm:py-10", embedded && "space-y-5 py-2 sm:py-4")}>
-                <div className={cn("space-y-8", embedded && "space-y-4")}>
-                  <h2 className={cn("max-w-4xl font-semibold leading-tight tracking-normal", embedded ? "text-lg sm:text-xl" : "text-2xl sm:text-3xl")}>
-                    {greeting}
-                  </h2>
-                </div>
-                <div className={cn("space-y-4", embedded && "space-y-2")}>
-                  <p className={cn("font-semibold text-muted-foreground", embedded ? "text-sm" : "text-lg sm:text-xl")}>{uiCopy.exploreTitle}</p>
-                  <div className="flex max-w-4xl flex-wrap gap-3">
-                    {explorePrompts.map((item) => (
-                      <button
-                        className={cn(
-                          "inline-flex min-h-11 items-center gap-2 rounded-full bg-muted/55 px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-muted/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-base",
-                          embedded && "min-h-9 px-3 py-1.5 text-xs sm:text-sm",
-                        )}
-                        key={item.label}
-                        onClick={() => sendPrompt(item.prompt)}
-                        type="button"
-                      >
-                        <span className="text-muted-foreground">{item.icon}</span>
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
+              <div className="chat-welcome">
+                <h2>{greeting}</h2>
+                <div aria-label={uiCopy.quickInput} className="chat-suggestions" role="group">
+                  {explorePrompts.map((item) => (
+                    <button key={item.label} onClick={() => sendPrompt(item.prompt)} type="button">
+                      {item.icon}<span>{item.label}</span><Send aria-hidden="true" className="suggestion-send" />
+                    </button>
+                  ))}
                 </div>
               </div>
             ) : null}

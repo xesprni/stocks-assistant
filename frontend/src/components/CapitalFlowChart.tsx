@@ -7,7 +7,6 @@ import {
   type NativeChartSeries,
   type NativeChartTheme,
 } from "@/components/charts/NativeStockChart";
-import { useErrorToast } from "@/components/common/Toast";
 import { Button } from "@/components/ui/button";
 import { localeFor, type AppLanguage } from "@/i18n";
 import { getCapitalFlow } from "@/lib/api";
@@ -87,18 +86,6 @@ function useCapitalFlowChartTheme(): NativeChartTheme {
   }, [isDark, upColor, downColor]);
 }
 
-function colorWithAlpha(color: string, opacity: number) {
-  if (/^#[0-9a-f]{6}$/i.test(color)) {
-    return `${color}${Math.round(Math.min(1, Math.max(0, opacity)) * 255)
-      .toString(16)
-      .padStart(2, "0")}`;
-  }
-  if (color.startsWith("hsl(") && !color.includes("/")) {
-    return color.replace(/\)$/, ` / ${opacity})`);
-  }
-  return color;
-}
-
 function parseNumber(value: string | null | undefined): number | null {
   if (!value) return null;
   const parsed = Number.parseFloat(String(value).replace(/,/g, ""));
@@ -128,10 +115,12 @@ function formatSignedCompact(value: number | null | undefined, language: AppLang
 
 function formatTime(value: number | null, language: AppLanguage) {
   if (!value) return "";
-  return new Date(value * 1000).toLocaleTimeString(localeFor(language), {
+  return new Date(value * 1000).toLocaleString(localeFor(language), {
+    month: "short",
+    day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    second: "2-digit",
+    timeZoneName: "short",
   });
 }
 
@@ -168,11 +157,13 @@ function MiniMetric({
 export function CapitalFlowChart({
   chartClassName,
   className,
+  currency,
   language,
   symbol,
 }: {
   chartClassName?: string;
   className?: string;
+  currency?: string;
   language: AppLanguage;
   symbol: string;
 }) {
@@ -183,7 +174,6 @@ export function CapitalFlowChart({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState("");
-  useErrorToast(error, labels.title);
 
   const load = useCallback((signal?: AbortSignal) => {
     const requestId = ++requestSeqRef.current;
@@ -236,18 +226,6 @@ export function CapitalFlowChart({
     if (points.length === 0) return [];
     return [
       {
-        id: "flow-bars",
-        paneId: "flow",
-        type: "histogram",
-        title: labels.netInflow,
-        baseline: 0,
-        data: points.map((point) => ({
-          time: point.time,
-          value: point.inflow,
-          color: colorWithAlpha(point.inflow >= 0 ? theme.up : theme.down, 0.42),
-        })),
-      },
-      {
         id: "zero",
         paneId: "flow",
         type: "line",
@@ -264,6 +242,7 @@ export function CapitalFlowChart({
         title: labels.netInflow,
         color: latestTone === "down" ? theme.down : latestTone === "up" ? theme.up : theme.blue,
         lineWidth: 2,
+        smooth: true,
         data: points.map((point) => ({ time: point.time, value: point.inflow })),
       },
     ];
@@ -279,7 +258,7 @@ export function CapitalFlowChart({
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">{labels.title}</p>
             <p className="truncate text-[11px] text-muted-foreground">
-              {lastUpdated ? `${labels.updated} ${lastUpdated} · ${labels.subtitle}` : labels.subtitle}
+              {[labels.subtitle, currency, lastUpdated && `${labels.updated} ${lastUpdated}`].filter(Boolean).join(" · ")}
             </p>
           </div>
         </div>
@@ -313,7 +292,7 @@ export function CapitalFlowChart({
           </div>
         ) : points.length === 0 ? (
           <div className="capital-flow-state flex h-full min-h-[220px] items-center justify-center p-3">
-            <div className="rounded-md bg-muted/20 px-3 py-2 text-sm text-muted-foreground">{labels.empty}</div>
+            <div className="rounded-md bg-muted/20 px-3 py-2 text-sm text-muted-foreground">{error || labels.empty}</div>
           </div>
         ) : (
           <NativeStockChart

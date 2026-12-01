@@ -6,11 +6,11 @@ export const OPENAI_API_BASE = "https://api.openai.com/v1";
 
 export const CODEX_OAUTH_API_BASE = "https://chatgpt.com/backend-api/codex";
 
-export const CODEX_DEFAULT_MODEL = "gpt-5.2-codex";
+export { CODEX_DEFAULT_MODEL } from "@/lib/config";
 
 export const EMBEDDING_DEFAULT_MODEL = "text-embedding-3-small";
 
-export const REASONING_EFFORT_OPTIONS = ["minimal", "low", "medium", "high"] as const;
+export const REASONING_EFFORT_OPTIONS = ["auto", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 export const TOOL_CHOICE_OPTIONS = ["auto", "none", "required"] as const;
 

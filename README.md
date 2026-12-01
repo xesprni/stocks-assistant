@@ -49,6 +49,8 @@ Stocks Assistant 的核心不是普通聊天框，而是一个能调用工具的
 
 行情模块围绕“盘面概览 + 自选股跟踪”设计。系统可以配置关注指数，拉取指数报价；也可以基于自选股列表拉取个股报价，展示最新价、涨跌额、涨跌幅、开高低收、成交量和成交额等字段。对于单个标的，还支持日/周/月 K 线、当日分时、当日资金净流入时序以及市场温度数据，帮助快速判断市场环境和标的状态。
 
+首页的「市场成交额」展示最近 20 个已公布交易日的每日成交金额。美股按美元汇总各交易所和场外交易报告设施的成交额，港股按港元合计主板与 GEM 的证券成交额（含 ETF、权证等），A 股按人民币展示沪深京全 A 成交额。图中标明币种、最新交易日和来源。[Cboe 市场统计](https://www.cboe.com/markets/us/equities/market-statistics/historical-market-volume) · [港交所主板日报](https://www.hkex.com.hk/eng/stat/smstat/dayquot/qtn.asp) · [港交所 GEM 日报](https://www.hkex.com.hk/eng/stat/smstat/dayquot/gem/qtn.asp) · [同花顺全 A](https://q.10jqka.com.cn/thshy/detail/code/883957/)
+
 ### 自选股与持仓管理
 
 自选股支持美股、A 股、港股分类，使用 Longbridge 搜索添加标的，保留交易所、币种、最新报价、涨跌信息和个人备注。列表支持排序，适合把“重点跟踪”“观察中”“待复盘”的标的沉淀到一个稳定入口。
@@ -114,6 +116,8 @@ Telegram 通知支持文字和图片。在配置页的 Telegram 测试区、定�
 | `write_file` | 写入文件 |
 | `render_image` | 在本地把 HTML/CSS/SVG 导出为默认 2400 px 宽 PNG，自动高度并返回排版诊断与检查图 |
 | `view_image` | 把用户工作空间内的 PNG/JPEG 交给视觉模型检查 |
+| `generate_image` | 调用独立生图模型生成 PNG，可在聊天和定时任务记录中预览、下载 |
+| `ocr_image` | 调用独立视觉模型识别工作区 PNG/JPEG，返回原文、表格和文件来源 |
 | `bash` | 执行 Shell 命令 |
 | `memory_search` | 语义搜索记忆 |
 | `memory_get` | 获取记忆内容 |
@@ -122,6 +126,10 @@ Telegram 通知支持文字和图片。在配置页的 Telegram 测试区、定�
 | `delegate_agent` | 批量委派智能体执行独立研究/分析任务 |
 
 本地制图需安装可选依赖和 Chromium：`uv sync --extra rendering`、`uv run playwright install chromium`。支持聊天内预览、下载和历史回看；调用协议、中文字体、工作空间隔离与视觉检查流程见 [本地制图文档](docs/local-rendering.md)。
+
+在**设置 → 模型**中分别填写图片生成、OCR 的模型 ID、API 地址及服务所需密钥。生图服务须通过 `/images/generations` 返回 `data[0].b64_json` 格式的 PNG。OCR 服务须支持带图片输入的 `/chat/completions`。两个模型都可搭配纯文本主模型使用。[图片生成接口](https://developers.openai.com/api/reference/resources/images/methods/generate) · [视觉输入协议](https://developers.openai.com/api/docs/guides/images-vision)
+
+在聊天或定时任务提示词中可写「让图像专员识别 `reports/latest.png` 中的营收表，保留币种和单位，再分析变化」。图片路径相对于任务所属用户的服务端工作区。角色配置和生图示例见[多 Agent 委派与协作](docs/multi-agents.md)。
 
 ## 快速开始
 
@@ -178,6 +186,10 @@ VPS 部署和更新要求选定解释器及已有 `.venv` 均为 Python 3.12+，
 ### 配置
 
 业务配置统一保存在应用级 SQLite 中。首次启动后完成管理员初始化，再到 **Settings / 设置** 页面配置模型、Embedding、Longbridge、网页搜索和通知渠道；页面顶部会显示依赖状态，并提供只读连接测试。配置修改后自动保存，也可使用“立即保存”；保存失败时页面保留错误提示并支持重试。
+
+主 Agent 默认每次任务最多执行 32 步，对话历史超过 40 轮时触发裁剪。在「设置 → Agent」中，上下文输入预算填 `0` 时，系统按当前模型窗口预留至少 10% 给输出，再以 256,000 token 为自动裁剪阈值的上限。裁剪会保留当前任务的用户输入和工具结果。无法识别的部署按 32,000 token 窗口估算，可填写网关的实际输入预算。温度留空、单次输出上限填 `0` 时使用模型默认值。升级后，已保存的系统和个人参数继续生效。
+
+未指定模型时，API Key 模式使用支持 Chat Completions 和工具调用的 `gpt-5.4-mini`，Codex OAuth 模式使用 `gpt-6.2-sol`。可用模型取决于服务商和账户。[GPT-5.4 mini 模型规格](https://developers.openai.com/api/docs/models/gpt-5.4-mini) · [Codex 模型说明](https://developers.openai.com/codex/models/)
 
 记忆的语义检索需要单独支持 `/embeddings` 的服务；对话模型可用不代表其套餐包含向量接口。Embedding Key 留空会复用对话模型 Key，使用 Coding Plan 时请核对这一点，并为语义检索配置匹配的 Embedding Base、模型和 Key。向量接口限流或不可用时，记忆仍会保存并建立本地关键词索引；冷却期间不再发送向量请求，服务恢复后的搜索会自动补齐向量。
 

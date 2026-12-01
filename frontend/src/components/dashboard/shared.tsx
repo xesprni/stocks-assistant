@@ -1,11 +1,8 @@
 import { MarketPulse } from "@/components/MarketPulse";
-import { formatCompactNumeric, formatNumeric, formatPercent, rateTone, signedChange, toneClass, type SymbolRow } from "@/components/dashboard/model";
+import { formatCompactNumeric, formatNumeric, formatPercent, rateTone, toneClass, type SymbolRow } from "@/components/dashboard/model";
 import { Button } from "@/components/ui/button";
 import { formatTemplate, getMessages, i18n, type AppLanguage } from "@/i18n";
 import { cn } from "@/lib/utils";
-import type {
-  QuoteItem
-} from "@/types/app";
 import {
   Activity,
   ArrowDownRight,
@@ -21,6 +18,7 @@ export function FinanceSection({
   icon,
   subtitle,
   title,
+  titleMeta,
 }: {
   action?: ReactNode;
   children: ReactNode;
@@ -28,15 +26,19 @@ export function FinanceSection({
   icon?: ReactNode;
   subtitle?: string;
   title: string;
+  titleMeta?: string;
 }) {
   return (
     <section className={cn("finance-section min-w-0", className)}>
       <div className="dashboard-section-header mb-3 flex min-w-0 items-end justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
-          {icon ? <span className="shrink-0 text-muted-foreground [&_svg]:size-4">{icon}</span> : null}
+          {icon ? <span aria-hidden="true" className="dashboard-section-icon">{icon}</span> : null}
           <div className="min-w-0">
-            <p className="truncate text-base font-semibold">{title}</p>
-            {subtitle ? <p className="truncate text-xs text-muted-foreground">{subtitle}</p> : null}
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <h2>{title}</h2>
+              {titleMeta && <span className="text-xs text-muted-foreground">{titleMeta}</span>}
+            </div>
+            {subtitle ? <p className="text-xs leading-5 text-muted-foreground">{subtitle}</p> : null}
           </div>
         </div>
         {action ? <div className="shrink-0">{action}</div> : null}
@@ -64,7 +66,7 @@ export const QuoteRow = memo(function QuoteRow({
 }: {
   language: AppLanguage;
   onOpenChart?: (symbol: string) => void;
-  onSelect?: (symbol: string) => void;
+  onSelect?: (symbol: string, trigger: HTMLButtonElement) => void;
   row: SymbolRow;
   selected?: boolean;
 }) {
@@ -89,16 +91,16 @@ export const QuoteRow = memo(function QuoteRow({
       <button
         aria-pressed={selected}
         className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3 pl-3 pr-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
-        onClick={() => onSelect?.(row.symbol)}
+        onClick={(event) => onSelect?.(row.symbol, event.currentTarget)}
         type="button"
       >
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
             <p className="truncate text-sm font-semibold tracking-tight">{row.symbol}</p>
-            {row.category ? <span className="shrink-0 text-[10px] font-medium tracking-wide text-muted-foreground/75">{row.category}</span> : null}
+            {row.category ? <span className="shrink-0 text-[11px] font-medium tracking-wide text-muted-foreground">{row.category}</span> : null}
           </div>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{row.name || "-"}</p>
-          {meta ? <p className="mt-1 truncate text-[10px] text-muted-foreground/75">{meta}</p> : null}
+          {meta ? <p className="mt-1 truncate text-[11px] text-muted-foreground">{meta}</p> : null}
         </div>
         <div className="self-start pt-0.5 text-right">
           <p className="text-sm font-semibold tabular-nums">{formatNumeric(row.last_done, language, 3)}</p>
@@ -111,8 +113,12 @@ export const QuoteRow = memo(function QuoteRow({
       {onOpenChart ? (
         <Button
           aria-label={chartLabel}
-          className="mr-1 h-8 w-7 shrink-0 text-muted-foreground/60 hover:text-primary group-hover:text-muted-foreground focus-visible:text-primary"
-          onClick={() => onOpenChart(row.symbol)}
+          data-history-focus={`chart:${row.symbol}`}
+          className="mr-1 h-8 w-7 shrink-0 text-muted-foreground hover:text-primary focus-visible:text-primary"
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            onOpenChart(row.symbol);
+          }}
           size="icon"
           title={chartLabel}
           type="button"
@@ -125,38 +131,17 @@ export const QuoteRow = memo(function QuoteRow({
   );
 });
 
-export function MarketPill({ language, quote }: { language: AppLanguage; quote: QuoteItem }) {
-  const tone = rateTone(quote.change_rate);
-  return (
-    <div className="finance-index-item min-w-[168px] px-3 py-2.5">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold">{quote.name || quote.symbol}</p>
-          <p className="truncate text-[11px] text-muted-foreground">{quote.symbol}</p>
-        </div>
-        <p className={cn("text-xs font-semibold tabular-nums", toneClass(tone))}>{formatPercent(quote.change_rate, language)}</p>
-      </div>
-      <div className="mt-2 flex items-baseline justify-between gap-3">
-        <p className="text-lg font-semibold tabular-nums">{formatNumeric(quote.last_done, language, 3)}</p>
-        <p className={cn("text-xs tabular-nums", toneClass(tone))}>{signedChange(quote.change_value, tone, language)}</p>
-      </div>
-    </div>
-  );
-}
-
-export function SignalDeck({ className, language }: { className?: string; language: AppLanguage }) {
+export function SignalDeck({ className, language, refreshMs }: { className?: string; language: AppLanguage; refreshMs: number }) {
   const copy = i18n[language].overview;
   return (
     <FinanceSection className={className} icon={<Activity />} subtitle={copy.signalDeckSubtitle} title={copy.signalDeck}>
-      <MarketPulse />
+      <MarketPulse key={language} refreshMs={refreshMs} />
     </FinanceSection>
   );
 }
 
 export function PermissionHidden({ children }: { children: ReactNode }) {
   return (
-    <FinanceSection title={String(children)}>
-      <InlineState>{children}</InlineState>
-    </FinanceSection>
+    <p className="dashboard-unavailable">{children}</p>
   );
 }

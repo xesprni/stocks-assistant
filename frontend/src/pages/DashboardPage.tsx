@@ -1,6 +1,7 @@
 import { useToast } from "@/components/common/Toast";
 import { MarketSnapshot } from "@/components/dashboard/MarketSnapshot";
-import { DASHBOARD_ERROR_TOAST_INTERVAL_MS, DASHBOARD_MODULE_KEYS, dashboardHasModuleData, dashboardToastTitle, initialModuleStatuses, mergeDashboard, moduleStatusFromModule, readDashboardSnapshot, sectionSubtitle, writeDashboardSnapshot, type DashboardModuleKey, type DashboardPageProps, type ModuleStatus } from "@/components/dashboard/model";
+import { MarketTurnover } from "@/components/dashboard/MarketTurnover";
+import { DASHBOARD_ERROR_TOAST_INTERVAL_MS, DASHBOARD_MODULE_KEYS, dashboardHasModuleData, dashboardToastTitle, initialModuleStatuses, mergeDashboard, moduleStatusFromModule, moduleStatusLabel, readDashboardSnapshot, sectionSubtitle, writeDashboardSnapshot, type DashboardModuleKey, type DashboardPageProps, type ModuleStatus } from "@/components/dashboard/model";
 import { PortfolioSummary } from "@/components/dashboard/PortfolioSummary";
 import { PermissionHidden, SignalDeck } from "@/components/dashboard/shared";
 import { WatchlistSymbolDetail } from "@/components/dashboard/SymbolDetail";
@@ -10,18 +11,21 @@ import {
   getDashboard
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { usePageViewState } from "@/lib/page-view";
 import type {
   DashboardResponse
 } from "@/types/app";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 export function DashboardPage({
+  userId,
   canPermission,
   chatExpanded,
+  onCollapseChat,
   chatPanel,
   isMobileViewport,
   language,
-  onOpenChart,
+  onOpenCompany,
   onOpenMarketConfig,
   onOpenPortfolio,
   onOpenWatchlist,
@@ -33,19 +37,24 @@ export function DashboardPage({
   const canMarket = canPermission("market:read");
   const canPortfolio = canPermission("portfolio:read");
   const canWatchlist = canPermission("watchlist:read");
-  const canFundamentals = canPermission("fundamentals:read");
   const canChat = canPermission("chat:read");
 
   const initialSnapshotRef = useRef<DashboardResponse | null | undefined>(undefined);
   if (initialSnapshotRef.current === undefined) {
-    initialSnapshotRef.current = readDashboardSnapshot();
+    initialSnapshotRef.current = readDashboardSnapshot(userId);
   }
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(() => initialSnapshotRef.current ?? null);
   const [moduleStatus, setModuleStatus] = useState<Record<DashboardModuleKey, ModuleStatus>>(() =>
     initialModuleStatuses(initialSnapshotRef.current ?? null),
   );
   const [dashboardError, setDashboardError] = useState("");
-  const [selectedWatchlistSymbol, setSelectedWatchlistSymbol] = useState("");
+  const [selectedWatchlistSymbol, setWatchlistSymbol] = usePageViewState<string>("dashboardSymbol", "");
+  const [listScrollTop, setListScrollTop] = usePageViewState<number>("moversListTop", 0);
+  const focusDetail = useRef(false);
+  const focusList = useRef(false);
+  const rowTrigger = useRef<HTMLButtonElement | null>(null);
+  const watchlistColumn = useRef<HTMLDivElement | null>(null);
+  const detailBack = useRef<HTMLButtonElement | null>(null);
   const dashboardRef = useRef<DashboardResponse | null>(dashboard);
   const modulesAbortRef = useRef<AbortController | null>(null);
   const errorToastRef = useRef(new Map<string, { message: string; time: number }>());
@@ -76,10 +85,10 @@ export function DashboardPage({
     snapshotSerializedRef.current = serialized;
     if (snapshotTimerRef.current) clearTimeout(snapshotTimerRef.current);
     snapshotTimerRef.current = window.setTimeout(() => {
-      writeDashboardSnapshot(dashboard);
+      writeDashboardSnapshot(userId, dashboard);
       snapshotTimerRef.current = 0;
     }, 1000);
-  }, [dashboard]);
+  }, [dashboard, userId]);
 
   const refreshModules = useCallback((quiet = true) => {
     modulesAbortRef.current?.abort();
@@ -250,67 +259,85 @@ export function DashboardPage({
   ]);
 
   useEffect(() => {
-    if (selectedWatchlistSymbol && !watchlistRows.some((row) => row.symbol === selectedWatchlistSymbol)) {
-      setSelectedWatchlistSymbol("");
+    if (dashboard !== initialSnapshotRef.current && selectedWatchlistSymbol && watchlistModule?.available && !watchlistModule.stale && !watchlistModule.error && !selectedWatchlistRow) {
+      setWatchlistSymbol("");
     }
-  }, [selectedWatchlistSymbol, watchlistRows]);
+  }, [dashboard, setWatchlistSymbol, selectedWatchlistRow, selectedWatchlistSymbol, watchlistModule]);
+
+  const detailSymbol = selectedWatchlistRow?.symbol;
+  useEffect(() => {
+    if (detailSymbol) {
+      rowTrigger.current = watchlistColumn.current?.querySelector<HTMLButtonElement>(".dashboard-quote-row button[aria-pressed=true]") ?? rowTrigger.current;
+      if (focusDetail.current) detailBack.current?.focus();
+      focusDetail.current = false;
+    } else if (focusList.current) {
+      rowTrigger.current?.focus({ preventScroll: true });
+      watchlistColumn.current?.closest("main")?.scrollTo({ top: listScrollTop, behavior: "instant" });
+      focusList.current = false;
+    }
+  }, [detailSymbol, listScrollTop]);
 
   return (
-    <div className="page-enter flex min-h-0 w-full flex-1 flex-col gap-3">
+    <div className="dashboard-page page-enter">
+      {(!chatExpanded || isMobileViewport) && (canMarket ? (
+        <MarketSnapshot
+          indices={marketModule?.indices ?? []}
+          language={language}
+          loading={moduleStatus.market.loading}
+          onOpenMarketConfig={onOpenMarketConfig}
+          subtitle={sectionSubtitle(copy.marketSnapshotSubtitle, moduleStatus.market, language)}
+        />
+      ) : <PermissionHidden>{copy.marketHidden}</PermissionHidden>)}
       <div
-        className={cn(
-          "dashboard-wide-grid grid min-h-0 gap-4 xl:grid-cols-[300px_minmax(0,1fr)_minmax(360px,0.88fr)] xl:gap-5 2xl:grid-cols-[320px_minmax(420px,1fr)_minmax(390px,0.86fr)]",
-          "xl:items-start",
-          chatExpanded && "xl:grid-cols-[300px_minmax(0,1fr)_minmax(360px,0.88fr)] 2xl:grid-cols-[320px_minmax(420px,1fr)_minmax(390px,0.86fr)]",
-        )}
+        className="dashboard-wide-grid"
+        data-chat-expanded={chatExpanded && !isMobileViewport}
+        data-show-detail={Boolean(canWatchlist && selectedWatchlistRow)}
       >
-        <section className="dashboard-primary-column dashboard-scroll-column min-w-0 xl:col-start-1 xl:row-start-1 xl:self-stretch">
+        <div className="dashboard-primary-column dashboard-scroll-column" data-history-scroll="movers" ref={watchlistColumn}>
           {canWatchlist ? (
             <WatchlistMovers
               error=""
               language={language}
               loading={moduleStatus.watchlist.loading}
               module={watchlistModule}
-              onOpenChart={canMarket ? onOpenChart : undefined}
+              onOpenChart={canMarket && onOpenCompany ? (symbol) => onOpenCompany(symbol, "chart") : undefined}
               onOpenWatchlist={onOpenWatchlist}
-              onSelectSymbol={setSelectedWatchlistSymbol}
+              onSelectSymbol={(symbol, trigger) => {
+                rowTrigger.current = trigger;
+                if (!selectedWatchlistRow) setListScrollTop(trigger.closest("main")?.scrollTop ?? 0);
+                focusDetail.current = true;
+                if (chatExpanded && !isMobileViewport) onCollapseChat();
+                setWatchlistSymbol(symbol);
+              }}
               selectedSymbol={selectedWatchlistSymbol}
-              subtitle={sectionSubtitle(copy.watchlistMoversSubtitle, moduleStatus.watchlist, language)}
+              statusLabel={moduleStatusLabel(moduleStatus.watchlist, language)}
             />
           ) : (
             <PermissionHidden>{copy.watchlistHidden}</PermissionHidden>
           )}
-        </section>
+        </div>
 
-        <section
+        <div
+          data-history-scroll="dashboardDetail"
           className={cn(
-            "dashboard-secondary-column dashboard-scroll-column min-w-0 xl:col-start-2 xl:row-start-1 xl:flex xl:min-h-[calc(100dvh-5.25rem)] xl:flex-col",
-            selectedWatchlistRow && "dashboard-secondary-detail-column",
+            "dashboard-secondary-column dashboard-scroll-column",
             chatExpanded && "xl:hidden",
           )}
         >
-          {selectedWatchlistRow ? (
+          {canWatchlist && selectedWatchlistRow ? (
             <WatchlistSymbolDetail
-              canFundamentals={canFundamentals}
+              key={selectedWatchlistRow.symbol}
+              backRef={detailBack}
+              canPermission={canPermission}
               language={language}
-              onBack={() => setSelectedWatchlistSymbol("")}
-              onOpenChart={canMarket ? onOpenChart : undefined}
+              onBack={() => { focusList.current = true; setWatchlistSymbol(""); }}
+              onOpenCompany={onOpenCompany}
               row={selectedWatchlistRow}
             />
           ) : (
             <>
-              {canMarket ? (
-                <MarketSnapshot
-                  error=""
-                  indices={marketModule?.indices ?? []}
-                  language={language}
-                  loading={moduleStatus.market.loading}
-                  onOpenMarketConfig={onOpenMarketConfig}
-                  subtitle={sectionSubtitle(copy.marketSnapshotSubtitle, moduleStatus.market, language)}
-                />
-              ) : (
-                <PermissionHidden>{copy.marketHidden}</PermissionHidden>
-              )}
+              {canMarket && <MarketTurnover refreshMs={refreshMs} />}
+              {canMarket && <SignalDeck language={language} refreshMs={refreshMs} />}
               {canPortfolio ? (
                 <PortfolioSummary
                   error=""
@@ -323,19 +350,12 @@ export function DashboardPage({
               ) : (
                 <PermissionHidden>{copy.portfolioHidden}</PermissionHidden>
               )}
-              <SignalDeck className="xl:flex-1" language={language} />
             </>
           )}
-        </section>
+        </div>
 
         {!isMobileViewport ? (
-          <aside
-            className={cn(
-              "dashboard-chat-column dashboard-scroll-column finance-right-rail hidden min-h-[720px] min-w-0 flex-col overflow-hidden xl:col-start-3 xl:row-start-1 xl:flex xl:min-h-0",
-              "xl:self-stretch",
-              chatExpanded && "xl:col-start-2 xl:col-span-2",
-            )}
-          >
+          <aside className="dashboard-chat-column" aria-label={i18n[language].chatUi.title}>
             {canChat ? chatPanel : <PermissionHidden>{copy.chatHidden}</PermissionHidden>}
           </aside>
         ) : null}

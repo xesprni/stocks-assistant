@@ -1,13 +1,13 @@
 import { useI18n } from "@/i18n/react";
 import { TwoFactorCodeField } from "./TwoFactorCodeField";
+import { PasswordInput } from "./PasswordInput";
 import { emptyTwoFactorInput, isCompleteTwoFactorInput, requiresTwoFactor, twoFactorError } from "./two-factor-utils";
-import { Check, Circle, Eye, EyeOff, Info, KeyRound, Loader2 } from "lucide-react";
+import { Check, Circle, Info, KeyRound, Loader2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { SideDrawer } from "@/components/common/SideDrawer";
 import { useToast } from "@/components/common/Toast";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { passwordCopy, type AppLanguage } from "@/i18n";
 import { changeOwnPassword } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -93,38 +93,23 @@ export function ChangePasswordDialog({ open, onClose, language }: {
     return (
       <div className="space-y-2">
         <label className="text-sm font-medium" htmlFor={`${id}-${field}`}>{copy[field]}</label>
-        <div className="relative">
-          <Input
-            aria-describedby={descriptionId}
-            aria-invalid={invalid || undefined}
-            autoCapitalize="none"
-            autoComplete={field === "current" ? "current-password" : "new-password"}
-            className="min-h-11 pr-12"
-            disabled={saving}
-            id={`${id}-${field}`}
-            name={field === "current" ? "current-password" : field === "next" ? "new-password" : "confirm-password"}
-            onChange={(event) => {
-              setForm((current) => ({ ...current, [field]: event.target.value }));
-              setError("");
-            }}
-            required
-            spellCheck={false}
-            type={visible[field] ? "text" : "password"}
-            value={form[field]}
-          />
-          <Button
-            aria-label={`${visible[field] ? copy.hidePassword : copy.showPassword} ${copy[field]}`}
-            aria-pressed={visible[field]}
-            className="absolute right-1 top-1/2 size-9 -translate-y-1/2 text-muted-foreground"
-            disabled={saving}
-            onClick={() => setVisible((current) => ({ ...current, [field]: !current[field] }))}
-            size="icon"
-            type="button"
-            variant="ghost"
-          >
-            {visible[field] ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-          </Button>
-        </div>
+        <PasswordInput
+          aria-describedby={descriptionId}
+          aria-invalid={invalid || undefined}
+          autoComplete={field === "current" ? "current-password" : "new-password"}
+          disabled={saving}
+          fieldLabel={copy[field]}
+          id={`${id}-${field}`}
+          name={field === "current" ? "current-password" : field === "next" ? "new-password" : "confirm-password"}
+          onChange={(event) => {
+            setForm((current) => ({ ...current, [field]: event.target.value }));
+            setError("");
+          }}
+          onToggle={() => setVisible((current) => ({ ...current, [field]: !current[field] }))}
+          required
+          value={form[field]}
+          visible={visible[field]}
+        />
       </div>
     );
   }

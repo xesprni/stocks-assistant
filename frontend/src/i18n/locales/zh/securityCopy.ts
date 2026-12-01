@@ -1,6 +1,6 @@
 export default {
   "title": "安全中心",
-  "subtitle": "管理账号访问，随时掌握登录设备。",
+  "subtitle": "查看账号的登录活动，管理验证方式和设备访问。",
   "myDevices": "我的设备",
   "allUsers": "所有用户",
   "adminScope": "管理员视图 · 可管理所有用户的登录设备",
@@ -101,5 +101,15 @@ export default {
   "unknownOwner": "未知用户",
   "sessionCurrent": "当前登录",
   "minuteNote": "时间按本机时区显示",
-  "dangerHint": "删除记录也会结束对应登录；如只想阻止访问，请使用退出登录。"
+  "dangerHint": "删除记录也会结束对应登录；如只想阻止访问，请使用退出登录。",
+  "overview": "安全概览",
+  "operations": "安全操作",
+  "accountActions": "我的账号操作",
+  "myAccount": "我的账号",
+  "deviceActions": "设备管理",
+  "manageDevice": "管理设备",
+  "otherDevices": "其他已登录设备",
+  "ownedDevice": "{owner} 的 {device}",
+  "manage": "管理",
+  "view": "查看"
 };

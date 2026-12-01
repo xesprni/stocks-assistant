@@ -16,11 +16,15 @@ from threading import Event, Lock, RLock
 from typing import Any
 from weakref import finalize
 
+from pydantic import ValidationError
+
 from app.config import Settings, get_effective_settings, get_settings
 from app.constants.configuration import (
     _LLM_PROVIDER_CACHE_TTL as _LLM_PROVIDER_CACHE_TTL,
 )
 from app.core.configuration.resources import ManagedResource
+from app.schemas.image_models import ImageArtifact
+from app.schemas.scheduler import ScheduledAgentOutput
 
 
 def _resource_signature(settings: Settings, fields: tuple[str, ...]) -> str:
@@ -362,18 +366,13 @@ def invalidate_llm_providers(user_id: str | None) -> None:
 
 def _create_llm_provider_impl(settings: Settings):
     """实际创建 LLM provider 的实现。"""
-    from app.config import CODEX_DEFAULT_MODEL, CODEX_OAUTH_API_BASE
+    from app.config import CODEX_OAUTH_API_BASE
     from app.core.llm.provider import OpenAICompatibleProvider, OpenAIResponsesProvider
 
     provider_cls = (
         OpenAIResponsesProvider
         if settings.llm_provider == "openai_responses"
         else OpenAICompatibleProvider
-    )
-    default_model = (
-        CODEX_DEFAULT_MODEL
-        if settings.llm_provider == "openai_responses" and not settings.llm_codex_model
-        else settings.llm_codex_model
     )
     if settings.llm_provider == "openai_responses" and settings.llm_auth_mode == "codex":
         from app.core.llm.codex_auth import resolve_codex_oauth
@@ -385,7 +384,7 @@ def _create_llm_provider_impl(settings: Settings):
         return OpenAIResponsesProvider(
             api_key=credentials.access_token,
             api_base=api_base,
-            model=default_model,
+            model=settings.active_llm_model,
             extra_headers={
                 "ChatGPT-Account-Id": credentials.account_id,
                 "OpenAI-Beta": "responses=experimental",
@@ -397,7 +396,7 @@ def _create_llm_provider_impl(settings: Settings):
     return provider_cls(
         api_key=settings.llm_api_key,
         api_base=settings.llm_api_base,
-        model=settings.llm_model,
+        model=settings.active_llm_model,
     )
 
 
@@ -467,12 +466,23 @@ def _build_scheduled_agent_prompt(prompt: str, task: dict | None = None) -> str:
     return build_scheduled_agent_prompt(prompt, task)
 
 
-def _run_scheduled_agent(prompt: str, user_id: str | None = None, cancel_event=None) -> str:
+def _run_scheduled_agent(
+    prompt: str, user_id: str | None = None, cancel_event=None
+) -> str | ScheduledAgentOutput:
     """通过共享工厂执行一次不携带聊天历史的调度任务。"""
     from app.core.agent.factory import create_agent
 
     options = {"cancel_event": cancel_event} if cancel_event is not None else {}
-    return create_agent(user_id).run_stream(user_message=prompt, clear_history=True, **options)
+    agent = create_agent(user_id)
+    text = agent.run_stream(user_message=prompt, clear_history=True, **options)
+    # 使用执行器收集的结构化产物，长回复被截成预览或子 Agent 省略路径也可下载。
+    images = []
+    for item in getattr(agent, "last_rendered_images", []):
+        try:
+            images.append(ImageArtifact.model_validate(item))
+        except ValidationError:
+            continue
+    return ScheduledAgentOutput(text=text, rendered_images=images) if images else text
 
 
 def _get_agent_tools(settings: Settings, user_id: str | None = None):
@@ -504,6 +514,14 @@ def get_market_service():
 
     settings = get_settings()
     return MarketService(workspace_dir=settings.workspace_dir)
+
+
+@lru_cache
+def get_market_volume_service():
+    from app.core.app_store import get_app_store
+    from app.core.market.volume import MarketVolumeService
+
+    return MarketVolumeService(store=get_app_store().config)
 
 
 @lru_cache

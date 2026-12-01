@@ -2,7 +2,7 @@ import type { AppLanguage } from "@/i18n";
 import type { ThemeColor } from "@/lib/theme-color";
 export type ColorScheme = "intl" | "cn";
 
-export type LlmReasoningEffort = "minimal" | "low" | "medium" | "high";
+export type LlmReasoningEffort = "auto" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export type LlmToolChoice = "auto" | "none" | "required";
 
@@ -23,7 +23,7 @@ export interface AppConfig {
   llm_codex_auth_file: string;
   llm_codex_api_base: string;
   llm_codex_model: string;
-  llm_temperature: number;
+  llm_temperature: number | null;
   llm_max_output_tokens: number;
   llm_reasoning_effort: LlmReasoningEffort | string;
   llm_tool_choice: LlmToolChoice | string;
@@ -44,6 +44,14 @@ export interface AppConfig {
   embedding_codex_oauth_error: string;
   embedding_api_key_masked: string;
   has_embedding_api_key: boolean;
+  image_generation_model: string;
+  image_generation_api_base: string;
+  image_generation_api_key_masked: string;
+  has_image_generation_api_key: boolean;
+  ocr_model: string;
+  ocr_api_base: string;
+  ocr_api_key_masked: string;
+  has_ocr_api_key: boolean;
   workspace_dir: string;
   app_language: AppLanguage;
   app_theme_color: ThemeColor;
@@ -61,6 +69,7 @@ export interface AppConfig {
   multi_agent_max_depth: number;
   multi_agent_dangerous_tools: string[];
   multi_agent_roles: Record<string, SubAgentRoleConfig>;
+  multi_agent_role_templates?: Record<string, SubAgentRoleConfig>;
   knowledge_enabled: boolean;
   memory_enabled: boolean;
   memory_auto_curate_enabled: boolean;
@@ -99,6 +108,8 @@ export interface AppConfig {
 export interface ConfigDraft extends AppConfig {
   llm_api_key: string;
   embedding_api_key: string;
+  image_generation_api_key: string;
+  ocr_api_key: string;
   telegram_bot_token: string;
   longbridge_app_key: string;
   longbridge_app_secret: string;

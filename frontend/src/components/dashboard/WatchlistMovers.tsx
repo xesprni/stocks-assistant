@@ -1,10 +1,11 @@
 import { useErrorToast } from "@/components/common/Toast";
 import { chunkRows, WATCHLIST_FILTERS, WATCHLIST_VIEWS, watchlistFilterLabel, watchlistViewLabel } from "@/components/dashboard/model";
 import { FinanceSection, InlineState, QuoteRow } from "@/components/dashboard/shared";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getMessages, i18n, type AppLanguage } from "@/i18n";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { formatTemplate, getMessages, i18n, type AppLanguage } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { usePageViewState } from "@/lib/page-view";
 import type {
   DashboardWatchlistModule,
   DashboardWatchlistView,
@@ -17,7 +18,7 @@ import {
   Loader2,
   Star
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 export function WatchlistMovers({
   error,
@@ -28,7 +29,7 @@ export function WatchlistMovers({
   onOpenWatchlist,
   onSelectSymbol,
   selectedSymbol,
-  subtitle,
+  statusLabel,
 }: {
   error: string;
   language: AppLanguage;
@@ -36,15 +37,17 @@ export function WatchlistMovers({
   module: DashboardWatchlistModule | null | undefined;
   onOpenChart?: (symbol: string) => void;
   onOpenWatchlist: () => void;
-  onSelectSymbol: (symbol: string) => void;
+  onSelectSymbol: (symbol: string, trigger: HTMLButtonElement) => void;
   selectedSymbol: string;
-  subtitle?: string;
+  statusLabel: string;
 }) {
   const copy = i18n[language].overview;
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [view, setView] = useState<DashboardWatchlistView>("movers");
-  const [filter, setFilter] = useState<WatchlistCategory | null>(null);
-  const [page, setPage] = useState(0);
+  const [view, setView] = usePageViewState<DashboardWatchlistView>("moversView", "movers");
+  const [filter, setFilter] = usePageViewState<WatchlistCategory | null>("moversMarket", null);
+  const [page, setPage] = usePageViewState<number>("moversPage", 0);
+  const pageRef = useRef(page);
+  pageRef.current = page;
   const [itemsPerPage, setItemsPerPage] = useState(() => (typeof window === "undefined" || window.innerWidth >= 768 ? 10 : 6));
   const rows = useMemo(() => {
     const source = module?.views?.[view] ?? [];
@@ -74,22 +77,30 @@ export function WatchlistMovers({
     };
   }, []);
 
-  useEffect(() => {
-    setPage(0);
-    scrollRef.current?.scrollTo({ left: 0 });
-  }, [filter, itemsPerPage, view]);
-
-  useEffect(() => {
-    if (page >= pageCount && pageCount > 0) {
-      setPage(pageCount - 1);
+  useLayoutEffect(() => {
+    const node = scrollRef.current;
+    if (!node || !pageCount) return;
+    let width = 0;
+    function alignPage() {
+      if (!node || node.clientWidth === width) return;
+      width = node.clientWidth;
+      if (!width) return;
+      const bounded = Math.min(pageRef.current, pageCount - 1);
+      node.scrollTo({ left: bounded * width, behavior: "instant" });
+      if (bounded !== pageRef.current) setPage(bounded);
     }
-  }, [page, pageCount]);
+    alignPage();
+    // On mobile the list is hidden while a stock is open. Align once it has a width.
+    const observer = new ResizeObserver(alignPage);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [filter, itemsPerPage, pageCount, setPage, view]);
 
   function scrollToPage(nextPage: number) {
     const bounded = Math.max(0, Math.min(pageCount - 1, nextPage));
     setPage(bounded);
     const node = scrollRef.current;
-    if (node) node.scrollTo({ left: bounded * node.clientWidth, behavior: "smooth" });
+    if (node) node.scrollTo({ left: bounded * node.clientWidth });
   }
 
   function handleScroll() {
@@ -104,8 +115,9 @@ export function WatchlistMovers({
       action={<Button size="sm" variant="ghost" onClick={onOpenWatchlist}>{copy.viewWatchlist}<ArrowRight /></Button>}
       className="dashboard-watchlist-section"
       icon={<Star />}
-      subtitle={subtitle ?? copy.watchlistMoversSubtitle}
+      subtitle={[getMessages(language).dashboard.sortOrder[view], statusLabel].filter(Boolean).join(" · ")}
       title={copy.watchlistMovers}
+      titleMeta={total > 0 ? formatTemplate(getMessages(language).dashboard.tracked, { count: total }) : undefined}
     >
       {loading && total === 0 ? (
         <InlineState icon={<Loader2 className="size-4 animate-spin" />}>{copy.loadingMarket}</InlineState>
@@ -114,22 +126,13 @@ export function WatchlistMovers({
       ) : (
         <div className="space-y-2.5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 pb-0.5">
-            <div className="flex shrink-0 gap-1 rounded-full bg-muted/40 p-0.5">
-              {WATCHLIST_VIEWS.map((item) => (
-                <button
-                  aria-pressed={view === item}
-                  className={cn(
-                    "shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors",
-                    view === item ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-                  )}
-                  key={item}
-                  onClick={() => setView(item)}
-                  type="button"
-                >
-                  {watchlistViewLabel(item, language)}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              className="segmented-control-compact"
+              label={copy.watchlistMovers}
+              onValueChange={(next) => { setPage(0); setView(next); }}
+              options={WATCHLIST_VIEWS.map((item) => ({ value: item, label: watchlistViewLabel(item, language) }))}
+              value={view}
+            />
             <div className="flex shrink-0 gap-1">
               {WATCHLIST_FILTERS.map((item) => (
                 <button
@@ -141,7 +144,7 @@ export function WatchlistMovers({
                       : "border-border/70 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                   )}
                   key={item}
-                  onClick={() => setFilter(filter === item ? null : item)}
+                  onClick={() => { setPage(0); setFilter(filter === item ? null : item); }}
                   type="button"
                 >
                   {watchlistFilterLabel(item, language)}
@@ -151,7 +154,6 @@ export function WatchlistMovers({
                 </button>
               ))}
             </div>
-            <Badge className="ml-auto h-6 shrink-0 border-transparent bg-muted/35 px-2 shadow-none" variant="outline">{total}</Badge>
           </div>
           {rows.length === 0 ? (
             <InlineState>{copy.emptyMovers}</InlineState>

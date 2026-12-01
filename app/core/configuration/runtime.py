@@ -7,6 +7,9 @@ from typing import Any
 
 from app.config import clear_effective_settings_cache
 from app.constants.configuration import (
+    IMAGE_MODEL_CONFIG_KEYS,
+)
+from app.constants.configuration import (
     LLM_KEYS as LLM_KEYS,
 )
 from app.constants.configuration import (
@@ -58,7 +61,11 @@ def runtime_bindings() -> tuple[RuntimeBinding, ...]:
         RuntimeBinding(
             "embedding", frozenset(MEMORY_KEYS), system_only(deps.get_embedding_provider)
         ),
-        RuntimeBinding("memory_tools", frozenset(MEMORY_KEYS), system_only(deps.get_tool_manager)),
+        RuntimeBinding(
+            "memory_tools",
+            MEMORY_KEYS | IMAGE_MODEL_CONFIG_KEYS,
+            system_only(deps.get_tool_manager),
+        ),
         RuntimeBinding(
             "user_memory",
             frozenset(MEMORY_KEYS),

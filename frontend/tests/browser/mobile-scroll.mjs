@@ -23,6 +23,23 @@ async function swipe(cdp, x, y, dx, dy) {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
+async function assertPullReachesViewport(page, cdp, x, y) {
+  // Desktop Chrome has no Android refresh indicator. Give the viewport a little
+  // scroll range so a real touch swipe can demonstrate the handoff at the top.
+  const spacer = await page.addStyleTag({ content: 'body::after { content: ""; display: block; height: 160px; }' });
+  try {
+    assert.equal(await page.evaluate(() => {
+      window.scrollTo(0, 96);
+      return window.scrollY;
+    }), 96);
+    await swipe(cdp, x, y, 0, 150);
+    await page.waitForFunction(() => window.scrollY === 0);
+    assert.equal(await page.locator("html").evaluate(el => getComputedStyle(el).overscrollBehaviorY), "auto");
+  } finally {
+    await spacer.evaluate(el => el.remove());
+  }
+}
+
 async function assertWithinViewport(locator) {
   assert.ok(await locator.evaluate((element) => {
     const rect = element.getBoundingClientRect();
@@ -30,7 +47,7 @@ async function assertWithinViewport(locator) {
   }), "Modal must stay inside the viewport, independent of the page's scroll position");
 }
 
-export async function checkMobileScroll(page, { origin, config }) {
+export async function checkMobileScroll(page, { origin, config, signOut }) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
   const main = page.locator("#main-content");
@@ -63,7 +80,14 @@ export async function checkMobileScroll(page, { origin, config }) {
       await page.getByRole("textbox", { name: "LLM Model", exact: true }).waitFor();
       assert.ok(await main.evaluate((element) => element.scrollHeight > element.clientHeight), `Settings must scroll at ${viewport.width}×${viewport.height}`);
       await main.evaluate((element) => { element.scrollTop = 0; });
-      await swipe(cdp, viewport.width - 8, viewport.height - 40, 0, -180);
+      if (viewport.width === 390) {
+        await assertPullReachesViewport(page, cdp, viewport.width - 24, 160);
+        await page.getByRole("button", { name: "隐藏顶部栏", exact: true }).click();
+        await assertPullReachesViewport(page, cdp, viewport.width / 2, 12);
+        await page.getByRole("button", { name: "显示顶部栏", exact: true }).click();
+      }
+      // Start inside the page content, clear of the viewport's edge gestures.
+      await swipe(cdp, viewport.width - 24, viewport.height - 96, 0, -180);
       await page.waitForFunction(() => document.querySelector("#main-content").scrollTop > 20);
       const tabs = page.locator('#config-form [role="tab"]');
       const tabCount = await tabs.count();
@@ -94,6 +118,7 @@ export async function checkMobileScroll(page, { origin, config }) {
     await page.getByRole("button", { name: "修改密码", exact: true }).click();
     let dialog = page.getByRole("dialog");
     await dialog.waitFor();
+    assert.equal(await page.locator("html").evaluate(el => getComputedStyle(el).overscrollBehaviorY), "contain");
     await assertWithinViewport(dialog);
     await visibleAtEnd(dialog.locator(".sheet-scroll-edge"), dialog.locator("form > :last-child"));
     await assertWithinViewport(dialog.locator(".sheet-footer"));
@@ -158,6 +183,10 @@ export async function checkMobileScroll(page, { origin, config }) {
     const pane = page.locator("#config-form aside + div");
     await visibleAtEnd(pane, page.locator('#config-form [role="tabpanel"][data-state="active"] > :last-child'));
     assert.equal(await main.evaluate((element) => element.scrollTop), 0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signOut();
+    await assertPullReachesViewport(page, cdp, 150, 160);
   } finally {
     config.mcp_servers = originalServers;
     await page.unroute("**/api/**", fixtureRoute);

@@ -28,7 +28,15 @@ export function getLongbridgeOAuthStatus(init?: RequestInit) {
 }
 
 export function startLongbridgeOAuth() {
-  return request<LongbridgeOAuthStatus>("/api/v1/config/longbridge/oauth/start", { method: "POST" });
+  return request<LongbridgeOAuthStatus>("/api/v1/config/longbridge/oauth/start", {
+    method: "POST", body: JSON.stringify({ browser_origin: window.location.origin }),
+  });
+}
+
+export function completeLongbridgeOAuth(state: string, code: string | null, error: string | null) {
+  return request<{ status: string }>("/api/v1/config/longbridge/oauth/callback", {
+    method: "POST", body: JSON.stringify({ state, code, error }),
+  });
 }
 
 export function disconnectLongbridgeOAuth() {

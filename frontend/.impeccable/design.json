@@ -1,0 +1,368 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-30T13:12:36Z",
+  "title": "Design System: Stocks Assistant",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "工作台蓝",
+        "canonical": "hsl(216 64% 41%)",
+        "tonalRamp": [
+          "oklch(15% 0.038 258.6)",
+          "oklch(26% 0.066 258.6)",
+          "oklch(37% 0.095 258.6)",
+          "oklch(48% 0.123 258.6)",
+          "oklch(60% 0.108 258.6)",
+          "oklch(72% 0.076 258.6)",
+          "oklch(84% 0.043 258.6)",
+          "oklch(95% 0.014 258.6)"
+        ]
+      },
+      "background": {
+        "role": "neutral",
+        "displayName": "冷灰底",
+        "canonical": "hsl(207 20% 97%)",
+        "tonalRamp": [
+          "oklch(15% 0.000 242.2)",
+          "oklch(26% 0.001 242.2)",
+          "oklch(37% 0.001 242.2)",
+          "oklch(48% 0.001 242.2)",
+          "oklch(60% 0.002 242.2)",
+          "oklch(72% 0.002 242.2)",
+          "oklch(84% 0.001 242.2)",
+          "oklch(95% 0.000 242.2)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "蓝灰墨色",
+        "canonical": "hsl(210 37% 16%)",
+        "tonalRamp": [
+          "oklch(15% 0.010 249.2)",
+          "oklch(26% 0.016 249.2)",
+          "oklch(37% 0.023 249.2)",
+          "oklch(48% 0.025 249.2)",
+          "oklch(60% 0.019 249.2)",
+          "oklch(72% 0.013 249.2)",
+          "oklch(84% 0.008 249.2)",
+          "oklch(95% 0.002 249.2)"
+        ]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "辅助文字灰",
+        "canonical": "hsl(209 15% 39%)",
+        "tonalRamp": [
+          "oklch(15% 0.008 246.7)",
+          "oklch(26% 0.014 246.7)",
+          "oklch(37% 0.020 246.7)",
+          "oklch(48% 0.026 246.7)",
+          "oklch(60% 0.024 246.7)",
+          "oklch(72% 0.017 246.7)",
+          "oklch(84% 0.009 246.7)",
+          "oklch(95% 0.003 246.7)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "分隔线灰",
+        "canonical": "hsl(209 22% 84%)",
+        "tonalRamp": [
+          "oklch(15% 0.003 246.2)",
+          "oklch(26% 0.005 246.2)",
+          "oklch(37% 0.007 246.2)",
+          "oklch(48% 0.009 246.2)",
+          "oklch(60% 0.011 246.2)",
+          "oklch(72% 0.013 246.2)",
+          "oklch(84% 0.008 246.2)",
+          "oklch(95% 0.003 246.2)"
+        ]
+      },
+      "input": {
+        "role": "neutral",
+        "displayName": "输入框线灰",
+        "canonical": "hsl(209 18% 74%)",
+        "tonalRamp": [
+          "oklch(15% 0.004 246.3)",
+          "oklch(26% 0.007 246.3)",
+          "oklch(37% 0.010 246.3)",
+          "oklch(48% 0.013 246.3)",
+          "oklch(60% 0.016 246.3)",
+          "oklch(72% 0.019 246.3)",
+          "oklch(84% 0.011 246.3)",
+          "oklch(95% 0.004 246.3)"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "控件白",
+        "canonical": "hsl(0 0% 100%)",
+        "tonalRamp": [
+          "oklch(15% 0.000 0)",
+          "oklch(26% 0.000 0)",
+          "oklch(37% 0.000 0)",
+          "oklch(48% 0.000 0)",
+          "oklch(60% 0.000 0)",
+          "oklch(72% 0.000 0)",
+          "oklch(84% 0.000 0)",
+          "oklch(95% 0.000 0)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "筛选底灰",
+        "canonical": "hsl(208 23% 91%)",
+        "tonalRamp": [
+          "oklch(15% 0.001 244.2)",
+          "oklch(26% 0.003 244.2)",
+          "oklch(37% 0.004 244.2)",
+          "oklch(48% 0.005 244.2)",
+          "oklch(60% 0.006 244.2)",
+          "oklch(72% 0.007 244.2)",
+          "oklch(84% 0.005 244.2)",
+          "oklch(95% 0.002 244.2)"
+        ]
+      },
+      "gain": {
+        "role": "secondary",
+        "displayName": "默认上涨绿",
+        "canonical": "#007a63",
+        "tonalRamp": [
+          "oklch(15% 0.027 173.4)",
+          "oklch(26% 0.047 173.4)",
+          "oklch(37% 0.066 173.4)",
+          "oklch(48% 0.086 173.4)",
+          "oklch(60% 0.082 173.4)",
+          "oklch(72% 0.057 173.4)",
+          "oklch(84% 0.033 173.4)",
+          "oklch(95% 0.010 173.4)"
+        ]
+      },
+      "loss": {
+        "role": "secondary",
+        "displayName": "默认下跌红",
+        "canonical": "#d70015",
+        "tonalRamp": [
+          "oklch(15% 0.061 27.3)",
+          "oklch(26% 0.106 27.3)",
+          "oklch(37% 0.151 27.3)",
+          "oklch(48% 0.196 27.3)",
+          "oklch(60% 0.202 27.3)",
+          "oklch(72% 0.141 27.3)",
+          "oklch(84% 0.081 27.3)",
+          "oklch(95% 0.025 27.3)"
+        ]
+      },
+      "instrument-ink": {
+        "role": "secondary",
+        "displayName": "表盘深蓝",
+        "canonical": "#17354c",
+        "tonalRamp": [
+          "oklch(15% 0.015 243.9)",
+          "oklch(26% 0.026 243.9)",
+          "oklch(37% 0.037 243.9)",
+          "oklch(48% 0.042 243.9)",
+          "oklch(60% 0.032 243.9)",
+          "oklch(72% 0.022 243.9)",
+          "oklch(84% 0.013 243.9)",
+          "oklch(95% 0.004 243.9)"
+        ]
+      },
+      "destructive": {
+        "role": "secondary",
+        "displayName": "操作警示红",
+        "canonical": "hsl(354 100% 42%)",
+        "tonalRamp": [
+          "oklch(15% 0.061 27.2)",
+          "oklch(26% 0.106 27.2)",
+          "oklch(37% 0.151 27.2)",
+          "oklch(48% 0.196 27.2)",
+          "oklch(60% 0.200 27.2)",
+          "oklch(72% 0.140 27.2)",
+          "oklch(84% 0.080 27.2)",
+          "oklch(95% 0.025 27.2)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "行情标题",
+        "purpose": "市场概览的主标题。"
+      },
+      "title": {
+        "displayName": "分栏标题",
+        "purpose": "自选异动、市场温度和持仓摘要的区块标题。"
+      },
+      "quote": {
+        "displayName": "指数点位",
+        "purpose": "指数报价的主读数，启用等宽数字。"
+      },
+      "body": {
+        "displayName": "界面正文",
+        "purpose": "常规说明、输入内容和表单。"
+      },
+      "label": {
+        "displayName": "行内说明",
+        "purpose": "公司名、市场标签和报价补充信息。"
+      }
+    },
+    "shadows": [
+      {
+        "name": "segment-indicator",
+        "value": "0 1px 3px hsl(var(--foreground) / 0.13)",
+        "purpose": "标记分段开关的选中项。"
+      }
+    ],
+    "motion": [
+      {
+        "name": "motion-enter",
+        "value": "200ms",
+        "purpose": "弹层进入和分段指示滑动。"
+      },
+      {
+        "name": "motion-exit",
+        "value": "140ms",
+        "purpose": "弹层关闭。"
+      },
+      {
+        "name": "motion-settle",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "弹层与分段指示的减速曲线。"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-index-controls",
+        "value": "639px"
+      },
+      {
+        "name": "single-column-login",
+        "value": "719px"
+      },
+      {
+        "name": "two-dashboard-columns",
+        "value": "800px"
+      },
+      {
+        "name": "desktop-navigation",
+        "value": "1120px"
+      },
+      {
+        "name": "inline-chat",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "提交按钮",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "提交已完成的表单。",
+      "html": "<button type=\"button\" class=\"ds-button-primary\">登录</button>",
+      "css": ".ds-button-primary { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.25rem; padding: 0.5rem 0.875rem; border-radius: 0.625rem; font: 600 0.8125rem/1.25rem -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"Helvetica Neue\", Arial, sans-serif; cursor: pointer; transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 150ms ease; color: hsl(var(--primary-foreground, 0 0% 100%)); background: hsl(var(--primary, 216 64% 41%)); border: 1px solid hsl(var(--primary, 216 64% 41%) / 0.7); box-shadow: 0 1px 2px hsl(var(--primary, 216 64% 41%) / 0.22), inset 0 1px 0 hsl(0 0% 100% / 0.18); } .ds-button-primary:hover:not(:disabled) { background: hsl(var(--primary, 216 64% 41%) / 0.9); } .ds-button-primary:focus-visible { outline: 2px solid hsl(var(--ring, 216 64% 41%)); outline-offset: 2px; } .ds-button-primary:active:not(:disabled) { transform: scale(0.97); } .ds-button-primary:disabled { cursor: default; opacity: 0.45; } @media (prefers-reduced-motion: reduce) { .ds-button-primary { transition: color 120ms ease, background-color 120ms ease; } }"
+    },
+    {
+      "name": "描边按钮",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "对话框里的并列操作。",
+      "html": "<button type=\"button\" class=\"ds-button-outline\">取消</button>",
+      "css": ".ds-button-outline { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.25rem; padding: 0.5rem 0.875rem; border-radius: 0.625rem; font: 600 0.8125rem/1.25rem -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"Helvetica Neue\", Arial, sans-serif; cursor: pointer; transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 150ms ease; color: hsl(var(--foreground, 210 37% 16%)); background: var(--control-bg, hsl(0 0% 100% / 0.82)); border: 1px solid hsl(var(--input, 209 18% 74%)); box-shadow: var(--control-shadow, 0 1px 2px hsl(240 6% 12% / 0.08), inset 0 1px 0 hsl(0 0% 100% / 0.7)); } .ds-button-outline:hover:not(:disabled) { background: var(--control-hover-bg, hsl(0 0% 100% / 0.98)); border-color: hsl(var(--primary, 216 64% 41%) / 0.45); } .ds-button-outline:focus-visible { outline: 2px solid hsl(var(--ring, 216 64% 41%)); outline-offset: 2px; } .ds-button-outline:active:not(:disabled) { transform: scale(0.97); } .ds-button-outline:disabled { cursor: default; opacity: 0.45; } @media (prefers-reduced-motion: reduce) { .ds-button-outline { transition: color 120ms ease, background-color 120ms ease; } }"
+    },
+    {
+      "name": "区块跳转按钮",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "区块标题末端进入自选页。",
+      "html": "<button type=\"button\" class=\"ds-button-ghost\">自选<svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14m-7-7 7 7-7 7\"/></svg></button>",
+      "css": ".ds-button-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.25rem; padding: 0.5rem 0.875rem; border-radius: 0.625rem; font: 600 0.8125rem/1.25rem -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"Helvetica Neue\", Arial, sans-serif; cursor: pointer; transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 150ms ease; color: hsl(var(--primary, 216 64% 41%)); background: transparent; border: 1px solid transparent; min-height: 2rem; padding: 0.375rem 0.35rem; font-size: 0.75rem; } .ds-button-ghost:hover:not(:disabled) { background: hsl(var(--muted, 208 23% 91%) / 0.75); } .ds-button-ghost:focus-visible { outline: 2px solid hsl(var(--ring, 216 64% 41%)); outline-offset: 2px; } .ds-button-ghost:active:not(:disabled) { transform: scale(0.97); } .ds-button-ghost:disabled { cursor: default; opacity: 0.45; } @media (prefers-reduced-motion: reduce) { .ds-button-ghost { transition: color 120ms ease, background-color 120ms ease; } }"
+    },
+    {
+      "name": "中止按钮",
+      "kind": "button",
+      "refersTo": "button-destructive",
+      "description": "回答生成中提供停止操作。",
+      "html": "<button type=\"button\" class=\"ds-button-destructive\"><svg aria-hidden=\"true\" width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"currentColor\" stroke=\"currentColor\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/></svg>停止</button>",
+      "css": ".ds-button-destructive { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.25rem; padding: 0.5rem 0.875rem; border-radius: 0.625rem; font: 600 0.8125rem/1.25rem -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"Helvetica Neue\", Arial, sans-serif; cursor: pointer; transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 150ms ease; color: hsl(var(--destructive-foreground, 0 0% 98%)); background: hsl(var(--destructive, 354 100% 42%)); border: 1px solid hsl(var(--destructive, 354 100% 42%) / 0.7); box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); } .ds-button-destructive:hover:not(:disabled) { background: hsl(var(--destructive, 354 100% 42%) / 0.9); } .ds-button-destructive:focus-visible { outline: 2px solid hsl(var(--ring, 216 64% 41%)); outline-offset: 2px; } .ds-button-destructive:active:not(:disabled) { transform: scale(0.97); } .ds-button-destructive:disabled { cursor: default; opacity: 0.45; } @media (prefers-reduced-motion: reduce) { .ds-button-destructive { transition: color 120ms ease, background-color 120ms ease; } }"
+    },
+    {
+      "name": "文字按钮",
+      "kind": "button",
+      "refersTo": "button-link",
+      "description": "双重验证时切换输入方式。",
+      "html": "<button type=\"button\" class=\"ds-button-link\">使用恢复码</button>",
+      "css": ".ds-button-link { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.25rem; padding: 0.5rem 0.875rem; border-radius: 0.625rem; font: 600 0.8125rem/1.25rem -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"Helvetica Neue\", Arial, sans-serif; cursor: pointer; transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 150ms ease; color: hsl(var(--primary, 216 64% 41%)); background: transparent; border: 0; text-underline-offset: 0.25rem; padding: 0.25rem 0; font-size: 0.75rem; min-height: 2rem; } .ds-button-link:hover:not(:disabled) { text-decoration: underline; } .ds-button-link:focus-visible { outline: 2px solid hsl(var(--ring, 216 64% 41%)); outline-offset: 2px; } .ds-button-link:active:not(:disabled) { transform: scale(0.97); } .ds-button-link:disabled { cursor: default; opacity: 0.45; } @media (prefers-reduced-motion: reduce) { .ds-button-link { transition: color 120ms ease, background-color 120ms ease; } }"
+    },
+    {
+      "name": "登录输入框",
+      "kind": "input",
+      "refersTo": "input-auth",
+      "description": "文字标签置于控件上方，聚焦后显示主题色边框。",
+      "html": "<label class=\"ds-field\">用户名<input class=\"ds-input\" type=\"text\" autocomplete=\"username\"></label>",
+      "css": ".ds-field { display: grid; gap: 0.5rem; color: hsl(var(--foreground, 210 37% 16%)); font: 500 0.875rem/1.25rem -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"Helvetica Neue\", Arial, sans-serif; } .ds-input { border-radius: 0.625rem; border: 1px solid hsl(var(--input, 209 18% 74%)); background: var(--control-bg, hsl(0 0% 100% / 0.82)); color: hsl(var(--foreground, 210 37% 16%)); min-height: 2.9rem; box-sizing: border-box; padding: 0.5rem 0.75rem; font: 400 0.875rem/1.25rem -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"Helvetica Neue\", Arial, sans-serif; transition: border-color 150ms ease, box-shadow 150ms ease; } .ds-input:focus-visible { outline: none; background: var(--control-selected-bg, white); border-color: hsl(var(--primary, 216 64% 41%) / 0.6); box-shadow: 0 0 0 4px hsl(var(--primary, 216 64% 41%) / 0.15); } .ds-input:disabled { opacity: 0.5; cursor: not-allowed; }"
+    },
+    {
+      "name": "桌面导航",
+      "kind": "nav",
+      "refersTo": "nav-primary",
+      "description": "常用页面以文字排列，当前页下方有主题色短线。",
+      "html": "<nav class=\"ds-nav\" aria-label=\"常用页面\"><a aria-current=\"page\" href=\"#today\">今日</a><a href=\"#company\">公司</a><a href=\"#portfolio\">组合</a></nav>",
+      "css": ".ds-nav { display: flex; align-items: stretch; gap: clamp(0.4rem, 1.45vw, 1.8rem); padding-bottom: 0.5rem; border-bottom: 1px solid hsl(var(--border, 209 22% 84%)); } .ds-nav a { position: relative; padding-inline: 0.45rem; color: hsl(var(--muted-foreground, 209 15% 39%)); border-radius: 0.2rem; font: 550 0.875rem/1.5 -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"Helvetica Neue\", Arial, sans-serif; text-decoration: none; white-space: nowrap; } .ds-nav a:hover, .ds-nav a[aria-current] { color: hsl(var(--primary, 216 64% 41%)); } .ds-nav a[aria-current]::after { position: absolute; inset: auto 0.45rem -0.5rem; height: 3px; border-radius: 2px 2px 0 0; background: currentColor; content: ''; } .ds-nav a:focus-visible { outline: 2px solid hsl(var(--ring, 216 64% 41%)); outline-offset: 2px; }"
+    },
+    {
+      "name": "市场筛选",
+      "kind": "chip",
+      "refersTo": "filter-market",
+      "description": "市场名与跟踪数量配对，同一市场可再次点选清除。",
+      "html": "<div class=\"ds-filters\" role=\"group\" aria-label=\"市场\"><button type=\"button\" aria-pressed=\"true\">美股 <span>3</span></button><button type=\"button\" aria-pressed=\"false\">港股 <span>2</span></button></div>",
+      "css": ".ds-filters { display: inline-flex; gap: 0.25rem; } .ds-filters button { border: 1px solid hsl(var(--border, 209 22% 84%) / 0.7); border-radius: 9999px; color: hsl(var(--muted-foreground, 209 15% 39%)); background: transparent; padding: 0.25rem 0.5rem; font: 600 0.75rem/1rem -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"Helvetica Neue\", Arial, sans-serif; cursor: pointer; } .ds-filters span { color: hsl(var(--muted-foreground, 209 15% 39%)); } .ds-filters button:hover { color: hsl(var(--foreground, 210 37% 16%)); background: hsl(var(--muted, 208 23% 91%) / 0.6); } .ds-filters [aria-pressed=\"true\"] { color: hsl(var(--primary, 216 64% 41%)); border-color: hsl(var(--primary, 216 64% 41%) / 0.4); background: hsl(var(--primary, 216 64% 41%) / 0.1); } .ds-filters button:focus-visible { outline: 2px solid hsl(var(--ring, 216 64% 41%)); outline-offset: 2px; }"
+    },
+    {
+      "name": "指数报价",
+      "kind": "custom",
+      "refersTo": "index-quote",
+      "description": "静态示例依次显示代码、点位、涨跌和日内高低位置。",
+      "html": "<section class=\"ds-quote\" aria-label=\"指数报价格式示例\"><strong>恒生指数</strong><small>HSI.HK</small><b>24,462.18</b><div class=\"ds-change\"><strong>+0.83%</strong> +201.14</div><div class=\"ds-range\" aria-hidden=\"true\"></div><div class=\"ds-extrema\"><span>最低 24,120.69</span><span>最高 24,560.03</span></div></section>",
+      "css": ".ds-quote { max-width: 17rem; color: hsl(var(--foreground, 210 37% 16%)); font: 400 0.875rem/1.5 -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"Helvetica Neue\", Arial, sans-serif; font-variant-numeric: tabular-nums; } .ds-quote > strong { font-weight: 600; } .ds-quote small { display: block; margin-top: 0.1rem; color: hsl(var(--muted-foreground, 209 15% 39%)); font-size: 0.67rem; letter-spacing: 0.02em; } .ds-quote > b { display: block; margin: 0.32rem 0 0.15rem; font-size: clamp(1.35rem, 1.8vw, 1.75rem); font-weight: 550; line-height: 1.2; letter-spacing: -0.035em; } .ds-change { color: var(--color-up, #007a63); font-size: 0.76rem; } .ds-change strong { font-weight: 650; margin-inline-end: 0.55rem; } .ds-range { position: relative; height: 2px; margin: 0.7rem 2px 0.22rem; background: hsl(var(--border, 209 22% 84%)); direction: ltr; } .ds-range::after { position: absolute; bottom: -2px; left: 77.73%; width: 3px; height: 6px; transform: translateX(-50%); border-radius: 1px; background: hsl(var(--foreground, 210 37% 16%) / 0.8); content: ''; } .ds-extrema { display: flex; justify-content: space-between; gap: 0.22rem; color: hsl(var(--muted-foreground, 209 15% 39%)); font-size: 0.67rem; }"
+    },
+    {
+      "name": "自选报价行",
+      "kind": "custom",
+      "refersTo": "quote-row",
+      "description": "静态报价示例。左列辨认证券，右列比较价格和方向。",
+      "html": "<button type=\"button\" class=\"ds-stock\" aria-pressed=\"false\"><span><strong>NVDA.US</strong><small>英伟达</small></span><span class=\"ds-numbers\"><strong>143.52</strong><small><svg aria-hidden=\"true\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M7 17 17 7M7 7h10v10\"/></svg>2.92%</small></span></button>",
+      "css": ".ds-stock { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0.75rem; width: 100%; padding: 0.75rem 0.25rem 0.75rem 0.75rem; border: 0; border-bottom: 1px solid hsl(var(--border, 209 22% 84%) / 0.55); border-radius: 0; color: hsl(var(--foreground, 210 37% 16%)); background: transparent; font: 400 0.875rem/1.25rem -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"Helvetica Neue\", Arial, sans-serif; text-align: start; cursor: pointer; } .ds-stock strong { font-weight: 600; } .ds-stock small { display: block; margin-top: 0.125rem; color: hsl(var(--muted-foreground, 209 15% 39%)); font-size: 0.75rem; line-height: 1rem; } .ds-numbers { text-align: end; font-variant-numeric: tabular-nums; } .ds-numbers small { display: flex; align-items: center; justify-content: flex-end; gap: 0.25rem; color: var(--color-up, #007a63); font-weight: 600; } .ds-stock:hover { background: hsl(var(--muted, 208 23% 91%) / 0.45); } .ds-stock[aria-pressed=\"true\"] { background: linear-gradient(90deg, hsl(var(--primary, 216 64% 41%) / 0.09), hsl(var(--primary, 216 64% 41%) / 0.025) 65%, transparent); } .ds-stock:hover::before, .ds-stock[aria-pressed=\"true\"]::before { content: ''; position: absolute; inset: 0.6rem auto 0.6rem 0.25rem; width: 2px; background: hsl(var(--primary, 216 64% 41%)); border-radius: 999px; } .ds-stock:focus-visible { outline: 2px solid hsl(var(--ring, 216 64% 41%) / 0.6); outline-offset: -2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "行情看板",
+    "overview": "工作台把相邻的行情排在同一片冷灰底上。视线从指数名称落到点位和涨跌幅，再沿行列比较其他标的。来源、更新时间和币种紧贴对应读数。\n\n首页用标题、留白和细线划分区域。登录页把同一套刻度用于香港与纽约的双时区表盘，两个城市的数字时间和日期各自对齐。",
+    "keyCharacteristics": [
+      "报价按列对齐，涨跌保留符号或方向图标。",
+      "主题色标记可操作状态，分隔线标明阅读顺序。"
+    ],
+    "rules": [
+      {
+        "name": "导航与行情用色",
+        "body": "导航和焦点读取账号主题色。涨跌文字与图表读取用户的行情配色。",
+        "section": "colors"
+      },
+      {
+        "name": "数据分隔线",
+        "body": "同一组可比较的数据共用底色，相邻区块之间只画一道分隔线。",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "让同组标的共享数字列、标题基线和高低值刻度。",
+      "把报价来源与更新时间放在对应区块的标题下，金额旁保留币种。",
+      "保留键盘焦点。关闭个股详情时，将焦点还给刚才选中的报价行。"
+    ],
+    "donts": [
+      "避免给首页的每个指数、报价行或持仓市场重复加圆角外框和阴影。",
+      "避免硬编码红涨绿跌，也避免用涨跌色表示导航选中状态。"
+    ]
+  }
+}

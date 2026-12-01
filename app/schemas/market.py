@@ -1,10 +1,17 @@
 """Market dashboard API schemas."""
 
-from pydantic import Field
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import AliasChoices, Field
 
 from app.constants.market import (
     DEFAULT_REFRESH_INTERVAL,
     MAX_REFRESH_INTERVAL,
+    TEMPERATURE_MAX,
+    MarketCurrency,
+    VolumeMarket,
 )
 from app.schemas.base import AppModel as BaseModel
 
@@ -48,6 +55,44 @@ class MarketQuotesResponse(BaseModel):
     total: int
 
 
+class MarketVolumePoint(BaseModel):
+    trade_date: date
+    volume: Decimal = Field(ge=0, allow_inf_nan=False)
+
+
+class MarketTurnoverPoint(BaseModel):
+    trade_date: date
+    turnover: Decimal = Field(ge=0, allow_inf_nan=False)
+
+
+class MarketTradingPoint(MarketTurnoverPoint):
+    volume: Decimal = Field(ge=0, allow_inf_nan=False)
+
+
+class MarketHistoryBase(BaseModel):
+    market: VolumeMarket
+    source: str
+    source_url: str
+    stale: bool = False
+
+
+class MarketVolumeResponse(MarketHistoryBase):
+    unit: Literal["shares"] = "shares"
+    points: list[MarketVolumePoint]
+
+
+class MarketTurnoverResponse(MarketHistoryBase):
+    currency: MarketCurrency
+    points: list[MarketTurnoverPoint]
+
+
+class MarketTradingHistory(MarketHistoryBase):
+    """同一份行情同时包含成交股数与金额，分别投影给对应接口。"""
+
+    currency: MarketCurrency
+    points: list[MarketTradingPoint]
+
+
 class CandlestickItem(BaseModel):
     """单根 K 线数据。"""
 
@@ -78,11 +123,22 @@ class IntradayItem(BaseModel):
     avg_price: str
 
 
+class IntradayPeriod(BaseModel):
+    opens_at: int
+    closes_at: int
+
+
+class IntradaySession(BaseModel):
+    time_zone: str
+    periods: list[IntradayPeriod]
+
+
 class IntradayResponse(BaseModel):
     """分时数据响应。"""
 
     symbol: str
     prev_close: str | None = None
+    session: IntradaySession | None = None
     bars: list[IntradayItem]
 
 
@@ -102,11 +158,25 @@ class CapitalFlowResponse(BaseModel):
     total: int = 0
 
 
+class LongbridgeTemperatureReading(BaseModel):
+    """长桥 HTTP 数据，Unix 秒数可为整数或数字字符串。"""
+
+    temperature: int | None = Field(default=None, ge=0, le=TEMPERATURE_MAX)
+    description: str | None = None
+    valuation: int | None = Field(default=None, ge=0, le=TEMPERATURE_MAX)
+    sentiment: int | None = Field(default=None, ge=0, le=TEMPERATURE_MAX)
+    updated_at: int | None = Field(
+        default=None, validation_alias=AliasChoices("updated_at", "timestamp")
+    )
+
+
 class MarketTemperatureResponse(BaseModel):
     """市场温度响应。"""
 
     market: str
+    source: Literal["longbridge"] = "longbridge"
     temperature: int | None = None
     description: str = ""
+    valuation: int | None = None
     sentiment: int | None = None
     updated_at: int | None = None

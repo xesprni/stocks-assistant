@@ -3,6 +3,7 @@ import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useFluidSheet } from "@/hooks/useFluidSheet";
 import type { AppLanguage } from "@/i18n";
 import { getMessages } from "@/i18n";
+import { observeVisualViewport } from "@/lib/shell-layout";
 import { cn } from "@/lib/utils";
 import {
   MessageSquareText,
@@ -40,27 +41,14 @@ export function DashboardMobileChatDock({
   useDialogFocus(isOpen, panelRef, requestClose);
 
   useLayoutEffect(() => {
-    if (!drawerPresent) return;
-    const viewport = window.visualViewport;
-    const updateViewport = () => {
-      const layer = layerRef.current;
-      if (!layer) return;
-      // iOS 软键盘只缩小 visualViewport；抽屉必须跟随可视区，不能依赖 100dvh。
-      const height = viewport?.height ?? window.innerHeight;
-      layer.style.top = `${viewport?.offsetTop ?? 0}px`;
+    const layer = layerRef.current;
+    if (!drawerPresent || !layer) return;
+    return observeVisualViewport((height, top) => {
+      layer.style.top = `${top}px`;
       layer.style.height = `${height}px`;
       layer.style.setProperty("--chat-viewport-height", `${height}px`);
       layer.dataset.compact = String(height <= 560);
-    };
-    updateViewport();
-    viewport?.addEventListener("resize", updateViewport);
-    viewport?.addEventListener("scroll", updateViewport);
-    window.addEventListener("resize", updateViewport);
-    return () => {
-      viewport?.removeEventListener("resize", updateViewport);
-      viewport?.removeEventListener("scroll", updateViewport);
-      window.removeEventListener("resize", updateViewport);
-    };
+    });
   }, [drawerPresent, layerRef]);
 
   return (

@@ -55,7 +55,6 @@ const INDEX_CATALOG: IndexCatalogEntry[] = [
   { symbol: ".VIX.US", name: "VIX波动率指数", aliases: ["VIX", "恐慌", "波动率"], market: "US" },
   { symbol: ".IXIC.US", name: "纳斯达克综合指数", aliases: ["IXIC", "纳指综合"], market: "US" },
   { symbol: ".RUT.US", name: "罗素2000", aliases: ["RUT", "罗素", "小盘"], market: "US" },
-  { symbol: ".SOX.US", name: "费城半导体指数", aliases: ["SOX", "半导体", "费半"], market: "US" },
   // ── CN ──
   { symbol: "000001.SH", name: "上证综指", aliases: ["上证", "综指"], market: "CN" },
   { symbol: "000300.SH", name: "沪深300", aliases: ["沪深300", "HS300"], market: "CN" },

@@ -2,9 +2,15 @@
 // Every request uses fixtures. No real account, backend or external service is contacted.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { checkImageModels } from "./image-models.mjs";
+import { checkMarketTemperature } from "./market-temperature.mjs";
+import { checkMarketTurnover, marketTurnoverFixture } from "./market-turnover.mjs";
 import { checkMobileChat } from "./mobile-chat.mjs";
 import { checkMobileScroll } from "./mobile-scroll.mjs";
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
+import { checkWebKit } from "./retina.mjs";
+import { checkWatchlistDetail } from "./watchlist-detail.mjs";
+const { chromium, webkit, devices } = await import(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
+const useWebKit = process.argv.includes("--webkit");
 const dist = new URL("../../dist/", import.meta.url);
 const origin = "http://127.0.0.1:4178";
 const failures = [], errors = [], calls = [];
@@ -24,6 +30,8 @@ const secondUser = { ...user, id: "second", username: "second", roles: ["user"],
 const secondConfig = structuredClone(config);
 const marketWrites = [], configWrites = [];
 let marketSaveGate = null;
+let oauthStatus = "disconnected";
+const callbackBodies = [];
 const marketModule = () => ({ available: true, error: null, stale: false, source: "live", fetched_at: "2026-09-30", indices: marketConfig.indices.filter((item) => item.enabled).map((item) => ({ ...item, last_done: "100", change_rate: "1" })) });
 const closingSnapshots = [
   { market: "US", date: "2026-09-28", total_assets: "1800.00", total_capital: "500", equity_value: "1300", scheduled_at: "2026-09-28T16:00:00-04:00", captured_at: "2026-09-28T20:05:00Z", source: "fixture close" },
@@ -33,8 +41,8 @@ let portfolioQuotesComplete = true;
 const symbol = "AAPL.US";
 const position = { id: 1, symbol, name: "Apple", market: "US", shares: "12", cost_price: "100", currency: "USD", current_price: "110", stock_value: "1320", note: "", change_rate: "1%", valuation_price_source: "live" };
 const session = { id: "session", title: "Fixture chat", created_at: "2026-09-30T00:00:00Z", updated_at: "2026-09-30T00:00:00Z", messages: [], inputs: [], message_count: 0, active_run: null };
-const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
-const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
+const browser = useWebKit ? await webkit.launch() : await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
+const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", deviceScaleFactor: useWebKit ? 2 : 1 });
 await context.addInitScript(() => {
   localStorage.setItem("stocks_assistant_access_token", "fixture");
   localStorage.setItem("stocks_assistant_refresh_token", "fixture");
@@ -44,6 +52,9 @@ const routeFixture = async (route) => {
   const request = route.request(), url = new URL(request.url()), path = url.pathname;
   const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
   if (url.origin !== origin) { failures.push(request.url()); return route.abort(); }
+  if (path === "/fixture-authorize") {
+    return route.fulfill({ contentType: "text/html", body: '<a href="/callback?code=fixture-code&amp;state=fixture-state">Authorize fixture account</a>' });
+  }
   if (!path.startsWith("/api/")) {
     const asset = path.startsWith("/assets/") ? path.slice(1) : "index.html";
     return route.fulfill({ body: await readFile(new URL(asset, dist)), contentType: asset.endsWith(".css") ? "text/css" : asset.endsWith(".js") ? "application/javascript" : "text/html" });
@@ -68,7 +79,18 @@ const routeFixture = async (route) => {
   }
   if (path === "/api/v1/tools") return json({ tools: [], total: 0 });
   if (path === "/api/v1/config/readiness") return json({ ready: true, checks: [] });
-  if (path === "/api/v1/config/longbridge/oauth/status") return json({ auth_mode: "apikey", status: "disconnected", client_id: "", error: null });
+  if (path === "/api/v1/config/longbridge/oauth/start") {
+    assert.equal(request.postDataJSON().browser_origin, origin);
+    oauthStatus = "pending";
+    return json({ auth_mode: "oauth", status: oauthStatus, callback_url: `${origin}/callback`, authorization_url: `${origin}/fixture-authorize` });
+  }
+  if (path === "/api/v1/config/longbridge/oauth/callback") {
+    assert.equal(request.method(), "POST");
+    callbackBodies.push(request.postDataJSON());
+    oauthStatus = "connected";
+    return json({ status: "ok" });
+  }
+  if (path === "/api/v1/config/longbridge/oauth/status") return json({ auth_mode: oauthStatus === "connected" ? "oauth" : "apikey", status: oauthStatus, client_id: "", error: null, authorization_url: oauthStatus === "pending" ? `${origin}/fixture-authorize` : null });
   if (path === "/api/v1/market/config") {
     if (request.method() === "PUT") {
       const submitted = request.postDataJSON();
@@ -100,7 +122,13 @@ const routeFixture = async (route) => {
   if (path === "/api/v1/knowledge/graph") return json({ nodes: [], links: [] });
   if (path === "/api/v1/knowledge/read") return json({ path: "note.md", content: "Knowledge is retained", size: 20 });
   if (path === "/api/v1/scheduler/tasks") return json({ tasks: [], total: 0 });
-  if (path === "/api/v1/market/temperature") return json({ market: url.searchParams.get("market"), temperature: 50, sentiment: 50, description: "Fixture", updated_at: 1780000000 });
+  if (path === "/api/v1/market/temperature") return json({ market: url.searchParams.get("market"), source: "longbridge", temperature: 50, valuation: 50, sentiment: 50, description: "Fixture", updated_at: 1780000000 });
+  if (path === "/api/v1/market/turnover") return json(marketTurnoverFixture(url.searchParams.get("market"), Number(url.searchParams.get("limit") ?? 20)));
+  if (path === "/api/v1/market/capital-flow") {
+    const flowSymbol = url.searchParams.get("symbol");
+    const lines = [0, 1, 2].map((n) => ({ timestamp: 1780000000 + n * 60, inflow: String(n * (flowSymbol === "700.HK" ? 20 : -10)) }));
+    return json({ symbol: flowSymbol, source: "Longbridge QuoteContext.capital_flow", lines, total: lines.length });
+  }
   if (path === "/api/v1/dashboard") return json({
     market: marketModule(),
     watchlist: { status: "ok", items: [], views: { movers: [], gainers: [], losers: [], active: [] }, total: 0, counts_by_category: {} },
@@ -168,6 +196,27 @@ async function checkMarketConfigSaves() {
   await page.locator(".app-toast").filter({ hasText: "配置管理" }).getByText("已保存", { exact: true }).waitFor();
   assert.equal(config.llm_model, "manual-model");
   assert.equal(configWrites.length, 2);
+}
+async function checkAgentParameterSaves() {
+  const tab = page.getByRole("tab", { name: "Agent", exact: true });
+  await tab.click();
+  const temperature = page.getByRole("spinbutton", { name: "采样温度", exact: true });
+  assert.equal(await temperature.inputValue(), "0");
+  for (const value of [null, 0]) {
+    const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/config")
+      && response.request().method() === "PATCH" && response.request().postDataJSON().llm_temperature === value);
+    await temperature.fill(value === null ? "" : String(value));
+    await saved;
+    await page.reload();
+    await tab.click();
+    assert.equal(await temperature.inputValue(), value === null ? "" : "0");
+  }
+  const budget = page.getByRole("spinbutton", { name: "上下文输入预算（token）", exact: true });
+  const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/config")
+    && response.request().method() === "PATCH" && response.request().postDataJSON().agent_max_context_tokens === 0);
+  await budget.fill("0");
+  assert.equal(await budget.evaluate((input) => input.checkValidity()), true);
+  await saved;
 }
 async function checkClosingSnapshots() {
   const legacyKey = "stocks-assistant.portfolio.asset-snapshots.v2.fixture";
@@ -331,10 +380,12 @@ async function checkThemeAccounts() {
   await signIn(page, "fixture");
   assert.ok(await page.getByRole("radio", { name: "橙色", exact: true }).isChecked());
 }
-try {
+async function checkWorkspace() {
   await checkMobileChat(page, { origin, session });
-  await checkMobileScroll(page, { origin, config });
+  await checkMobileScroll(page, { origin, config, signOut });
   await checkMarketConfigSaves();
+  await checkAgentParameterSaves();
+  await checkImageModels(page, { origin, config });
   await checkClosingSnapshots();
   await page.goto(`${origin}/security/${symbol}`);
   await page.getByRole("button", { name: "MA250", exact: true }).waitFor();
@@ -355,6 +406,13 @@ try {
   await page.locator('a[href="/knowledge"]').first().click();
   await page.getByText("Fixture note", { exact: true }).click();
   await page.getByText("Knowledge is retained", { exact: true }).waitFor();
+  const navButton = page.getByRole("button", { name: "打开导航", exact: true });
+  await navButton.press("ArrowDown");
+  const navigation = page.locator(".app-navigation-popover");
+  assert.ok(await navigation.locator('[aria-current="page"]').evaluate((link) => link === document.activeElement));
+  await page.keyboard.press("Escape");
+  assert.ok(await navigation.evaluate((panel) => panel.inert));
+  assert.ok(await navButton.evaluate((button) => button === document.activeElement));
   await page.goto(`${origin}/scheduler`);
   await page.getByText("暂无定时任务", { exact: true }).waitFor();
   await absentRemovedUI();
@@ -392,6 +450,37 @@ try {
   assert.deepEqual(failures, []);
   assert.deepEqual(errors, []);
   console.log("PASS: backend closing snapshots, quote failures and legacy browser isolation; market autosave, tab/page navigation and reload persistence, ninth index, manual/automatic save toasts; company chart/position/news/financials, navigation, knowledge, scheduler, settings and general AI chat; theme colors, contrast, keyboard selection, persistence, mobile layout and fallback; locale switching and persistence; no retired feature requests or page errors.");
+}
+try {
+  await checkMarketTurnover(browser, { origin, routeFixture });
+  await checkWatchlistDetail(browser, { origin, routeFixture });
+  await checkMarketTemperature(browser, { origin, routeFixture });
+  if (useWebKit) {
+    await page.goto(`${origin}/settings`);
+    await page.getByRole("tab", { name: "数据源", exact: true }).click();
+    await page.getByRole("button", { name: /OAuth 2.0/ }).click();
+    await page.getByRole("button", { name: "连接长桥账户" }).click();
+    const opened = context.waitForEvent("page");
+    await page.getByRole("link", { name: "前往长桥授权" }).click();
+    const callback = await opened;
+    await callback.getByRole("link", { name: "Authorize fixture account" }).click();
+    await callback.getByText(/Your Longbridge account is connected|长桥账户已连接/).waitFor();
+    assert.equal(callback.url(), `${origin}/callback`);
+    assert.deepEqual(callbackBodies, [{ state: "fixture-state", code: "fixture-code", error: null }]);
+    await page.getByText("已授权", { exact: true }).waitFor();
+    await callback.close();
+    const beforeDashboard = calls.length;
+    await page.goto(`${origin}/dashboard`);
+    await page.getByRole("heading", { name: "Fixture index 1", exact: true }).waitFor();
+    assert.equal(await page.locator(".technical-capital-flow-panel").count(), 0);
+    assert.ok(!calls.slice(beforeDashboard).includes("/api/v1/market/capital-flow"));
+    await checkWebKit(browser, page, { origin, symbol, routeFixture, phoneProfile: devices["iPhone 13"] });
+    assert.deepEqual(failures, []);
+    assert.deepEqual(errors, []);
+    console.log("PASS WebKit desktop and iPhone Retina charts, rotation, keyboard viewport, safe areas and navigation");
+  } else {
+    await checkWorkspace();
+  }
 } catch (error) {
   await page.screenshot({ path: "/tmp/stocks-workspace-removal-failure.png", fullPage: true });
   console.error({ failures, errors });

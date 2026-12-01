@@ -44,6 +44,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { readStoredBoolean, readStoredValue, writeStoredBoolean, writeStoredValue } from "@/lib/local-storage";
+import { usePageViewState } from "@/lib/page-view";
 import type { PortfolioItem, PortfolioItemDraft, PortfolioMarket, PortfolioSearchResult, PortfolioTransaction } from "@/types/app";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 export type PortfolioPageProps = {
@@ -69,13 +70,13 @@ export function usePortfolioPage({
 
   const portfolioMarkets = getPortfolioMarkets(language);
 
-  const [market, setMarket] = useState<PortfolioMarket>(() => readStoredValue(PORTFOLIO_MARKET_STORAGE_KEY, ["US", "A", "H"], "US"));
+  const [market, setMarket] = usePageViewState<PortfolioMarket>("portfolioMarket", () => readStoredValue(PORTFOLIO_MARKET_STORAGE_KEY, ["US", "A", "H"], "US"));
 
-  const [filterQuery, setFilterQuery] = useState("");
+  const [filterQuery, setFilterQuery] = usePageViewState<string>("portfolioQuery", "");
 
-  const [pnlFilter, setPnlFilter] = useState<"all" | "gain" | "loss">("all");
+  const [pnlFilter, setPnlFilter] = usePageViewState<"all" | "gain" | "loss">("pnlFilter", "all");
 
-  const [detailItemId, setDetailItemId] = useState<number | null>(null);
+  const [detailItemId, setDetailItemId] = usePageViewState<number | null>("holding", null);
 
   const [valuationComplete, setValuationComplete] = useState(true);
 
@@ -83,9 +84,9 @@ export function usePortfolioPage({
 
   const searchRequestRef = useRef(0);
 
-  const [viewMode, setViewMode] = useState<PortfolioViewMode>("overview");
+  const [viewMode, setViewMode] = usePageViewState<PortfolioViewMode>("portfolioView", "overview");
 
-  const [trendRange, setTrendRange] = useState<PortfolioTrendRange>("day");
+  const [trendRange, setTrendRange] = usePageViewState<PortfolioTrendRange>("trendRange", "day");
 
   const [items, setItems] = useState<PortfolioItem[]>([]);
 
@@ -101,7 +102,7 @@ export function usePortfolioPage({
 
   const [capitalDraft, setCapitalDraft] = useState("0");
 
-  const [form, setForm] = useState<PortfolioItemDraft>(() => emptyPortfolioDraft(readStoredValue(PORTFOLIO_MARKET_STORAGE_KEY, ["US", "A", "H"], "US")));
+  const [form, setForm] = useState<PortfolioItemDraft>(() => emptyPortfolioDraft(market));
 
   const [editingItem, setEditingItem] = useState<PortfolioItem | null>(null);
 

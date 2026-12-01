@@ -1,4 +1,64 @@
 @layer components {
+  .segmented-control {
+    --segment-radius: 0.5rem;
+    --segment-padding: 0.25rem;
+    position: relative;
+    isolation: isolate;
+    display: inline-grid;
+    grid-template-columns: repeat(var(--segment-count), minmax(0, 1fr));
+    min-width: 0;
+    max-width: 100%;
+    padding: var(--segment-padding);
+    border-radius: calc(var(--segment-radius) + var(--segment-padding));
+    background: hsl(var(--muted) / 0.6);
+    vertical-align: middle;
+  }
+
+  .segment-indicator {
+    position: absolute;
+    grid-area: 1 / 1 / 2 / 2;
+    inset: 0;
+    pointer-events: none;
+    border-radius: var(--segment-radius);
+    background: var(--control-selected-bg);
+    box-shadow: 0 1px 3px hsl(var(--foreground) / 0.13);
+    transform: translateX(var(--segment-offset));
+    transition: transform var(--motion-enter) var(--motion-settle);
+  }
+
+  .segmented-control:dir(rtl) .segment-indicator {
+    transform: translateX(calc(-1 * var(--segment-offset)));
+  }
+
+  .segmented-control > button {
+    position: relative;
+    min-width: 0;
+    min-height: 2rem;
+    padding-inline: 0.375rem;
+    overflow: hidden;
+    border-radius: var(--segment-radius);
+    color: hsl(var(--muted-foreground));
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: color 120ms ease;
+  }
+
+  .segmented-control > button:hover { color: hsl(var(--foreground)); }
+  .segmented-control > button[aria-pressed="true"] { color: hsl(var(--primary)); }
+  .segmented-control > button:focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: -2px;
+  }
+
+  .segmented-control-compact {
+    --segment-radius: 1rem;
+    --segment-padding: 0.125rem;
+  }
+  .segmented-control-compact > button { min-height: 1.625rem; padding-inline: 0.625rem; }
+
   .ticker-line {
     @apply relative overflow-hidden;
   }
@@ -191,8 +251,7 @@
     background: var(--material-sheet);
   }
 
-  .apple-popover,
-  .app-navigation-popover {
+  .apple-popover {
     animation: materialize-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
     transform-origin: top left;
   }
@@ -202,20 +261,14 @@
     pointer-events: none;
   }
 
-  .app-mark {
-    box-shadow:
-      0 8px 22px hsl(var(--primary) / 0.2),
-      inset 0 1px 0 hsl(0 0% 100% / 0.2);
-  }
-
   .app-header {
     -webkit-backdrop-filter: blur(var(--blur-md)) saturate(1.75);
     backdrop-filter: blur(var(--blur-md)) saturate(1.75);
   }
 
   .panel.app-header {
-    border-bottom-color: transparent;
-    box-shadow: 0 1px 0 hsl(var(--foreground) / 0.055);
+    border-bottom-color: hsl(var(--border));
+    box-shadow: none;
   }
 
   .app-navigation-group-label {
@@ -293,14 +346,48 @@
   }
 
   .account-menu-popover {
-    background: var(--material-popover) !important;
     border-color: hsl(var(--border) / 0.62) !important;
     border-radius: 1.125rem !important;
     -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(1.75);
     backdrop-filter: blur(var(--blur-lg)) saturate(1.75);
-    transform-origin: top right;
-    animation: materialize-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    transform-origin: calc(100% - 1.25rem) top;
   }
+
+  .app-navigation-popover { transform-origin: 1.125rem top; }
+
+  .header-popover {
+    background: color-mix(in srgb, hsl(var(--popover)) 90%, var(--material-popover));
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-4px) scale(0.985);
+    transition:
+      opacity var(--motion-exit) ease-in,
+      transform var(--motion-exit) ease-in,
+      visibility 0s linear var(--motion-exit);
+  }
+
+  .header-popover[data-state="open"] {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+    transition:
+      opacity var(--motion-enter) var(--motion-settle),
+      transform var(--motion-enter) var(--motion-settle);
+  }
+
+  .navigation-glyph { display: grid; place-items: center; }
+  .navigation-glyph svg {
+    grid-area: 1 / 1;
+    transition: opacity var(--motion-exit) ease, transform var(--motion-enter) var(--motion-settle);
+  }
+  .navigation-glyph svg:last-child,
+  [aria-expanded="true"] > .navigation-glyph svg:first-child {
+    opacity: 0;
+    transform: scale(0.8) rotate(-24deg);
+  }
+  [aria-expanded="true"] > .navigation-glyph svg:last-child { opacity: 1; transform: none; }
 
   .fluid-sheet-layer {
     --sheet-progress: 0;
@@ -399,25 +486,6 @@
 
   .apple-dialog-layer[data-state="closed"] {
     pointer-events: none;
-  }
-
-  .auth-fluid-shell::before {
-    animation: none;
-    filter: blur(34px) saturate(1.1);
-    opacity: 0.72;
-    transform: none;
-  }
-
-  .auth-fluid-shell::after {
-    animation: none;
-    transform: none;
-  }
-
-  .auth-panel {
-    background: var(--material-sheet);
-    border-color: hsl(var(--border) / 0.55);
-    -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(1.45);
-    backdrop-filter: blur(var(--blur-lg)) saturate(1.45);
   }
 
   .metric-tile:hover {

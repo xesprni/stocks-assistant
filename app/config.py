@@ -10,6 +10,7 @@ import time as _time
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
@@ -40,6 +41,7 @@ from app.constants.configuration import (
     DEFAULT_HOST,
     DEFAULT_LLM_API_BASE,
     DEFAULT_LLM_AUTH_MODE,
+    DEFAULT_LLM_MAX_OUTPUT_TOKENS,
     DEFAULT_LLM_MODEL,
     DEFAULT_LLM_PROVIDER,
     DEFAULT_LLM_REASONING_EFFORT,
@@ -83,6 +85,7 @@ from app.constants.configuration import (
 from app.constants.configuration import (
     USER_CONFIG_KEYS as USER_CONFIG_KEYS,
 )
+from app.core.llm.model_defaults import normalize_reasoning_effort
 
 
 class Settings(BaseSettings):
@@ -102,11 +105,9 @@ class Settings(BaseSettings):
     )
     llm_codex_api_base: str = CODEX_OAUTH_API_BASE  # Codex OAuth API 地址
     llm_codex_model: str = CODEX_DEFAULT_MODEL  # Codex OAuth 模型名称
-    llm_temperature: float = Field(default=0.0, ge=0.0, le=MAX_LLM_TEMPERATURE)  # 主 Agent 生成温度
-    llm_max_output_tokens: int = Field(default=0, ge=0)  # 主 Agent 单次回复上限；0 表示使用模型默认
-    llm_reasoning_effort: str = (
-        DEFAULT_LLM_REASONING_EFFORT  # 思考模式强度：minimal / low / medium / high
-    )
+    llm_temperature: float | None = Field(default=None, ge=0.0, le=MAX_LLM_TEMPERATURE)
+    llm_max_output_tokens: int = Field(default=DEFAULT_LLM_MAX_OUTPUT_TOKENS, ge=0)
+    llm_reasoning_effort: str = DEFAULT_LLM_REASONING_EFFORT
     llm_tool_choice: str = DEFAULT_LLM_TOOL_CHOICE  # 工具选择策略：auto / none / required
 
     # ---- Embedding 向量化配置 ----
@@ -117,6 +118,14 @@ class Settings(BaseSettings):
     embedding_codex_auth_file: str = ""  # Embedding Codex OAuth 登录态文件
     embedding_codex_api_base: str = CODEX_OAUTH_API_BASE
     embedding_codex_model: str = EMBEDDING_DEFAULT_MODEL
+
+    # 图像模型各自使用兼容接口；留空模型名时不注入对应 Agent 工具。
+    image_generation_api_base: str = DEFAULT_LLM_API_BASE
+    image_generation_api_key: str = ""
+    image_generation_model: str = ""
+    ocr_api_base: str = DEFAULT_LLM_API_BASE
+    ocr_api_key: str = ""
+    ocr_model: str = ""
 
     # ---- 工作空间 ----
     workspace_dir: str = DEFAULT_WORKSPACE_DIR  # 工作空间根目录
@@ -130,7 +139,7 @@ class Settings(BaseSettings):
 
     # ---- Agent 智能体配置 ----
     agent_max_steps: int = DEFAULT_AGENT_MAX_STEPS  # 单次对话最大工具调用轮数
-    agent_max_context_tokens: int = DEFAULT_AGENT_MAX_CONTEXT_TOKENS  # 上下文窗口最大 token 数
+    agent_max_context_tokens: int = Field(default=DEFAULT_AGENT_MAX_CONTEXT_TOKENS, ge=0)
     agent_max_context_turns: int = DEFAULT_AGENT_MAX_CONTEXT_TURNS  # 上下文最大对话轮数
     agent_tool_allowlist: list[str] = Field(
         default_factory=lambda: list(DEFAULT_AGENT_TOOL_ALLOWLIST)
@@ -162,6 +171,7 @@ class Settings(BaseSettings):
             "bash",
             "write_file",
             "render_image",
+            "generate_image",
             "scheduler",
             "watchlist",
             "portfolio",
@@ -247,6 +257,31 @@ class Settings(BaseSettings):
         p.mkdir(parents=True, exist_ok=True)
         return p
 
+    @field_validator("image_generation_api_base", "ocr_api_base")
+    @classmethod
+    def validate_image_api_base(cls, value: str) -> str:
+        base = value.strip().rstrip("/")
+        if base:
+            url = urlsplit(base)
+            if (
+                url.scheme not in {"https", "http"}
+                or not url.hostname
+                or url.username is not None
+                or url.password is not None
+                or url.query
+                or url.fragment
+                or any(char.isspace() for char in base)
+            ):
+                raise ValueError("Use an HTTP(S) API base without credentials, query or fragment")
+        return base
+
+    @field_validator(
+        "image_generation_model", "ocr_model", "image_generation_api_key", "ocr_api_key"
+    )
+    @classmethod
+    def strip_image_model_field(cls, value: str) -> str:
+        return value.strip()
+
     @field_validator("mcp_servers", mode="before")
     @classmethod
     def validate_mcp_servers(cls, value):
@@ -285,10 +320,7 @@ class Settings(BaseSettings):
     @field_validator("llm_reasoning_effort", mode="before")
     @classmethod
     def validate_llm_reasoning_effort(cls, value):
-        normalized = str(value or "medium").strip().lower().replace("-", "_")
-        if normalized in {"minimal", "low", "medium", "high"}:
-            return normalized
-        return "medium"
+        return normalize_reasoning_effort(value)
 
     @field_validator("llm_tool_choice", mode="before")
     @classmethod
@@ -299,6 +331,10 @@ class Settings(BaseSettings):
         if normalized in {"any", "force", "forced"}:
             return "required"
         return "auto"
+
+    @property
+    def active_llm_model(self) -> str:
+        return self.llm_codex_model if self.llm_auth_mode == "codex" else self.llm_model
 
     @model_validator(mode="after")
     def normalize_llm_auth_pair(self):
@@ -323,14 +359,18 @@ class Settings(BaseSettings):
                     else "https://api.openai.com/v1"
                 )
                 self.llm_api_base = fallback_api_base
-            if not self.llm_codex_model:
+            if not self.llm_codex_model or (
+                legacy_llm_codex_base and "llm_codex_model" not in self.model_fields_set
+            ):
                 self.llm_codex_model = (
                     self.llm_model
-                    if legacy_llm_codex_base and self.llm_model
+                    if legacy_llm_codex_base
+                    and "llm_model" in self.model_fields_set
+                    and self.llm_model
                     else CODEX_DEFAULT_MODEL
                 )
             if not self.llm_model:
-                self.llm_model = "gpt-4o"
+                self.llm_model = DEFAULT_LLM_MODEL
         if legacy_embedding_codex_base:
             self.embedding_auth_mode = "codex"
         if self.embedding_auth_mode == "codex":
@@ -411,6 +451,18 @@ def _load_effective_config(user_id: str | None) -> dict[str, Any]:
             if key in USER_CONFIG_KEYS
         }
         result = {**system_config, **user_config}
+        # 个人指定服务地址时，只有同一地址可继承系统密钥，避免向另一个服务发送凭据。
+        for prefix in ("image_generation", "ocr"):
+            base, key = f"{prefix}_api_base", f"{prefix}_api_key"
+            if (
+                base in user_config
+                and key not in user_config
+                and (
+                    str(user_config[base]).strip().rstrip("/")
+                    != str(system_config.get(base, DEFAULT_LLM_API_BASE)).strip().rstrip("/")
+                )
+            ):
+                result[key] = ""
         # 个人认证方式显式覆盖时，不把系统 OAuth 账号混入个人连接；旧版个人
         # API Key 配置也继续使用原认证方式，避免管理员启用 OAuth 后悄然换账户。
         if (

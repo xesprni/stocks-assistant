@@ -22,6 +22,7 @@ export default {
   "open": "开盘",
   "close": "收盘",
   "price": "价格",
+  "averagePrice": "均价",
   "volume": "成交量",
   "lineChangeRate": "横线涨跌幅"
 };

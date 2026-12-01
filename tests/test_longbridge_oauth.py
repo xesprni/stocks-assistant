@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import hashlib
 import json
 import stat
 import tempfile
@@ -16,10 +18,12 @@ import httpx
 from fastapi import FastAPI
 from httpx import AsyncClient as ASGIClient
 
+from app.core.app_store import AppStore
 from app.core.market import longbridge_oauth as oauth_module
-from app.core.security import CurrentUser, get_current_user
+from app.core.security import CurrentUser, get_current_user, to_current_user
 from app.core.watchlist.service import LongbridgeUnavailableError
 from app.schemas.config import ConfigUpdate
+from app.schemas.longbridge_oauth import LongbridgeOAuthCallback
 
 
 def actor(user_id, *, admin=False):
@@ -80,7 +84,7 @@ class FakeStore:
     def set_user_config_values(self, user_id, values):
         self.personal.setdefault(user_id, {}).update(values)
 
-    def get_user(self, user_id):
+    def get_user_by_id(self, user_id):
         return self.users.get(user_id)
 
     def audit(self, *args):
@@ -111,6 +115,7 @@ class FakeOAuthRuntime:
 
     def __init__(self):
         self.registrations = []
+        self.exchanges = []
         self.builders = []
         self.pending = {}
         self.handles = {}
@@ -159,7 +164,18 @@ class FakeOAuthRuntime:
             async def __aexit__(self, *_args):
                 return False
 
-            async def post(self, url, *, json):
+            async def post(self, url, *, json=None, data=None):
+                if url == oauth_module.TOKEN_URL:
+                    runtime.exchanges.append(data)
+                    return httpx.Response(
+                        200,
+                        json={
+                            "access_token": "fixture-access",
+                            "refresh_token": "fixture-refresh",
+                            "expires_in": 7200,
+                        },
+                        request=httpx.Request("POST", url),
+                    )
                 runtime.registrations.append((url, json))
                 if runtime.registration_error:
                     raise runtime.registration_error
@@ -175,6 +191,8 @@ class FakeOAuthRuntime:
             async def get(self, url, **kwargs):
                 query = parse_qs(urlparse(url).query)
                 params = kwargs.get("params", {})
+                if params.get("state") != "opaque-sdk-state":
+                    raise AssertionError("SDK rejects an error callback without the original state")
                 error = params.get("error") or query.get("error", [None])[0]
                 if not error:
                     raise AssertionError("Cancellation must use an OAuth error callback")
@@ -456,6 +474,9 @@ class LongbridgeOAuthServiceTest(unittest.IsolatedAsyncioTestCase):
         self.stack.enter_context(patch("longbridge.openapi.OAuthBuilder", self.runtime.Builder))
 
     async def asyncTearDown(self):
+        for session in self.service._sessions.values():
+            if session.browser:
+                await session.abort()
         tasks = [
             session.task
             for session in self.service._sessions.values()
@@ -472,6 +493,113 @@ class LongbridgeOAuthServiceTest(unittest.IsolatedAsyncioTestCase):
         self.runtime.complete(session.client_id)
         await asyncio.wait_for(asyncio.shield(session.task), 2)
         return self.service.status(current)
+
+    async def test_browser_callback_uses_published_port_pkce_and_completes_only_its_scope(self):
+        self.runtime.restore_mode = True
+        first = await self.service.start(self.admin, "http://localhost:5175")
+        second = await self.service.start(self.alice, "http://127.0.0.1:5175")
+        params = parse_qs(urlparse(second.authorization_url).query)
+        state = params["state"][0]
+        redirect = "http://127.0.0.1:5175/callback"
+        self.assertEqual(second.callback_url, redirect)
+        self.assertEqual(self.runtime.registrations[1][1]["redirect_uris"], [redirect])
+        self.assertEqual(params["redirect_uri"], [redirect])
+        self.assertEqual(params["code_challenge_method"], ["S256"])
+        self.assertNotIn(state, first.authorization_url)
+        self.assertEqual(self.runtime.builders, [])
+
+        with self.assertRaises(ValueError):
+            await self.service.complete(LongbridgeOAuthCallback(state="old", error="access_denied"))
+        self.assertEqual(self.service.status(self.alice).status, "pending")
+        reply = LongbridgeOAuthCallback.model_validate({"state": state, "code": "issued-code"})
+        await self.service.complete(reply)
+        (grant,) = self.runtime.exchanges
+        self.assertEqual(grant["redirect_uri"], redirect)
+        self.assertEqual(grant["code"], "issued-code")
+        self.assertEqual(grant["client_id"], params["client_id"][0])
+        digest = hashlib.sha256(grant["code_verifier"].encode()).digest()
+        self.assertEqual(
+            params["code_challenge"], [base64.urlsafe_b64encode(digest).rstrip(b"=").decode()]
+        )
+        self.assertNotIn(grant["code_verifier"], second.authorization_url)
+        status = self.service.status(self.alice)
+        self.assertEqual(status.status, "connected")
+        self.assertEqual(
+            oauth_module._read_token(status.client_id)["refresh_token"], "fixture-refresh"
+        )
+        self.assertNotIn("fixture-access", status.model_dump_json())
+        self.assertEqual(self.service.status(self.admin).status, "pending")
+        with self.assertRaises(ValueError):
+            await self.service.complete(reply)
+        self.assertEqual(len(self.runtime.exchanges), 1)
+        await self.service.disconnect(self.admin)
+        self.assertEqual(self.store.system, {})
+
+    async def test_browser_grant_commits_and_reloads_with_real_sqlite_accounts(self):
+        # 用生产仓储走完整提交，避免替身的方法名或权限格式掩盖授权后的故障。
+        store = AppStore(self.directory / "real-oauth.db")
+        self.addCleanup(store.engine.dispose)
+        self.runtime.restore_mode = True
+        with patch.object(oauth_module, "get_app_store", return_value=store):
+            for role in ("admin", "user"):
+                current = to_current_user(
+                    store.create_user(role, "fixture-hash", role_names=[role])
+                )
+                pending = await self.service.start(current, "http://127.0.0.1:5175")
+                state = parse_qs(urlparse(pending.authorization_url).query)["state"][0]
+                await self.service.complete(
+                    LongbridgeOAuthCallback.model_validate({"state": state, "code": "fixture-code"})
+                )
+                saved = store.get_config() if role == "admin" else store.get_user_config(current.id)
+                self.assertEqual(saved["longbridge_auth_mode"], "oauth")
+                self.assertEqual(
+                    oauth_module.LongbridgeOAuthService().status(current).client_id,
+                    saved["longbridge_oauth_client_id"],
+                )
+                self.assertTrue(oauth_module.oauth_connected(SimpleNamespace(**saved)))
+
+    async def test_browser_refusal_expiry_and_revoked_permission_do_not_replace_account(self):
+        self.runtime.restore_mode = True
+        previous = "previous-client-id"
+        write_token(previous)
+        self.store.personal[self.alice.id] = {"longbridge_oauth_client_id": previous}
+        for failure in ("denied", "expired", "permission"):
+            with self.subTest(failure=failure):
+                status = await self.service.start(self.alice, "http://[::1]:5175")
+                state = parse_qs(urlparse(status.authorization_url).query)["state"][0]
+                session = self.service._sessions[self.service._key(self.alice)]
+                if failure == "expired":
+                    session.expires_at = time.time() - 1
+                if failure == "permission":
+                    self.store.users[self.alice.id]["is_active"] = False
+                reply = LongbridgeOAuthCallback.model_validate(
+                    {
+                        "state": state,
+                        "code": "code",
+                        "error": "access_denied" if failure == "denied" else None,
+                    }
+                )
+                with self.assertRaises(ValueError):
+                    await self.service.complete(reply)
+                if failure == "expired":
+                    await self.service.disconnect(self.alice)
+                self.assertEqual(
+                    self.store.personal[self.alice.id]["longbridge_oauth_client_id"], previous
+                )
+                self.assertFalse(oauth_module._token_path(session.client_id).exists())
+
+    def test_browser_redirect_origin_must_be_loopback(self):
+        for origin in (
+            "https://localhost.evil.test",
+            "http://localhost@evil.test",
+            "http://evil.test@localhost",
+            "http://localhost:invalid",
+            "null",
+            "https://localhost/path",
+            "http://[::1",
+            "file://localhost",
+        ):
+            self.assertIsNone(oauth_module._browser_callback(origin))
 
     async def test_authorization_is_isolated_between_system_and_personal_scopes(self):
         for user in (self.admin, self.alice, self.bob):

@@ -3,7 +3,7 @@
 from pydantic import Field
 
 from app.schemas.base import AppModel as BaseModel
-from app.schemas.market import CandlestickItem, IntradayItem
+from app.schemas.market import CandlestickItem, IntradayResponse
 
 
 class SecurityStaticInfo(BaseModel):
@@ -65,12 +65,9 @@ class HistoryCandlesticks(Candlesticks):
     end: str | None
 
 
-class Intraday(BaseModel):
+class Intraday(IntradayResponse):
     source: str
-    symbol: str
     trade_sessions: str | None
-    prev_close: str | None
-    bars: list[IntradayItem]
 
 
 class Trade(BaseModel):

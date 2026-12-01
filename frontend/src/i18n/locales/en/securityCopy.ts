@@ -1,6 +1,6 @@
 export default {
   "title": "Security center",
-  "subtitle": "Manage account access and keep track of your devices.",
+  "subtitle": "Review sign-in activity and manage how your account is accessed.",
   "myDevices": "My devices",
   "allUsers": "All users",
   "adminScope": "Administrator view · Manage devices across all users",
@@ -101,5 +101,15 @@ export default {
   "unknownOwner": "Unknown user",
   "sessionCurrent": "Current sign-in",
   "minuteNote": "Times shown in your local time zone",
-  "dangerHint": "Deleting history also ends the associated sign-in. Use Sign out if you only need to stop access."
+  "dangerHint": "Deleting history also ends the associated sign-in. Use Sign out if you only need to stop access.",
+  "overview": "Security overview",
+  "operations": "Security actions",
+  "accountActions": "My account actions",
+  "myAccount": "My account",
+  "deviceActions": "Device management",
+  "manageDevice": "Manage device",
+  "otherDevices": "Other signed-in devices",
+  "ownedDevice": "{device} for {owner}",
+  "manage": "Manage",
+  "view": "View"
 };

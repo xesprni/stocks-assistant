@@ -12,9 +12,12 @@ if TYPE_CHECKING:
 
 
 def builtin_factories(manager: ToolManager) -> dict[type[BaseTool], Callable[[], BaseTool]]:
+    from app.config import Settings
+    from app.core.image_models.service import ImageModelService
     from app.core.tools.bash import BashTool
     from app.core.tools.delegate_agent import DelegateAgentTool
     from app.core.tools.financial_reports import GetFinancialReportsTool
+    from app.core.tools.image_models import GenerateImageTool, OCRImageTool
     from app.core.tools.knowledge_get import KnowledgeGetTool
     from app.core.tools.knowledge_search import KnowledgeSearchTool
     from app.core.tools.market_data import (
@@ -54,6 +57,9 @@ def builtin_factories(manager: ToolManager) -> dict[type[BaseTool], Callable[[],
     def with_memory(cls: Callable[..., BaseTool]) -> Callable[[], BaseTool]:
         return lambda: cls(memory_manager=manager.memory_manager, user_id=manager.user_id)
 
+    def image_service() -> ImageModelService:
+        return ImageModelService(manager.workspace_dir or ".", manager.settings or Settings())
+
     def scheduler() -> BaseTool:
         from app.deps import get_scheduler_service
 
@@ -76,6 +82,8 @@ def builtin_factories(manager: ToolManager) -> dict[type[BaseTool], Callable[[],
         WriteFileTool: lambda: WriteFileTool(workspace_dir=manager.workspace_dir or "."),
         RenderImageTool: lambda: RenderImageTool(workspace_dir=manager.workspace_dir or "."),
         ViewImageTool: lambda: ViewImageTool(workspace_dir=manager.workspace_dir or "."),
+        GenerateImageTool: lambda: GenerateImageTool(image_service()),
+        OCRImageTool: lambda: OCRImageTool(image_service()),
         GetFinancialReportsTool: with_settings(GetFinancialReportsTool),
         GetSecurityNewsTool: with_settings(GetSecurityNewsTool),
         GetSecurityInsightsTool: with_settings(GetSecurityInsightsTool),

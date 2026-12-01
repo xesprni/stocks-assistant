@@ -10,6 +10,7 @@ import TechnicalAnalysis from "@/components/TechnicalAnalysis";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -20,6 +21,7 @@ import type { AppLanguage } from "@/i18n";
 import { formatTemplate, i18n } from "@/i18n";
 import { searchWatchlist } from "@/lib/api";
 import { applyEntityOrder } from "@/lib/optimistic-list";
+import { usePageViewState } from "@/lib/page-view";
 import { cn } from "@/lib/utils";
 import { filterWatchlist, quoteNumber, reorderVisibleItems, type WatchlistGroupFilter, type WatchlistSort } from "@/lib/watchlist-view";
 import type { WatchlistCategory, WatchlistItem, WatchlistMarket, WatchlistSearchResult } from "@/types/app";
@@ -34,15 +36,6 @@ type DragPreviewSize = {
   width: number;
   height: number;
 };
-
-function getWatchlistCategories(language: AppLanguage): Array<{ id: WatchlistCategory; label: string; hint: string; placeholder: string }> {
-  const markets = i18n[language].markets;
-  return [
-    { id: "US", label: markets.us, hint: markets.usHint, placeholder: markets.usPlaceholder },
-    { id: "A", label: markets.a, hint: markets.aHint, placeholder: markets.aPlaceholder },
-    { id: "H", label: markets.h, hint: markets.hHint, placeholder: markets.hPlaceholder },
-  ];
-}
 
 function readStoredValue<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
@@ -256,13 +249,14 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
   onOpenFinancials: (symbol: string) => void;
 }) {
   const common = i18n[language].common, copy = i18n[language].watchlist;
-  const [category, setCategory] = useState<WatchlistMarket>(() =>
+  const [category, setCategory] = usePageViewState<WatchlistMarket>("watchlistMarket", () =>
     inferCategoryFromSymbol(selectedSymbol) ?? readStoredValue(WATCHLIST_CATEGORY_STORAGE_KEY, ["all", "US", "A", "H"], "all"));
-  const [activeSymbol, setActiveSymbol] = useState(selectedSymbol);
+  const [activeSymbol, setActiveSymbol] = usePageViewState<string>("watchlistSymbol", selectedSymbol);
+  const previousSymbol = useRef(selectedSymbol);
   const { controller, items, loading: isLoading, refreshing, error, editing, savingOrder, mutating, draftOrder, sort, orderError } = useWatchlistController("all", loadStoredWatchlistRefreshSeconds());
   const groupState = useWatchlistGroups();
-  const [group, setGroup] = useState<WatchlistGroupFilter>("all");
-  const [localQuery, setLocalQuery] = useState("");
+  const [group, setGroup] = usePageViewState<WatchlistGroupFilter>("watchlistGroup", "all");
+  const [localQuery, setLocalQuery] = usePageViewState<string>("watchlistQuery", "");
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -277,7 +271,13 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
   const { showToast } = useToast();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
-  const categories = [{ id: "all" as const, label: copy.allMarkets }, ...getWatchlistCategories(language)];
+  const markets = i18n[language].markets;
+  const categories = [
+    { value: "all", label: copy.allMarkets },
+    { value: "US", label: markets.us },
+    { value: "A", label: markets.a },
+    { value: "H", label: markets.h },
+  ] as const;
   const orderedItems = useMemo(() => applyEntityOrder(items, draftOrder ?? []), [items, draftOrder]);
   const visibleItems = useMemo(() => filterWatchlist(orderedItems, groupState.groups, { market: category, group, query: localQuery, sort }),
     [orderedItems, groupState.groups, category, group, localQuery, sort]);
@@ -310,7 +310,10 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
     if (tab.left < parent.left) list.scrollLeft -= parent.left - tab.left;
     else if (tab.right > parent.right) list.scrollLeft += tab.right - parent.right;
   }, [group, groupTabs.length]);
-  useEffect(() => { if (selectedSymbol) setActiveSymbol(selectedSymbol); }, [selectedSymbol]);
+  useEffect(() => {
+    if (selectedSymbol && selectedSymbol !== previousSymbol.current) setActiveSymbol(selectedSymbol);
+    previousSymbol.current = selectedSymbol;
+  }, [selectedSymbol, setActiveSymbol]);
   useEffect(() => {
     if (activeSymbol || !visibleItems.length) return;
     setActiveSymbol(visibleItems[0].symbol);
@@ -389,17 +392,19 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
         <aside className="watchlist-list-shell finance-module flex min-h-0 min-w-0 flex-col rounded-md border border-border/80 bg-card/45">
           <Tabs value={String(group)} onValueChange={(value) => setGroup(value === "all" || value === "ungrouped" ? value : Number(value))} className="flex min-h-0 flex-1 flex-col">
           <div className="relative z-20 shrink-0 space-y-3 border-b border-border/70 p-3">
-            <TabsList ref={groupsTabListRef} aria-label={copy.groups} className="watchlist-group-tabs flex w-full justify-start gap-1 overflow-x-auto rounded-none border-x-0 border-t-0 border-b border-border/70 bg-transparent p-0 shadow-none">
+            <TabsList data-history-scroll="groups" ref={groupsTabListRef} aria-label={copy.groups} className="watchlist-group-tabs flex w-full justify-start gap-1 overflow-x-auto rounded-none border-x-0 border-t-0 border-b border-border/70 bg-transparent p-0 shadow-none">
               {groupTabs.map((tab) => <TabsTrigger key={tab.value} value={tab.value} disabled={savingOrder} aria-label={tab.label} title={tab.label}
                 className="shrink-0 gap-1.5 rounded-none border-b-2 border-transparent px-2.5 py-2 text-xs font-medium data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none">
                 <span className="max-w-32 truncate">{tab.label}</span><span aria-hidden="true" className="rounded bg-muted/70 px-1 text-[10px] tabular-nums text-muted-foreground">{tab.count}</span>
               </TabsTrigger>)}
             </TabsList>
-            <div className="flex gap-1 rounded-lg bg-muted/50 p-1" role="group" aria-label={copy.allMarkets}>
-              {categories.map((market) => <button key={market.id} type="button" aria-pressed={category === market.id}
-                className={cn("min-h-8 flex-1 whitespace-nowrap rounded-md px-1.5 text-xs font-medium transition-colors", category === market.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
-                onClick={() => setCategory(market.id)}>{market.label}</button>)}
-            </div>
+            <SegmentedControl
+              className="w-full"
+              label={copy.allMarkets}
+              onValueChange={setCategory}
+              options={categories}
+              value={category}
+            />
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input aria-label={copy.localFilter} className="pl-8 pr-9" placeholder={copy.localFilterPlaceholder} value={localQuery} onChange={(event) => setLocalQuery(event.target.value)} />
@@ -418,7 +423,7 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
               <span>{copy.price} / {copy.rate}</span>
             </div>
           </div>
-          <TabsContent value={String(group)} className="mt-0 min-h-0 max-h-[320px] flex-1 overflow-y-auto p-2 lg:max-h-none">
+          <TabsContent value={String(group)} data-history-scroll="watchlist" className="mt-0 min-h-0 max-h-[320px] flex-1 overflow-y-auto p-2 lg:max-h-none">
             {!isLoading && !visibleItems.length && items.length > 0 ? <SoftState icon={<Search className="size-6" />}>
               <span className="block">{copy.localNoMatch}</span><Button variant="ghost" size="sm" className="mt-2" onClick={resetFilters}>{copy.resetFilters}</Button>
             </SoftState> : <ManageList activeDragItem={activeDragItem} activeDragSize={activeDragSize} activeSymbol={activeSymbol}
@@ -428,7 +433,7 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
           </TabsContent>
           </Tabs>
         </aside>
-        <div className="watchlist-analysis-shell finance-module flex min-h-[560px] min-w-0 flex-col overflow-hidden overscroll-contain rounded-md border border-border/80 bg-card/45 sm:min-h-[640px] lg:min-h-0">
+        <div className="watchlist-analysis-shell finance-module flex min-h-[560px] min-w-0 flex-col overflow-hidden overscroll-x-contain rounded-md border border-border/80 bg-card/45 sm:min-h-[640px] lg:min-h-0">
           {activeSymbol ? <TechnicalAnalysis embedded language={language} symbol={activeSymbol} onSymbolChange={handleSelect} /> :
             <SoftState icon={<Star className="size-8" />}><span className="block font-medium">{copy.emptyTitle}</span><span className="mt-1 block text-xs">{copy.emptyHint}</span></SoftState>}
         </div>

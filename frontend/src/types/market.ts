@@ -31,6 +31,33 @@ export interface MarketQuotesResponse {
   total: number;
 }
 
+export type VolumeMarket = "US" | "HK" | "CN";
+
+export interface MarketVolumePoint {
+  trade_date: string;
+  volume: `${number}`;
+}
+
+export interface MarketVolumeResponse {
+  market: VolumeMarket;
+  source: string;
+  source_url: string;
+  unit: "shares";
+  points: MarketVolumePoint[];
+  stale: boolean;
+}
+
+export type MarketCurrency = "USD" | "HKD" | "CNY";
+
+export interface MarketTurnoverResponse {
+  market: VolumeMarket;
+  source: string;
+  source_url: string;
+  currency: MarketCurrency;
+  points: { trade_date: string; turnover: `${number}` }[];
+  stale: boolean;
+}
+
 // ── Technical analysis ───────────────────────────────────────────────────────
 
 export interface CandlestickItem {
@@ -57,9 +84,15 @@ export interface IntradayItem {
   avg_price: string;
 }
 
+export interface IntradaySession {
+  time_zone: string;
+  periods: { opens_at: number; closes_at: number }[];
+}
+
 export interface IntradayResponse {
   symbol: string;
   prev_close?: string | null;
+  session?: IntradaySession | null;
   bars: IntradayItem[];
 }
 
@@ -77,6 +110,7 @@ export interface CapitalFlowResponse {
 
 export interface MarketTemperature {
   market: string;
+  source?: "longbridge" | "index_estimate";
   temperature: number | null;
   description: string;
   valuation: number | null;

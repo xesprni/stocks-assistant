@@ -42,6 +42,8 @@ export function useNativeChartTheme(isDark: boolean, upColor: string, downColor:
       axisBackground: cssHsl(styles, "--background", 0.92),
       up: upColor,
       down: downColor,
+      upText: styles.getPropertyValue("--color-up").trim() || upColor,
+      downText: styles.getPropertyValue("--color-down").trim() || downColor,
       // 指标线保持独立配色，避免主题色与其他指标线混淆。
       blue: cssHsl(styles, "--chart-blue"),
       orange: cssHsl(styles, "--secondary"),

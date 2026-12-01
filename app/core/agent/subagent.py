@@ -223,12 +223,10 @@ class SubAgentRunner:
                         )
 
                 for task in list(pending.values()):
-                    if not all(dependency in results for dependency in task.depends_on):
-                        continue
                     failed = [
                         dependency
                         for dependency in task.depends_on
-                        if results[dependency].status != "success"
+                        if dependency in results and results[dependency].status != "success"
                     ]
                     if failed:
                         pending.pop(task.task_id)
@@ -238,6 +236,9 @@ class SubAgentRunner:
                                 task, "skipped", f"Failed dependencies: {', '.join(failed)}"
                             ),
                         )
+                        continue
+                    # 任一前置任务失败即可跳过；无须等待同组中耗时的独立任务。
+                    if not all(dependency in results for dependency in task.depends_on):
                         continue
                     if not self.runtime.slots.acquire(blocking=False):
                         continue
@@ -457,13 +458,20 @@ class SubAgentRunner:
             result.status = "error"
             result.error = str(exc)
         finally:
-            if resource_lease is not None:
-                resource_lease.close()
-            if child is not None:
-                for name in ("evidence", "sources", "rendered_images"):
-                    setattr(result, name, list(getattr(child, f"last_{name}", []) or []))
-            result.duration_ms = (time.monotonic() - live.started) * 1000
-            self.runtime.slots.release()
+            try:
+                if child is not None:
+                    for name in ("evidence", "sources", "rendered_images"):
+                        setattr(result, name, list(getattr(child, f"last_{name}", []) or []))
+                if resource_lease is not None:
+                    resource_lease.close()
+            except Exception as exc:
+                if result.status == "success":
+                    result.status = "error"
+                    result.error = str(exc)
+            finally:
+                # 资源关闭即使出错，也不能永久占用父运行的并发名额。
+                result.duration_ms = (time.monotonic() - live.started) * 1000
+                self.runtime.slots.release()
         return result
 
     def _child_event_wrapper(self, batch_id: str, live: RunningTask):

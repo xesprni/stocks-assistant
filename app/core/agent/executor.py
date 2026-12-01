@@ -28,7 +28,18 @@ from app.constants.agent import (
     _REASONING_TRUNCATE_MARKER as _REASONING_TRUNCATE_MARKER,
 )
 from app.constants.agent import (
+    CONTEXT_SUMMARY_OUTPUT_TOKENS,
+    CONTEXT_TEXT_COMPRESSION_TURN_THRESHOLD,
+)
+from app.constants.agent import (
     MAX_STORED_REASONING_CHARS as MAX_STORED_REASONING_CHARS,
+)
+from app.constants.configuration import (
+    DEFAULT_AGENT_MAX_CONTEXT_TURNS,
+    DEFAULT_AGENT_MAX_STEPS,
+    DEFAULT_LLM_MAX_OUTPUT_TOKENS,
+    DEFAULT_LLM_REASONING_EFFORT,
+    DEFAULT_LLM_TOOL_CHOICE,
 )
 from app.core.agent.context import (
     aggressive_trim_for_overflow,
@@ -48,6 +59,7 @@ from app.core.llm.errors import (
     error_from_chunk,
     retry_delay,
 )
+from app.core.llm.model_defaults import input_token_budget
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.batch_executor import ToolBatchExecutor
 from app.core.tools.call_context import ToolCallContext
@@ -87,10 +99,10 @@ class AgentStreamExecutor:
         model,
         system_prompt: str,
         tools: list[BaseTool],
-        max_turns: int = 50,
+        max_turns: int = DEFAULT_AGENT_MAX_STEPS,
         on_event=None,
         messages: list[dict] | None = None,
-        max_context_turns: int = 30,
+        max_context_turns: int = DEFAULT_AGENT_MAX_CONTEXT_TURNS,
         cancel_event=None,
         thinking_enabled: bool = False,
     ):
@@ -156,37 +168,11 @@ class AgentStreamExecutor:
             self._trim_messages()
         return bool(inputs)
 
-    def _runtime_llm_params(self) -> dict[str, Any]:
-        """读取当前用户的主 Agent LLM 运行参数。"""
-        settings = getattr(self.agent, "settings", None)
-
-        try:
-            temperature = float(getattr(settings, "llm_temperature", 0.0))
-        except (TypeError, ValueError):
-            temperature = 0.0
-        temperature = max(0.0, min(2.0, temperature))
-
-        try:
-            max_output_tokens = int(getattr(settings, "llm_max_output_tokens", 0) or 0)
-        except (TypeError, ValueError):
-            max_output_tokens = 0
-
-        reasoning_effort = (
-            str(getattr(settings, "llm_reasoning_effort", "medium") or "medium").strip().lower()
-        )
-        if reasoning_effort not in {"minimal", "low", "medium", "high"}:
-            reasoning_effort = "medium"
-
-        tool_choice = str(getattr(settings, "llm_tool_choice", "auto") or "auto").strip().lower()
-        if tool_choice not in {"auto", "none", "required"}:
-            tool_choice = "auto"
-
-        return {
-            "temperature": temperature,
-            "max_tokens": max_output_tokens if max_output_tokens > 0 else None,
-            "reasoning_effort": reasoning_effort,
-            "tool_choice": tool_choice,
-        }
+    def _tool_definitions(self) -> list[dict[str, Any]]:
+        return [
+            {"name": tool.name, "description": tool.description, "parameters": tool.params}
+            for tool in self.tools.values()
+        ]
 
     def _emit_event(self, event_type: str, data: dict = None):
         """发射事件到回调函数（用于 SSE 流式输出）"""
@@ -298,7 +284,6 @@ class AgentStreamExecutor:
             }
         )
 
-        self._trim_messages()
         self._validate_and_fix_messages()
 
         self._emit_event("agent_start")
@@ -535,7 +520,10 @@ class AgentStreamExecutor:
         """
         # 包括空响应和连接重试：下一次模型调用前统一收取，工具执行中不改动消息。
         request_copy = _copy.deepcopy(_request_messages) if _request_messages is not None else None
-        self._consume_steering(request_messages=request_copy)
+        received_input = self._consume_steering(request_messages=request_copy)
+        if request_copy is None and not received_input:
+            # 每轮工具结果都会增加输入体积；重试继续使用该次请求的独立副本。
+            self._trim_messages()
         # 每次请求独立复制；重试期间 drain 的新输入先追加到副本，不能依赖裁剪后消息长度。
         messages = (
             _copy.deepcopy(self._prepare_messages()) if request_copy is None else request_copy
@@ -544,29 +532,23 @@ class AgentStreamExecutor:
         turns = self._identify_complete_turns()
         logger.info("Sending %s messages (%s turns) to LLM", len(messages), len(turns))
 
-        tools_schema = None
-        if self.tools:
-            tools_schema = []
-            for tool in self.tools.values():
-                tools_schema.append(
-                    {
-                        "name": tool.name,
-                        "description": tool.description,
-                        "parameters": tool.params,
-                    }
-                )
-
-        runtime_params = self._runtime_llm_params()
+        tools_schema = self._tool_definitions() or None
+        settings = getattr(self.agent, "settings", None)
         request = LLMRequest(
             messages=messages,
-            temperature=runtime_params["temperature"],
-            max_tokens=runtime_params["max_tokens"],
+            temperature=getattr(settings, "llm_temperature", None),
+            max_tokens=getattr(settings, "llm_max_output_tokens", DEFAULT_LLM_MAX_OUTPUT_TOKENS)
+            or None,
             stream=True,
             tools=tools_schema,
             system=self.system_prompt,
             thinking_enabled=self.thinking_enabled,
-            reasoning_effort=runtime_params["reasoning_effort"] if self.thinking_enabled else None,
-            tool_choice=runtime_params["tool_choice"],
+            reasoning_effort=(
+                getattr(settings, "llm_reasoning_effort", DEFAULT_LLM_REASONING_EFFORT)
+                if self.thinking_enabled
+                else None
+            ),
+            tool_choice=getattr(settings, "llm_tool_choice", DEFAULT_LLM_TOOL_CHOICE),
         )
 
         llm_call_id = f"llm_{uuid.uuid4().hex[:12]}"
@@ -930,6 +912,7 @@ class AgentStreamExecutor:
             return None
 
         try:
+            settings = getattr(self.agent, "settings", None)
             request = LLMRequest(
                 messages=[
                     {
@@ -937,8 +920,11 @@ class AgentStreamExecutor:
                         "content": _CONTEXT_SUMMARY_USER_PROMPT.format(conversation=conversation),
                     }
                 ],
-                temperature=0,
-                max_tokens=500,
+                max_tokens=(
+                    None
+                    if getattr(settings, "llm_auth_mode", None) == "codex"
+                    else CONTEXT_SUMMARY_OUTPUT_TOKENS
+                ),
                 stream=False,
                 system=_CONTEXT_SUMMARY_SYSTEM_PROMPT,
             )
@@ -1005,15 +991,7 @@ class AgentStreamExecutor:
         return []
 
     def _trim_messages(self):
-        """智能裁剪消息历史，保持对话完整性
-
-        裁剪策略（按优先级执行）：
-        1. 截断历史工具结果（50K -> 20K）
-        2. 轮数限制：超出时先尝试 LLM 摘要压缩，失败则移除并写入记忆
-        3. Token 限制：
-           - 轮次 < 5：压缩所有轮次为纯文本（不丢弃轮次）
-           - 轮次 >= 5：先尝试 LLM 摘要压缩前半轮次，失败则丢弃并写入记忆
-        """
+        """按轮数与输入预算保留最近的完整对话，当前任务始终保留。"""
         if not self.messages or not self.agent:
             return
 
@@ -1022,68 +1000,41 @@ class AgentStreamExecutor:
         if not turns:
             return
 
-        summary_messages = []
-
-        if len(turns) > self.max_context_turns:
-            removed_count = len(turns) // 2
-            keep_count = len(turns) - removed_count
-            discarded_turns = turns[:removed_count]
-            turns = turns[-keep_count:]
-            logger.info(
-                "Context turns exceeded: keeping %s, removing %s", keep_count, removed_count
-            )
-
-            summary_messages = self._summarize_or_flush(discarded_turns)
-
-        context_window = self.agent._get_model_context_window()
-        if self.agent.max_context_tokens:
-            max_tokens = self.agent.max_context_tokens
-        else:
-            reserve_tokens = int(context_window * 0.1)
-            max_tokens = context_window - reserve_tokens
+        settings = getattr(self.agent, "settings", None)
+        max_tokens = input_token_budget(
+            self.agent._get_model_context_window(),
+            self.agent.max_context_tokens,
+            getattr(settings, "llm_max_output_tokens", DEFAULT_LLM_MAX_OUTPUT_TOKENS),
+        )
 
         system_tokens = self.agent._estimate_message_tokens(
             {"role": "system", "content": self.system_prompt}
         )
-        summary_tokens = sum(self.agent._estimate_message_tokens(m) for m in summary_messages)
-        current_tokens = sum(self._estimate_turn_tokens(turn) for turn in turns)
+        if self.tools:
+            system_tokens += self.agent._estimate_message_tokens(
+                {"content": json.dumps(self._tool_definitions(), ensure_ascii=False)}
+            )
+        available = max_tokens - system_tokens
+        removed = len(turns) // 2 if len(turns) > self.max_context_turns else 0
+        recent = turns[removed:]
+        sizes = [self._estimate_turn_tokens(turn) for turn in recent]
+        total = sum(sizes)
+        if total > available and 1 < len(recent) < CONTEXT_TEXT_COMPRESSION_TURN_THRESHOLD:
+            # 短对话先压缩已经结束的工具轮，当前轮要靠工具原文完成任务。
+            recent = [compress_turn_to_text_only(turn) for turn in recent[:-1]] + recent[-1:]
+            sizes = [self._estimate_turn_tokens(turn) for turn in recent]
+            total = sum(sizes)
 
-        if current_tokens + system_tokens + summary_tokens <= max_tokens:
-            new_messages = list(summary_messages)
-            for turn in turns:
-                new_messages.extend(turn["messages"])
-            self.messages = new_messages
-            return
-
-        COMPRESS_THRESHOLD = 5
-        if len(turns) < COMPRESS_THRESHOLD:
-            compressed_turns = []
-            for t in turns:
-                compressed = compress_turn_to_text_only(t)
-                if compressed["messages"]:
-                    compressed_turns.append(compressed)
-            new_messages = list(summary_messages)
-            for turn in compressed_turns:
-                new_messages.extend(turn["messages"])
-            self.messages = new_messages
-            logger.info("Compressed all turns to text-only (%s turns)", len(turns))
-            return
-
-        removed_count = len(turns) // 2
-        keep_count = len(turns) - removed_count
-        discarded_turns = turns[:removed_count]
-        kept_turns = turns[-keep_count:]
-
-        logger.info(
-            "Token limit exceeded: keeping %s turns, removing %s", keep_count, removed_count
-        )
-
-        extra_summary = self._summarize_or_flush(discarded_turns)
-
-        new_messages = summary_messages + extra_summary
-        for turn in kept_turns:
-            new_messages.extend(turn["messages"])
-        self.messages = new_messages
+        start = 0
+        while total > available and start < len(recent) - 1:
+            total -= sizes[start]
+            start += 1
+        removed += start
+        summary = self._summarize_or_flush(turns[:removed]) if removed else []
+        # 摘要也计入窗口，只在剩余空间允许时回填。丢弃的原文仍按已有策略写入记忆。
+        if total + sum(self.agent._estimate_message_tokens(m) for m in summary) > available:
+            summary = []
+        self.messages = summary + [msg for turn in recent[start:] for msg in turn["messages"]]
 
     def _prepare_messages(self) -> list[dict[str, Any]]:
         """准备发送给 LLM 的消息列表（不含系统提示词，由 provider 单独处理）"""

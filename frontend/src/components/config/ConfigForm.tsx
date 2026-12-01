@@ -45,27 +45,4 @@ export function ConfigChoiceCard({
   );
 }
 
-export function ConfigSegmentedControl<T extends string>({
-  onValueChange,
-  options,
-  value,
-}: {
-  onValueChange: (value: T) => void;
-  options: readonly { value: T; label: string }[];
-  value: T;
-}) {
-  return (
-    <div className="config-segmented-control">
-      {options.map((option) => (
-        <button
-          aria-pressed={value === option.value}
-          key={option.value}
-          onClick={() => onValueChange(option.value)}
-          type="button"
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+export { SegmentedControl as ConfigSegmentedControl } from "@/components/ui/segmented-control";

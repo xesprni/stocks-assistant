@@ -10,6 +10,8 @@ export interface NativeChartTheme {
   axisBackground: string;
   up: string;
   down: string;
+  upText?: string;
+  downText?: string;
   blue: string;
   orange: string;
   purple: string;
@@ -20,16 +22,23 @@ export interface NativeChartPane {
   id: string;
   label?: string;
   heightWeight: number;
-  /**
-   * 设置后该 pane 的 Y 轴范围会以此为中心做对称展开，
-   * 常用于分时图：以昨收价为中心，上下等幅，使涨跌幅视觉对称。
-   */
   centerValue?: number;
+  intraday?: { previousClose: number | null; priceSeriesId: string };
+  zeroBased?: boolean;
+  valueAxis?: {
+    range: { min: number; max: number };
+    format: (value: number) => string;
+  };
 }
 
 export interface NativeChartViewport {
   from: number;
   to: number;
+}
+
+export interface NativeSessionAxis {
+  timeZone: string;
+  ticks: number[];
 }
 
 export interface NativeVisibleRange {
@@ -90,6 +99,7 @@ export type NativeChartSeries =
   | (NativeSeriesBase & {
     type: "line";
     data: NativeLinePoint[];
+    smooth?: boolean;
   })
   | (NativeSeriesBase & {
     type: "histogram";
@@ -114,6 +124,7 @@ export type CachedSeries =
   | (CachedSeriesBase & {
     type: "line";
     points: Array<NativeLinePoint | null>;
+    smooth?: boolean;
   })
   | (CachedSeriesBase & {
     type: "histogram";
@@ -121,16 +132,14 @@ export type CachedSeries =
     baseline: number;
   });
 
-export interface PaneLayout {
-  id: string;
-  label?: string;
+export interface PaneLayout extends Pick<NativeChartPane, "id" | "label" | "centerValue" | "intraday" | "valueAxis" | "zeroBased"> {
   x: number;
   y: number;
   width: number;
   height: number;
+  legendHeight: number;
   axisX: number;
   axisWidth: number;
-  centerValue?: number;
 }
 
 export type ChartPoint = {
@@ -151,6 +160,7 @@ export type PinchState = {
 
 export interface NativeStockChartProps {
   times: number[];
+  sessionAxis?: NativeSessionAxis;
   panes: NativeChartPane[];
   series: NativeChartSeries[];
   theme: NativeChartTheme;

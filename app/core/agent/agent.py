@@ -15,12 +15,18 @@ import weakref
 from pathlib import Path
 from typing import Any
 
+from app.constants.configuration import (
+    DEFAULT_AGENT_MAX_CONTEXT_TOKENS,
+    DEFAULT_AGENT_MAX_CONTEXT_TURNS,
+    DEFAULT_AGENT_MAX_STEPS,
+)
 from app.core.agent.delegation_runtime import DelegationRuntime
 from app.core.agent.executor import AgentStreamExecutor
 from app.core.agent.input_channel import AgentInputChannel
 from app.core.agent.models import LLMModel
 from app.core.agent.result import AgentAction, AgentActionType, ToolResultData
 from app.core.agent.run_resources import Closeable, ResourceLease, RunResources
+from app.core.llm.model_defaults import model_context_window
 from app.core.tools.base_tool import BaseTool, ToolStage
 
 logger = logging.getLogger("stocks-assistant.agent")
@@ -38,9 +44,9 @@ class Agent:
         system_prompt: str,
         model: LLMModel = None,
         tools: list[BaseTool] | None = None,
-        max_steps: int = 100,
-        max_context_tokens: int | None = None,
-        max_context_turns: int = 30,
+        max_steps: int = DEFAULT_AGENT_MAX_STEPS,
+        max_context_tokens: int | None = DEFAULT_AGENT_MAX_CONTEXT_TOKENS,
+        max_context_turns: int = DEFAULT_AGENT_MAX_CONTEXT_TURNS,
         memory_manager=None,
         workspace_dir: str | None = None,
         skill_manager=None,
@@ -173,7 +179,9 @@ Use memory_search proactively before answering when the request may depend on pr
                 "view_image is available: reopen an existing image by its workspace path "
                 "when visual inspection is needed."
             )
-        if not available.intersection({"bash", "read_file", "view_image"}):
+        if "ocr_image" in available:
+            parts.append("ocr_image reads text from PNG or JPEG files at their workspace paths.")
+        if not available.intersection({"bash", "read_file", "view_image", "ocr_image"}):
             parts.append(
                 "Built-in workspace inspection tools (bash, read_file, view_image) are "
                 "unavailable to this Agent. Use another available tool only if its declared "
@@ -207,6 +215,7 @@ Use memory_search proactively before answering when the request may depend on pr
         available = {tool.name for tool in self.tools} - {"delegate_agent"}
         dangerous = set(getattr(settings, "multi_agent_dangerous_tools", []) or [])
         role_lines = []
+        image_roles = []
         for name, role in roles.items():
             if not isinstance(role, dict):
                 continue
@@ -224,14 +233,31 @@ Use memory_search proactively before answering when the request may depend on pr
                     if role.get("allow_dangerous_tools") or tool not in dangerous
                 )
             )
+            if (
+                not tool_names
+                and tools
+                and all(tool in ("generate_image", "ocr_image") for tool in tools)
+            ):
+                continue
             tools_text = ", ".join(tool_names) if tool_names else "(none)"
             role_lines.append(f"- {name}: {description} Tools: {tools_text}")
+            if {"generate_image", "ocr_image"}.intersection(tool_names):
+                image_roles.append(name)
 
         roles_text = "\n".join(role_lines) if role_lines else "- No sub-agent roles configured."
+        image_routing = (
+            "\nFor image generation or OCR in interactive analysis and scheduled tasks, delegate "
+            "even a single image operation to a role that lists the required tool. Image roles: "
+            + ", ".join(image_roles)
+            + ". Pass the exact workspace path or image brief. Reuse the returned artifact or "
+            "transcription in your answer without generating or transcribing it again."
+            if image_roles
+            else ""
+        )
         return f"""<multi_agent_delegation_policy>
 You can use the delegate_agent tool for complex tasks that benefit from independent research, parallel analysis, or critique.
 
-Use delegation when the request has separable workstreams, such as fundamentals vs. technicals vs. risks. Do not delegate simple factual or single-step questions.
+Use delegation when the request has separable workstreams, such as fundamentals vs. technicals vs. risks. Answer simple factual questions directly.{image_routing}
 Sub-agents are isolated workers: they return findings to you, and you remain responsible for the final answer. Ask sub-agents for concise, evidence-grounded briefs.
 Submit up to {getattr(settings, "multi_agent_max_tasks_per_batch", 12)} tasks per batch; up to {getattr(settings, "multi_agent_max_parallel_agents", 3)} children may run at once across all of your batches. Extra tasks queue. Each child has {getattr(settings, "multi_agent_task_timeout_seconds", 180)} seconds of execution time.
 Give tasks unique ids. Use depends_on for review/synthesis tasks that need earlier results; prerequisites may be listed in any order, and failed prerequisites skip their dependents.
@@ -353,41 +379,8 @@ messages in the final answer. Work already performed cannot be undone by a steer
             parts.append(rendering_prompt)
         return "\n\n".join(parts)
 
-    def _get_model_context_window(self) -> int:
-        """根据模型名称自动推断上下文窗口大小
-
-        支持的模型：
-        - Claude 3/3.5/3.7: 200K
-        - GPT-4 Turbo: 128K
-        - GPT-4: 8K-32K
-        - DeepSeek: 64K
-        - GLM-5.1: 200K
-        - 默认: 128K
-        """
-        if self.model and hasattr(self.model, "model"):
-            model_name = self.model.model.lower()
-            if "claude-3" in model_name or "claude-sonnet" in model_name:
-                return 200000
-            elif "gpt-4" in model_name:
-                if "turbo" in model_name or "128k" in model_name:
-                    return 128000
-                elif "32k" in model_name:
-                    return 32000
-                else:
-                    return 8000
-            elif "glm-5.3" in model_name:
-                return 1000000
-            elif "gpt-3.5" in model_name:
-                return 16000 if "16k" in model_name else 4000
-            elif "deepseek" in model_name:
-                return 64000
-        return 1000000  # 保守默认值
-
-    def _get_context_reserve_tokens(self) -> int:
-        """获取上下文预留 token 数（约 10%，用于模型生成回复）"""
-        context_window = self._get_model_context_window()
-        reserve = int(context_window * 0.1)
-        return max(10000, min(1000000, reserve))
+    def _get_model_context_window(self) -> int | None:
+        return model_context_window(getattr(self.model, "model", None))
 
     def _estimate_message_tokens(self, message: dict) -> int:
         """估算单条消息的 token 消耗

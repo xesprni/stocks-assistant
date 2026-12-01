@@ -1,8 +1,12 @@
 import {
   NativeStockChart,
+  type NativeChartPane,
   type NativeChartSeries,
   type NativeChartTheme,
 } from "@/components/charts/NativeStockChart";
+import { buildIntradayChartModel, buildIntradayTimeline } from "@/components/charts/intraday-model";
+import { parseIntraday, positivePrice, type ParsedIntradayBar } from "@/components/charts/technical-data";
+import { changeRate } from "@/components/charts/technical-format";
 import { useErrorToast } from "@/components/common/Toast";
 import { DETAIL_CHART_RANGES, formatCompactNumeric, parseNumber, toneClass, type DetailChartRange, type Tone } from "@/components/dashboard/model";
 import { InlineState } from "@/components/dashboard/shared";
@@ -12,22 +16,26 @@ import {
   getIntraday
 } from "@/lib/api";
 import { useChartColors } from "@/lib/color-scheme";
+import { usePageViewState } from "@/lib/page-view";
 import { cn } from "@/lib/utils";
 import type {
   CandlestickItem,
   DashboardWatchlistRow,
-  IntradayItem
+  IntradaySession,
 } from "@/types/app";
 import {
   Loader2
 } from "lucide-react";
 import { memo, useEffect, useMemo, useState } from "react";
 
-export type ParsedDetailChartBar = {
-  time: number;
-  price: number;
-  volume: number;
+export type ParsedDetailChartBar = ParsedIntradayBar & {
   open?: number;
+};
+
+type DetailChartData = {
+  bars: ParsedDetailChartBar[];
+  previousClose?: number | null;
+  session?: IntradaySession | null;
 };
 
 export function detailRangeLabel(range: DetailChartRange, language: AppLanguage) {
@@ -110,7 +118,9 @@ export function useDashboardChartTheme(): NativeChartTheme {
       axisBackground: cssHsl(styles, "--background", isDark ? 0.94 : 0.9),
       up: upColor,
       down: downColor,
-      blue: cssHsl(styles, "--primary"),
+      upText: styles.getPropertyValue("--color-up").trim() || upColor,
+      downText: styles.getPropertyValue("--color-down").trim() || downColor,
+      blue: cssHsl(styles, "--chart-blue"),
       orange: cssHsl(styles, "--secondary"),
       purple: isDark ? "#c58af9" : "#7e57c2",
       yellow: isDark ? "#fdd663" : "#b7791f",
@@ -132,20 +142,7 @@ export function colorWithAlpha(color: string, alpha: number) {
   return `rgb(${r} ${g} ${b} / ${alpha})`;
 }
 
-export function parseDetailIntradayBars(bars: IntradayItem[]): ParsedDetailChartBar[] {
-  return bars
-    .map((bar): ParsedDetailChartBar | null => {
-      const price = parseNumber(bar.price);
-      if (price === null) return null;
-      return {
-        time: bar.timestamp,
-        price,
-        volume: parseNumber(bar.volume) ?? 0,
-      };
-    })
-    .filter((bar): bar is ParsedDetailChartBar => bar !== null)
-    .sort((a, b) => a.time - b.time);
-}
+export { parseIntraday as parseDetailIntradayBars };
 
 export function parseDetailCandlestickBars(bars: CandlestickItem[]): ParsedDetailChartBar[] {
   return bars
@@ -175,9 +172,10 @@ export function formatSignedPercentValue(value: number | null | undefined, langu
   return `${sign}${absolute}%`;
 }
 
-export function chartChangePercent(bars: ParsedDetailChartBar[], row: DashboardWatchlistRow, range: DetailChartRange) {
-  const rowRate = range === "1D" ? parseNumber(row.change_rate) : null;
-  if (rowRate !== null) return rowRate;
+export function chartChangePercent(bars: ParsedDetailChartBar[], row: DashboardWatchlistRow, range: DetailChartRange, previousClose = positivePrice(row.prev_close)) {
+  if (range === "1D") {
+    return changeRate(bars[bars.length - 1]?.price, previousClose) ?? parseNumber(row.change_rate);
+  }
   const first = bars[0]?.price;
   const latest = bars[bars.length - 1]?.price;
   if (!first || latest == null) return null;
@@ -185,12 +183,13 @@ export function chartChangePercent(bars: ParsedDetailChartBar[], row: DashboardW
 }
 
 export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ language, row }: { language: AppLanguage; row: DashboardWatchlistRow }) {
-  const [range, setRange] = useState<DetailChartRange>("1D");
-  const [bars, setBars] = useState<ParsedDetailChartBar[]>([]);
+  const [range, setRange] = usePageViewState<DetailChartRange>(`chartRange:${row.symbol}`, "1D");
+  const [{ bars, previousClose: intradayClose, session }, setData] = useState<DetailChartData>({ bars: [] });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const theme = useDashboardChartTheme();
   const labels = getMessages(language).dashboard.chart;
+  const averageLabel = getMessages(language).technicalAnalysis.averagePrice;
   useErrorToast(error, row.symbol);
 
   useEffect(() => {
@@ -198,16 +197,20 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
     const request = detailChartRequest(range);
     setLoading(true);
     setError("");
-    setBars([]);
+    setData({ bars: [] });
 
-    const loader = request.kind === "intraday"
-      ? getIntraday(row.symbol).then((response) => parseDetailIntradayBars(response.bars))
-      : getCandlesticks(row.symbol, request.period, request.count).then((response) => parseDetailCandlestickBars(response.bars));
+    const loader: Promise<DetailChartData> = request.kind === "intraday"
+      ? getIntraday(row.symbol).then((response) => ({
+        bars: parseIntraday(response.bars), previousClose: positivePrice(response.prev_close), session: response.session,
+      }))
+      : getCandlesticks(row.symbol, request.period, request.count).then((response) => ({
+        bars: parseDetailCandlestickBars(response.bars),
+      }));
 
     loader
-      .then((nextBars) => {
+      .then((data) => {
         if (cancelled) return;
-        setBars(nextBars);
+        setData(data);
       })
       .catch((caught) => {
         if (cancelled) return;
@@ -222,20 +225,21 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
     };
   }, [labels.empty, range, row.symbol]);
 
-  const changePercent = chartChangePercent(bars, row, range);
+  const prevClose = (range === "1D" ? intradayClose : null) ?? positivePrice(row.prev_close);
+  const changePercent = chartChangePercent(bars, row, range, prevClose);
   const tone: Tone = changePercent == null || changePercent === 0 ? "flat" : changePercent > 0 ? "up" : "down";
   const latest = bars[bars.length - 1];
   const displayPrice = latest?.price ?? parseNumber(row.last_done);
   const displayVolume = parseNumber(row.volume) ?? latest?.volume ?? null;
-  const prevClose = parseNumber(row.prev_close);
-  const times = useMemo(() => bars.map((bar) => bar.time), [bars]);
-  const priceCenter = range === "1D" && prevClose != null && prevClose > 0 ? prevClose : undefined;
-  const panes = useMemo(() => [
-    { id: "price", label: labels.price.toUpperCase(), heightWeight: 3, centerValue: priceCenter },
-    { id: "volume", label: "VOL", heightWeight: 0.72 },
-  ], [labels.price, priceCenter]);
-  const series = useMemo<NativeChartSeries[]>(() => {
-    if (bars.length === 0) return [];
+  const { times, sessionAxis } = useMemo(() => buildIntradayTimeline(bars, range === "1D" ? session : null), [bars, range, session]);
+  const { panes, series } = useMemo(() => {
+    if (range === "1D") return buildIntradayChartModel(bars, theme, prevClose, {
+      price: labels.price, average: averageLabel, volume: labels.volume, showMacd: false,
+    });
+    const panes: NativeChartPane[] = [
+      { id: "price", label: labels.price.toUpperCase(), heightWeight: 3 },
+      { id: "volume", label: "VOL", heightWeight: 0.72 },
+    ];
     const lineColor = tone === "up" ? theme.up : tone === "down" ? theme.down : theme.blue;
     const next: NativeChartSeries[] = [];
     if (prevClose !== null) {
@@ -275,9 +279,8 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
         }),
       },
     );
-    return next;
-    // 只依赖实际用到的 theme 字段，避免 theme 对象引用变化时不必要重建。
-  }, [bars, labels.prevClose, labels.price, prevClose, theme.up, theme.down, theme.blue, theme.mutedText, tone]);
+    return { panes, series: next };
+  }, [bars, labels.prevClose, labels.price, labels.volume, averageLabel, prevClose, range, theme, tone]);
 
   return (
     <div className="overflow-hidden rounded-md border border-border/65 bg-card/70">
@@ -316,6 +319,7 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
             series={series}
             theme={theme}
             times={times}
+            sessionAxis={sessionAxis}
           />
         )}
       </div>
@@ -323,6 +327,7 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
       <div className="grid grid-cols-4 gap-1 border-t border-border/45 bg-background/30 p-2 sm:grid-cols-8">
         {DETAIL_CHART_RANGES.map((item) => (
           <button
+            aria-pressed={range === item}
             className={cn(
               "h-9 rounded-md px-2 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground",
               range === item && "bg-muted text-foreground shadow-sm",

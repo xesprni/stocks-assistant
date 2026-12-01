@@ -19,7 +19,7 @@ from croniter import croniter
 
 from app.constants.scheduler import SCHEDULER_POLL_SECONDS
 from app.core.tools.scheduler.store import RunStore, TaskStore
-from app.schemas.scheduler import TaskRunResponse
+from app.schemas.scheduler import ScheduledAgentOutput, TaskRunResponse
 
 logger = logging.getLogger("stocks-assistant.scheduler")
 
@@ -148,7 +148,7 @@ class SchedulerService:
         # 使用调用方注入的运行时间作为业务时间；另用墙钟差计算耗时，保证补跑和测试可复现。
         started = now
         wall_started = datetime.now()
-        result: str | None = None
+        result: str | ScheduledAgentOutput | None = None
         error: str | None = None
         task_for_execution = self._with_execution_context(
             task, trigger=trigger, due_at=now, started_at=started
@@ -156,7 +156,7 @@ class SchedulerService:
         task_for_execution["_cancel_event"] = cancel_event
         try:
             output = await asyncio.to_thread(self.execute_callback, task_for_execution)
-            result = str(output or "")
+            result = output if isinstance(output, ScheduledAgentOutput) else str(output or "")
         except Exception as exc:
             error = str(exc)
             logger.error("Scheduled task failed %s: %s", task_id, exc)
@@ -205,10 +205,10 @@ class SchedulerService:
         trigger: str,
         started: datetime,
         ended: datetime,
-        result: str | None,
+        result: str | ScheduledAgentOutput | None,
         error: str | None,
     ) -> TaskRunResponse:
-        output = (result or "").strip()
+        output = (result.text if isinstance(result, ScheduledAgentOutput) else result or "").strip()
         record = {
             "task_id": task.get("id", ""),
             "task_name": task.get("name", ""),
@@ -218,6 +218,9 @@ class SchedulerService:
             "ended_at": ended.isoformat(),
             "duration_ms": int((ended - started).total_seconds() * 1000),
             "output_preview": output[:2000],
+            "rendered_images": [image.model_dump() for image in result.rendered_images]
+            if isinstance(result, ScheduledAgentOutput)
+            else [],
             "error": error,
         }
         if self.run_store:

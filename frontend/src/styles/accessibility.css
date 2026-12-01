@@ -9,6 +9,8 @@
 }
 
 @media (pointer: coarse) {
+  .segmented-control > button { min-height: 2.75rem; }
+
   .apple-button,
   .apple-control,
   .apple-segment,
@@ -35,30 +37,48 @@
   }
 }
 
+@media (forced-colors: active) {
+  .account-avatar-placeholder {
+    forced-color-adjust: none;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
+    transition-property: color, background-color, border-color, opacity !important;
     transition-duration: 120ms !important;
   }
 
-  .auth-fluid-shell::before,
-  .auth-fluid-shell::after,
   .ticker-line::after,
   .pulse-path,
   .watchlist-sortable-row-over {
     animation: none !important;
   }
 
+  .segment-indicator { transition: none !important; }
+
+  .header-popover {
+    transform: none !important;
+    transition: opacity 120ms ease, visibility 0s linear 120ms !important;
+  }
+
+  .header-popover[data-state="open"],
+  .navigation-glyph svg {
+    transform: none !important;
+    transition: opacity 120ms ease !important;
+  }
+
   .motion-panel,
   .page-enter,
   .motion-panel.page-enter,
   .message-bubble,
-  .apple-popover,
-  .app-navigation-popover,
-  .account-menu-popover {
+  .apple-popover {
     animation: reduced-fade-in 140ms ease both !important;
     filter: none !important;
     transform: none !important;

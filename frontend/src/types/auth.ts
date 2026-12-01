@@ -18,6 +18,7 @@ export interface AuthUser {
 export interface UserListResponse {
   users: AuthUser[];
   total: number;
+  role_names?: string[];
 }
 
 export interface UserCreateRequest {

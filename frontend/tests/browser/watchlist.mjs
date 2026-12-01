@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { build } from "esbuild";
+import { waitForChartPixels } from "./retina.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
 const assets = new URL("../../dist/assets/", import.meta.url);
 const cssName = (await readdir(assets)).find((name) => /^index-.*\.css$/.test(name));
@@ -17,6 +18,10 @@ const initialItems = [stock(1, "AAPL.US", "US", "苹果 Apple", "2.50%"), stock(
   stock(3, "NVDA.US", "US", "英伟达 Nvidia", "-1.23%"), stock(4, "700.HK", "H", "腾讯控股", "0.42%")];
 let items = [...initialItems], groups = [{ id: 1, name: "核心关注", item_ids: [1, 4] }], flowMode = "data", candleCountLimit = 1000, candleMode = "data";
 let failReorder = false;
+const sessionOpen = Date.parse("2026-11-30T09:30:00-05:00") / 1000;
+const openingPrices = [126.62, 127.49, 127.58, 128.32, 128.12, 128.89, 128.72, 128.65,
+  128.30, 128.68, 128.38, 128.04, 127.61, 128.03, 128.12, 127.98, 128.46, 128.41,
+  128.28, 127.99, 128.14, 127.82, 127.41];
 const calls = [], errors = [], failures = [];
 const origin = "http://watchlist.test";
 const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
@@ -53,6 +58,19 @@ async function route(route) {
     const close = 100 + Math.sin(i / 7) * 8 + i / 10;
     return { timestamp: 1720000000 + i * 86400, open: String(close - 1), high: String(close + 3), low: String(close - 3), close: String(close), volume: candleMode === "zero" ? "0" : String(10000 + i * 700), turnover: "1000000" };
   }) });
+  if (url.pathname === "/api/v1/market/intraday") {
+    let amount = 0, shares = 0;
+    const bars = openingPrices.map((price, i) => {
+      const volume = Math.round(60000 / (1 + i / 6));
+      amount += volume * price;
+      shares += volume;
+      return { timestamp: sessionOpen + i * 60, price: String(price), avg_price: String(amount / shares),
+        volume: String(volume), turnover: String(price * volume) };
+    });
+    const since = Number(url.searchParams.get("since"));
+    return json({ symbol: url.searchParams.get("symbol"), prev_close: "119.500", bars: bars.filter((bar) => bar.timestamp >= since),
+      session: since ? null : { time_zone: "America/New_York", periods: [{ opens_at: sessionOpen, closes_at: sessionOpen + 390 * 60 }] } });
+  }
   if (url.pathname === "/api/v1/market/capital-flow") {
     if (flowMode === "error") return json({ detail: "Fixture unavailable" }, 503);
     const lines = flowMode === "empty" ? [] : Array.from({ length: 100 }, (_, i) => ({ timestamp: 1720000000 + i * 60, inflow: String(Math.sin(i / 12) * 1e7) }));
@@ -67,11 +85,13 @@ function installCanvasProbe() {
   const begin = CanvasRenderingContext2D.prototype.beginPath;
   const move = CanvasRenderingContext2D.prototype.moveTo;
   const line = CanvasRenderingContext2D.prototype.lineTo;
+  const curve = CanvasRenderingContext2D.prototype.bezierCurveTo;
   const stroke = CanvasRenderingContext2D.prototype.stroke;
   CanvasRenderingContext2D.prototype.clearRect = function (...args) {
     this.canvas.drawnLabels = [];
     this.canvas.drawnText = [];
     this.canvas.drawnLines = [];
+    this.canvas.curveSegments = 0;
     return clear.apply(this, args);
   };
   CanvasRenderingContext2D.prototype.fillText = function (...args) {
@@ -82,6 +102,10 @@ function installCanvasProbe() {
   CanvasRenderingContext2D.prototype.beginPath = function () { this.probePath = []; return begin.call(this); };
   CanvasRenderingContext2D.prototype.moveTo = function (x, y) { this.probePath?.push({ x, y }); return move.call(this, x, y); };
   CanvasRenderingContext2D.prototype.lineTo = function (x, y) { this.probePath?.push({ x, y }); return line.call(this, x, y); };
+  CanvasRenderingContext2D.prototype.bezierCurveTo = function (...args) {
+    this.canvas.curveSegments++;
+    return curve.apply(this, args);
+  };
   CanvasRenderingContext2D.prototype.stroke = function (...args) {
     if (Math.abs(this.lineWidth - 1.35) < 1e-6 && this.probePath?.length > 1) (this.canvas.drawnLines ??= []).push({ color: this.strokeStyle, points: [...this.probePath] });
     return stroke.apply(this, args);
@@ -166,6 +190,20 @@ try {
   page = await context.newPage(); page.on("pageerror", (error) => errors.push(error.message)); page.setDefaultTimeout(8000);
   await page.goto(origin); await waitRows(4);
   await maLines([5, 10, 20]);
+  // Keep the same fractional CSS size while moving the chart between displays.
+  const chartSize = await page.addStyleTag({content: ".technical-native-chart { flex: none !important; width: 513.375px !important; height: 253.625px !important; min-height: 0 !important; }"});
+  const display = await context.newCDPSession(page);
+  try {
+    for (const density of [1, 2, 1.5, 3, 1]) {
+      await display.send("Emulation.setDeviceMetricsOverride", { ...page.viewportSize(), deviceScaleFactor: density, mobile: false });
+      // CDP changes devicePixelRatio silently. Re-evaluate media queries as an OS display change would.
+      await display.send("Emulation.setEmulatedMedia", { media: Number.isInteger(density) && density > 1 ? "screen" : "" });
+      await waitForChartPixels(page, density);
+    }
+  } finally {
+    await display.detach();
+    await chartSize.evaluate(el => el.remove());
+  }
   for (const period of [60, 120, 250]) {
     const toggle = page.getByRole("button", { name: `MA${period}`, exact: true });
     assert.equal(await toggle.getAttribute("aria-pressed"), "false", `MA${period} should be hidden by default`);
@@ -212,7 +250,12 @@ try {
   await page.getByRole("button", { name: "日K", exact: true }).click();
   assert.match(await page.getByRole("button", { name: "MA250", exact: true }).textContent(), /年线/);
   await maLines([5, 10, 20, 120, 250]);
-  await page.getByRole("button", { name: "港股", exact: true }).click(); await waitRows(1);
+  const markets = page.getByRole("group", { name: "全部市场", exact: true });
+  await markets.getByRole("button", { name: "全部市场", exact: true }).press("ArrowLeft");
+  await waitRows(1);
+  const hk = markets.getByRole("button", { name: "港股", exact: true });
+  assert.equal(await hk.getAttribute("aria-pressed"), "true");
+  assert.ok(await hk.evaluate((button) => button === document.activeElement));
   assert.equal(await page.locator(".watchlist-drag-handle").count(), 0);
   assert.equal(await page.getByRole("button", { name: "公司排序", exact: true }).count(), 0);
   await page.getByRole("tab", { name: "核心关注", exact: true }).click(); await waitRows(1);
@@ -337,8 +380,36 @@ try {
   assert.ok(portraitChart.y + portraitChart.height <= portraitChips.y + 1, "Portrait costs must be below the K-line chart");
   await page.screenshot({ path: "/tmp/stocks-chips-portrait.png" });
   await page.setViewportSize({ width: 844, height: 390 });
+  await page.getByRole("button", { name: "分时", exact: true }).click();
+  const intraday = page.locator(".technical-intraday-panel canvas");
+  await page.waitForFunction((count) => document.querySelector(".technical-intraday-panel canvas")?.curveSegments === count,
+    2 * (openingPrices.length - 1));
+  const ticks = await intraday.evaluate((el) => el.drawnText);
+  const openTick = ticks.find((tick) => tick.text === "09:30");
+  const closeTick = ticks.find((tick) => tick.text === "16:00");
+  assert.ok(openTick && closeTick && ticks.some((tick) => tick.text === "12:00"));
+  const percents = ticks.filter((tick) => tick.text.endsWith("%"));
+  assert.equal(percents.length, 3);
+  assert.ok(percents.every((tick) => parseFloat(tick.text) > 0));
+  const lastX = openTick.x + (closeTick.x - openTick.x) * (openingPrices.length - 1) / 390;
+  await intraday.hover({ position: { x: lastX, y: 45 } });
+  await page.locator(".technical-intraday-panel").getByText("+6.62%", { exact: true }).first().waitFor();
+  await intraday.hover({ position: { x: closeTick.x - 5, y: 45 } });
+  await page.locator(".technical-intraday-panel .pointer-events-none").waitFor({ state: "hidden" });
+  await intraday.screenshot({ path: "/tmp/stocks-intraday-opening.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  await intraday.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector(".technical-intraday-panel canvas");
+    return canvas.clientWidth <= 390 && canvas.drawnLabels.includes("16:00") && canvas.drawnLabels.includes("均价 127.993");
+  });
+  await intraday.screenshot({ path: "/tmp/stocks-intraday-opening-mobile.png" });
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  await page.setViewportSize({ width: 844, height: 390 });
   await page.getByRole("button", { name: "资金", exact: true }).click();
   await page.locator(".capital-flow-canvas canvas").waitFor();
+  await page.waitForFunction(() => document.querySelector(".capital-flow-canvas canvas")?.curveSegments === 99);
   for (const [width, height] of [[844, 390], [667, 375], [568, 320]]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(150);
