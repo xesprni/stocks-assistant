@@ -3,6 +3,7 @@ export const AXIS_WIDTH = 58;
 export const TIME_AXIS_HEIGHT = 22;
 
 export const MIN_VISIBLE_BARS = 36;
+export const MIN_PINCH_VISIBLE_BARS = 12;
 
 export const PANE_VERTICAL_PADDING = 6;
 

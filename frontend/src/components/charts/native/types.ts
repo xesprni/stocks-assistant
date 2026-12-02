@@ -148,15 +148,10 @@ export type ChartPoint = {
   y: number;
 };
 
-export type PointerPanMode = "direct" | "scroll";
-
 export type PinchState = {
-  leftRatio: number;
-  panMode: PointerPanMode;
-  startCenter: ChartPoint;
-  startCenterIndex: number;
-  startDistance: number;
-  startViewport: NativeChartViewport;
+  pointerIds: [number, number];
+  center: ChartPoint;
+  distance: number;
 };
 
 export interface NativeStockChartProps {

@@ -2,6 +2,46 @@ import assert from "node:assert/strict";
 import { swipe } from "./mobile-scroll.mjs";
 import { waitForChartPixels } from "./retina.mjs";
 
+async function checkPinch(canvas, cdp, x, y, tilt) {
+  const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+  const fingers = (scale, shift) => [-1, 1].map((side, id) => ({
+    id: id + 1, x: x + shift + side * 28 * scale, y: y + side * tilt * scale,
+  }));
+  const readChart = () => canvas.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const [a, b] = el.drawnLines[0].points;
+    return {
+      spacing: b.x - a.x,
+      firstDate: el.drawnLabels.find(label => /^\d\d-\d\d$/.test(label)),
+      inspectedDate: el.nextElementSibling?.textContent.match(/^\d{4}\/\d{2}\/\d{2}/)?.[0],
+      top: el.getBoundingClientRect().top,
+      pageScale: visualViewport.scale,
+    };
+  });
+  await touch("touchStart", fingers(1, 0));
+  try {
+    const start = await readChart();
+    assert.ok(start.inspectedDate, "The pinch midpoint must identify a candle");
+    for (const [scale, shift] of [[1.5, 15], [2.25, 34], [1.65, 12]]) {
+      await touch("touchMove", fingers(scale, shift));
+      const frame = await readChart();
+      assert.ok(Math.abs(frame.spacing / start.spacing - scale) < 0.02, "Candle spacing must follow both zoom directions");
+      assert.equal(frame.inspectedDate, start.inspectedDate, "The candle under a moving midpoint must stay under the fingers");
+      assert.ok(Math.abs(frame.top - start.top) < 1 && frame.pageScale === start.pageScale, "Pinching must keep the page in place");
+    }
+    const beforeLift = await readChart();
+    const [left, right] = fingers(1.65, 12);
+    await touch("touchEnd", [right]);
+    assert.equal((await readChart()).firstDate, beforeLift.firstDate, "Releasing one finger must preserve the viewport");
+    await touch("touchMove", [{ ...left, x: left.x - 32 }]);
+    const panned = await readChart();
+    assert.notEqual(panned.firstDate, beforeLift.firstDate, "The remaining finger must pan immediately");
+    assert.ok(Math.abs(panned.spacing - beforeLift.spacing) < 0.001, "One remaining finger must preserve the zoom level");
+    await touch("touchMove", [{ ...left, x: left.x - 46 }]);
+    assert.equal((await readChart()).inspectedDate, panned.inspectedDate, "The candle must follow the remaining finger");
+  } finally { await touch("touchEnd", []); }
+}
+
 export async function checkStackedIndicators(page) {
   const canvas = page.locator(".technical-native-chart canvas");
   const toggles = ["MACD", "KDJ", "RSI", "DMI", "ATR(14)", "ROC(12)"].map(name => page.getByRole("button", { name, exact: true }));
@@ -63,21 +103,13 @@ export async function checkStackedIndicators(page) {
       } finally {
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       }
-      if (width > height) {
-        const fingers = distance => [-1, 1].map((side, id) => ({ x: visible.x + side * distance, y: lastY, id }));
-        const count = await canvas.evaluate(el => el.drawnLines[0].points.length);
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(36) });
-        for (const distance of [44, 56, 72, 90]) {
-          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: fingers(distance) });
-        }
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await page.waitForFunction(count => document.querySelector(".technical-native-chart canvas").drawnLines[0].points.length < count / 1.5, count);
-        const firstDate = await canvas.evaluate(el => el.drawnLabels.find(label => /^\d\d-\d\d$/.test(label)));
-        await swipe(cdp, visible.x, lastY, 86, 0);
-        await page.waitForFunction(first => document.querySelector(".technical-native-chart canvas").drawnLabels
-          .find(label => /^\d\d-\d\d$/.test(label)) !== first, firstDate);
-        assert.equal((await visiblePlot()).offset, visible.offset, "Horizontal pan and pinch must keep the indicator in view");
-      }
+      const tilt = Math.min(14, (lastY - visible.top) / 3, (visible.bottom - lastY) / 3);
+      await checkPinch(canvas, cdp, visible.x, lastY, tilt);
+      const firstDate = await canvas.evaluate(el => el.drawnLabels.find(label => /^\d\d-\d\d$/.test(label)));
+      await swipe(cdp, visible.x, lastY, 60, 0);
+      await page.waitForFunction(first => document.querySelector(".technical-native-chart canvas").drawnLabels
+        .find(label => /^\d\d-\d\d$/.test(label)) !== first, firstDate);
+      assert.ok(Math.abs((await visiblePlot()).offset - visible.offset) < 1, "Horizontal pan must keep the indicator in view");
       for (const toggle of toggles) await toggle.tap();
       await page.waitForFunction(() => !document.querySelector(".technical-native-chart canvas").drawnLabels.includes("ROC"));
     }

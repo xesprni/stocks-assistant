@@ -3,6 +3,7 @@ import {
   CENTERED_RANGE_PADDING_RATIO,
   FLAT_VALUE_RANGE_RATIO,
   MIN_INTRADAY_GAP_RATIO,
+  MIN_PINCH_VISIBLE_BARS,
   MIN_VISIBLE_BARS,
   PANE_VERTICAL_PADDING,
   RANGE_PADDING_RATIO,
@@ -18,7 +19,6 @@ import {
   type NativeHistogramPoint,
   type NativeLinePoint,
   type PaneLayout,
-  type PointerPanMode,
 } from "@/components/charts/native/types";
 
 export function clamp(value: number, min: number, max: number) {
@@ -27,8 +27,7 @@ export function clamp(value: number, min: number, max: number) {
 
 export function normalizeViewport(viewport: NativeChartViewport, count: number): NativeChartViewport {
   if (count <= 0) return { from: 0, to: 0 };
-  const minVisible = Math.min(MIN_VISIBLE_BARS, count);
-  const visibleCount = clamp(viewport.to - viewport.from + 1, minVisible, Math.max(minVisible, count));
+  const visibleCount = clamp(viewportCount(viewport), 1, count);
   if (visibleCount >= count) return { from: 0, to: count - 1 };
   const maxFrom = count - visibleCount;
   const from = clamp(viewport.from, 0, maxFrom);
@@ -47,9 +46,24 @@ export function midpoint(a: ChartPoint, b: ChartPoint): ChartPoint {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
 
-export function panDeltaBars(deltaPixels: number, spacing: number, mode: PointerPanMode) {
-  const deltaBars = deltaPixels / Math.max(1, spacing);
-  return mode === "scroll" ? deltaBars : -deltaBars;
+export function zoomViewport(
+  layout: PaneLayout,
+  viewport: NativeChartViewport,
+  totalBars: number,
+  { startX, endX = startX, scale, input }: { startX: number; endX?: number; scale: number; input: "pinch" | "wheel" },
+): NativeChartViewport {
+  if (!totalBars) return { from: 0, to: 0 };
+  const count = viewportCount(viewport);
+  // 短历史也留出双指放大的空间，滚轮沿用原有的可见根数下限。
+  const minimum = input === "pinch"
+    ? Math.min(MIN_PINCH_VISIBLE_BARS, Math.max(2, Math.floor(totalBars / 2)))
+    : MIN_VISIBLE_BARS;
+  const nextCount = clamp(count / scale, Math.min(minimum, count), totalBars);
+  const plotRatio = (x: number) => clamp((x - layout.x) / layout.width, 0, 1);
+  // 使用绘图区边界坐标，半根 K 线的中心偏移在前后两次映射中相消。
+  const anchor = viewport.from + plotRatio(startX) * count;
+  const from = anchor - plotRatio(endX) * nextCount;
+  return normalizeViewport({ from, to: from + nextCount - 1 }, totalBars);
 }
 
 export function paddedBounds(layout: PaneLayout) {
