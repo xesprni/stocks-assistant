@@ -27,7 +27,7 @@ from app.schemas.watchlist import (
 )
 
 if TYPE_CHECKING:
-    from longbridge.openapi import QuoteContext
+    from app.core.market.quote_client import LongbridgeQuoteClient
 
 
 def _now() -> str:
@@ -71,7 +71,7 @@ class LongbridgeSearchClient:
         return self._lookup(ctx, symbols or direct, limit)
 
     def _lookup(
-        self, ctx: QuoteContext, symbols: list[str], limit: int
+        self, ctx: LongbridgeQuoteClient, symbols: list[str], limit: int
     ) -> list[WatchlistSearchResult]:
         symbols = normalize_symbols(symbols)
         if not symbols:
@@ -118,7 +118,7 @@ class LongbridgeSearchClient:
 
         return results
 
-    def _quote_context(self, settings: Any = None) -> QuoteContext:
+    def _quote_context(self, settings: Any = None) -> LongbridgeQuoteClient:
         from app.core.market.longbridge_context import get_cached_context
 
         return get_cached_context("QuoteContext", settings=settings)

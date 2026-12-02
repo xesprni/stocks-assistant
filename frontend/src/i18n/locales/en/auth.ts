@@ -3,6 +3,8 @@ export default {
   loginTitle: "Sign in to your workspace",
   setupHint: "Create the first administrator account to start using the workspace.",
   loginHint: "Access your watchlist, portfolio and research.",
+  serviceUnavailable: "Couldn’t connect to the workspace.",
+  retry: "Retry connection",
   marketClock: "Market clock",
   hongKong: "Hong Kong",
   newYork: "New York",

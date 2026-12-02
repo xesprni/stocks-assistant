@@ -28,8 +28,7 @@ from app.schemas.market import (
 
 router = APIRouter()
 
-# Longbridge Python SDK 是同步接口。纯同步 handler 由 FastAPI 自动放入线程池，
-# 避免行情网络等待阻塞主事件循环。
+# FastAPI 在线程池执行同步 service；共享行情连接通过 SDK 的异步接口等待网络。
 
 
 @router.get("/volume", response_model=MarketVolumeResponse)

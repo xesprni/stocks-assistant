@@ -16,7 +16,9 @@ from app.core.portfolio.symbols import symbol_market
 from app.schemas.watchlist import WatchlistCategory
 
 if TYPE_CHECKING:
-    from longbridge.openapi import Market, QuoteContext
+    from longbridge.openapi import Market
+
+    from app.core.market.quote_client import LongbridgeQuoteClient
 
 
 def search_text(value: str) -> str:
@@ -50,7 +52,7 @@ class _MarketDirectory:
     expires_at: float = 0
     lock: Lock = field(default_factory=Lock)
 
-    def read(self, ctx: QuoteContext, market: type[Market]) -> tuple[_ListedSecurity, ...]:
+    def read(self, ctx: LongbridgeQuoteClient, market: type[Market]) -> tuple[_ListedSecurity, ...]:
         # 整个市场有上万条记录。相同凭据、市场的并发首次搜索共用一次加载。
         with self.lock:
             if monotonic() >= self.expires_at:
@@ -82,7 +84,7 @@ def clear_security_directories() -> None:
 
 
 def matching_symbols(
-    ctx: QuoteContext,
+    ctx: LongbridgeQuoteClient,
     credentials: str,
     query: str,
     category: WatchlistCategory | None,

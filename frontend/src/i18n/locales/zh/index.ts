@@ -16,6 +16,7 @@ import memory from "./memory";
 import passwordCopy from "./passwordCopy";
 import portfolio from "./portfolio";
 import portfolioCharts from "./portfolioCharts";
+import priceAlerts from "./priceAlerts";
 import scheduler from "./scheduler";
 import securityCopy from "./securityCopy";
 import settings from "./settings";
@@ -62,6 +63,7 @@ export const zh = {
   scheduler,
   users,
   portfolioCharts,
+  priceAlerts,
   ui: {
     nav: ui_nav,
     groups: ui_groups,

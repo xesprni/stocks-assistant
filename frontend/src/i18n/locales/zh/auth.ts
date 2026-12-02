@@ -3,6 +3,8 @@ export default {
   loginTitle: "登录投研工作台",
   setupHint: "创建首个管理员账号，开始使用工作台。",
   loginHint: "使用你的账号查看自选、持仓和研究记录。",
+  serviceUnavailable: "暂时无法连接工作台。",
+  retry: "重试连接",
   marketClock: "市场时钟",
   hongKong: "香港",
   newYork: "纽约",

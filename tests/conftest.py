@@ -20,6 +20,15 @@ def isolated_portfolio_snapshot_scheduler(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(deps, "get_portfolio_snapshot_scheduler", factory)
 
 
+@pytest.fixture(autouse=True)
+def isolated_price_alert_monitor(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import deps
+
+    # 常规 lifespan 测试不连接长桥和手机推送，提醒用例显式注入替身。
+    monkeypatch.setattr(deps, "_poll_price_alerts", lambda stop: None)
+    monkeypatch.setattr(deps, "_dispatch_price_alerts", lambda stop: None)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def isolated_application_defaults(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     sandbox = tmp_path_factory.mktemp("application")

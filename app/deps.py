@@ -568,6 +568,51 @@ def get_portfolio_snapshot_scheduler():
     return PortfolioSnapshotScheduler(_capture_portfolio_snapshots)
 
 
+def get_price_alert_service():
+    from app.core.app_store import get_app_store
+    from app.core.orm.repositories.price_alerts import PriceAlertRepository
+    from app.core.price_alerts.service import PriceAlertService
+
+    store = get_app_store()
+    return PriceAlertService(
+        PriceAlertRepository(store.session_factory, store.config.cipher), get_market_service
+    )
+
+
+def _poll_price_alerts(stop: Event) -> None:
+    get_price_alert_service().monitor_prices(stop)
+
+
+def _dispatch_price_alerts(stop: Event) -> None:
+    get_price_alert_service().deliver_pending(stop)
+
+
+@lru_cache
+def get_price_alert_monitor():
+    from app.constants.price_alerts import ALERT_POLL_SECONDS, PUSH_TIMEOUT_SECONDS
+    from app.core.polling import PollingWorker
+
+    return PollingWorker(
+        _poll_price_alerts,
+        ALERT_POLL_SECONDS,
+        PUSH_TIMEOUT_SECONDS,
+        "stocks-assistant.price_alerts.monitor",
+    )
+
+
+@lru_cache
+def get_price_alert_dispatcher():
+    from app.constants.price_alerts import PUSH_DISPATCH_INTERVAL_SECONDS, PUSH_TIMEOUT_SECONDS
+    from app.core.polling import PollingWorker
+
+    return PollingWorker(
+        _dispatch_price_alerts,
+        PUSH_DISPATCH_INTERVAL_SECONDS,
+        PUSH_TIMEOUT_SECONDS,
+        "stocks-assistant.price_alerts.dispatcher",
+    )
+
+
 @lru_cache
 def get_fundamental_service():
     """获取长桥基本面服务单例。"""

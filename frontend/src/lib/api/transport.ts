@@ -79,10 +79,21 @@ async function refreshBrowserSession(token: string, signal: AbortSignal) {
   return withBrowserAuthLock(rotate, signal);
 }
 
-let bootstrap: Promise<AuthTokenResponse> | undefined;
-export function resumeBrowserSession() {
-  bootstrap ??= refreshBrowserSession(authSession.refreshToken, authSession.signal).finally(() => { bootstrap = undefined; });
-  return bootstrap;
+let bootstrap: { generation: number; promise: Promise<AuthTokenResponse> } | undefined;
+export function resumeBrowserSession(signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const generation = authSession.generation;
+  if (bootstrap?.generation !== generation) {
+    // 刷新会消费旧 cookie。界面可以停止等待，已发出的轮换仍须接收替代 cookie。
+    const promise = refreshBrowserSession(authSession.refreshToken, authSession.signal).then(tokens => {
+      authSession.assertCurrent(generation);
+      return tokens;
+    }).finally(() => {
+      if (bootstrap?.promise === promise) bootstrap = undefined;
+    });
+    bootstrap = { generation, promise };
+  }
+  return signal ? waitWithSignal(bootstrap.promise, signal) : bootstrap.promise;
 }
 
 export const authSession = new AuthSessionManager({
@@ -168,14 +179,31 @@ export function authHeaders(init?: RequestInit) {
   return headers;
 }
 
+export function linkSessionSignal(signal?: AbortSignal | null) {
+  const session = authSession.signal;
+  const noop = () => {};
+  if (!signal || session.aborted || signal === session) return { signal: session, release: noop };
+  if (signal.aborted) return { signal, release: noop };
+  if (typeof AbortSignal.any === "function") return { signal: AbortSignal.any([signal, session]), release: noop };
+  // 支持 Web Push 的早期 iOS 尚无 AbortSignal.any；请求结束时释放会话监听器。
+  const combined = new AbortController();
+  const release = () => {
+    signal.removeEventListener("abort", abort);
+    session.removeEventListener("abort", abort);
+  };
+  const abort = (e: Event) => { release(); combined.abort((e.target as AbortSignal).reason); };
+  signal.addEventListener("abort", abort);
+  session.addEventListener("abort", abort);
+  return { signal: combined.signal, release };
+}
+
 export function sessionSignal(signal?: AbortSignal | null) {
-  return signal ? AbortSignal.any([signal, authSession.signal]) : authSession.signal;
+  return linkSessionSignal(signal).signal;
 }
 
 /** Shared authentication boundary for JSON, blobs and both streaming protocols. */
-export async function authenticatedFetch(path: string, init?: RequestInit, generation = authSession.generation): Promise<Response> {
+export async function authenticatedFetch(path: string, init?: RequestInit, generation = authSession.generation, signal = sessionSignal(init?.signal)): Promise<Response> {
   authSession.assertCurrent(generation);
-  const signal = sessionSignal(init?.signal);
   const issuesCookie = init?.method === "POST" &&
     (path === "/api/v1/auth/login" || path === "/api/v1/auth/dev-login" || path === "/api/v1/auth/setup");
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -230,8 +258,9 @@ export async function request<T>(path: string, init?: RequestInit, responseType:
     const existing = inflightGetRequests.get(key);
     if (existing) return existing as Promise<T>;
   }
+  const linked = linkSessionSignal(init?.signal);
   const run = async () => {
-    const response = await authenticatedFetch(path, init, generation);
+    const response = await authenticatedFetch(path, init, generation, linked.signal);
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       throw new ApiHttpError(response.status, apiErrorDetail(body, response.statusText || "Request failed"));
@@ -242,6 +271,7 @@ export async function request<T>(path: string, init?: RequestInit, responseType:
     return value as T;
   };
   const promise = run().finally(() => {
+    linked.release();
     if (inflightGetRequests.get(key) === promise) inflightGetRequests.delete(key);
   });
   if (deduplicate) inflightGetRequests.set(key, promise);

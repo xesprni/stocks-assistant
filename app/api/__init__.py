@@ -30,6 +30,7 @@ from app.api.mcp import router as mcp_router
 from app.api.memory import router as memory_router
 from app.api.news import router as news_router
 from app.api.portfolio import router as portfolio_router
+from app.api.price_alerts import router as price_alerts_router
 from app.api.roles import router as roles_router
 from app.api.scheduler import router as scheduler_router
 from app.api.skills import router as skills_router
@@ -50,6 +51,7 @@ router.include_router(tools_router, prefix="/tools", tags=["tools"])
 router.include_router(scheduler_router, prefix="/scheduler", tags=["scheduler"])
 router.include_router(config_router, prefix="/config", tags=["config"])
 router.include_router(watchlist_router, prefix="/watchlist", tags=["watchlist"])
+router.include_router(price_alerts_router, prefix="/price-alerts", tags=["price-alerts"])
 router.include_router(portfolio_router, prefix="/portfolio", tags=["portfolio"])
 router.include_router(market_router, prefix="/market", tags=["market"])
 router.include_router(dashboard_router, prefix="/dashboard", tags=["dashboard"])

@@ -1,10 +1,11 @@
 import { closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent, type UniqueIdentifier } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { FileText, Folder, GripVertical, Loader2, Plus, Search, Star, Trash2, X } from "lucide-react";
+import { Bell, FileText, Folder, GripVertical, Loader2, Plus, Search, Star, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 
 import { SideDrawer } from "@/components/common/SideDrawer";
+import { PriceAlertsDrawer } from "@/components/price-alerts/PriceAlertsDrawer";
 import { useToast } from "@/components/common/Toast";
 import TechnicalAnalysis from "@/components/TechnicalAnalysis";
 import { Badge } from "@/components/ui/badge";
@@ -19,7 +20,7 @@ import { SessionQuotes } from "@/components/charts/SessionQuotes";
 import { useWatchlistController } from "@/hooks/useWatchlistController";
 import { useWatchlistGroups } from "@/hooks/useWatchlistGroups";
 import type { AppLanguage } from "@/i18n";
-import { formatTemplate, i18n } from "@/i18n";
+import { formatTemplate, getMessages, i18n } from "@/i18n";
 import { searchWatchlist } from "@/lib/api";
 import { applyEntityOrder } from "@/lib/optimistic-list";
 import { usePageViewState } from "@/lib/page-view";
@@ -248,9 +249,10 @@ function RowActions({
   );
 }
 
-export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolChange, onOpenFinancials }: {
+export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolChange, onOpenFinancials, canViewPriceAlerts = false, canEditPriceAlerts = false }: {
   language: AppLanguage; selectedSymbol?: string; onSelectedSymbolChange?: (symbol: string) => void;
   onOpenFinancials: (symbol: string) => void;
+  canViewPriceAlerts?: boolean; canEditPriceAlerts?: boolean;
 }) {
   const common = i18n[language].common, copy = i18n[language].watchlist;
   const [category, setCategory] = usePageViewState<WatchlistMarket>("watchlistMarket", () =>
@@ -262,6 +264,7 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
   const [group, setGroup] = usePageViewState<WatchlistGroupFilter>("watchlistGroup", "all");
   const [localQuery, setLocalQuery] = usePageViewState<string>("watchlistQuery", "");
   const [groupsOpen, setGroupsOpen] = useState(false);
+  const [alertsOpen, setAlertsOpen] = useState(() => new URLSearchParams(window.location.search).get("price-alerts") === "1");
   const [addOpen, setAddOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<WatchlistSearchResult[] | null>(null);
@@ -389,6 +392,7 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
             <Switch id={editToggleId} checked={editing} disabled={isLoading || mutating || activeDragId != null} onCheckedChange={(checked) => void toggleEditing(checked)} aria-label={copy.editMode} />
           </div>
           <Button size="sm" variant="ghost" disabled={groupState.loading || savingOrder} onClick={() => setGroupsOpen(true)}><Folder className="size-4" />{copy.manageGroups}</Button>
+          {canViewPriceAlerts && <Button size="sm" variant="outline" onClick={() => setAlertsOpen(true)}><Bell className="size-4" />{getMessages(language).priceAlerts.title}</Button>}
           <Button size="sm" disabled={savingOrder} onClick={() => { setQuery(""); setAddOpen(true); }}><Plus className="size-4" />{copy.addCompany}</Button>
         </div>
       </div>
@@ -458,6 +462,8 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
       </SideDrawer>
       {groupsOpen && <WatchlistGroupsDrawer open onClose={() => setGroupsOpen(false)} language={language} items={items}
         groups={groupState.groups} controller={groupState.controller} saving={groupState.saving} initialGroup={typeof group === "number" ? group : undefined} />}
+      {alertsOpen && canViewPriceAlerts && <PriceAlertsDrawer initialSymbol={activeSymbol} items={items} editable={canEditPriceAlerts}
+        language={language} onClose={() => setAlertsOpen(false)} />}
     </section>
   );
 }

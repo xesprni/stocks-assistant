@@ -17,3 +17,4 @@ export { createUser, listRoles, listUsers, savePagePermission, saveRole, updateU
 export { addWatchlistItem, deleteWatchlistGroup, deleteWatchlistItem, getWatchlistOverview, listWatchlist, listWatchlistGroups, reorderWatchlist, saveWatchlistGroup, searchWatchlist, setWatchlistGroupMembers } from "@/lib/api/watchlist";
 
 export * from "./api/earnings";
+export * from "./api/price-alerts";

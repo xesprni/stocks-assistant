@@ -1,6 +1,7 @@
 """应用退出的资源编排，覆盖运行期间才启用的依赖。"""
 
 import asyncio
+from contextlib import AsyncExitStack
 
 
 async def shutdown_runtime() -> None:
@@ -10,10 +11,16 @@ async def shutdown_runtime() -> None:
 
     try:
         try:
-            if deps.get_portfolio_snapshot_scheduler.cache_info().currsize:
-                await deps.get_portfolio_snapshot_scheduler().stop()
+            async with AsyncExitStack() as closing:
+                for factory in (
+                    deps.get_portfolio_snapshot_scheduler,
+                    deps.get_price_alert_dispatcher,
+                    deps.get_price_alert_monitor,
+                ):
+                    closing.callback(factory.cache_clear)
+                    if factory.cache_info().currsize:
+                        closing.push_async_callback(factory().stop)
         finally:
-            deps.get_portfolio_snapshot_scheduler.cache_clear()
             deps.get_portfolio_snapshot_service.cache_clear()
             await asyncio.to_thread(chat_runs.close)
     finally:

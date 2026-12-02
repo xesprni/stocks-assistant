@@ -1,5 +1,6 @@
 // Real chart/layout regression with deterministic local fixtures; no live account or network.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { build } from "esbuild";
 import { waitForChartPixels } from "./retina.mjs";
@@ -24,7 +25,7 @@ const openingPrices = [126.62, 127.49, 127.58, 128.32, 128.12, 128.89, 128.72, 1
   128.30, 128.68, 128.38, 128.04, 127.61, 128.03, 128.12, 127.98, 128.46, 128.41,
   128.28, 127.99, 128.14, 127.82, 127.41];
 const calls = [], errors = [], failures = [];
-const origin = "http://watchlist.test";
+const origin = "https://watchlist.test";
 const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, timezoneId: "Asia/Hong_Kong" });
 async function route(route) {
@@ -235,6 +236,74 @@ async function checkMobileMAs(mobile) {
 try {
   page = await context.newPage(); page.on("pageerror", (error) => errors.push(error.message)); page.setDefaultTimeout(8000);
   await page.goto(origin); await waitRows(4);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => {
+    let subscription = null;
+    window.pushGestures = [];
+    const registration = { pushManager: {
+      getSubscription: async () => subscription,
+      subscribe: async (options) => {
+        window.pushGestures.push(navigator.userActivation.isActive && options.userVisibleOnly);
+        const endpoint = "https://web.push.apple.com/fixture";
+        subscription = { endpoint, options, toJSON: () => ({ endpoint, keys: { p256dh: "fixture", auth: "fixture" } }),
+          unsubscribe: async () => { subscription = null; return true; } };
+        return subscription;
+      },
+    } };
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: {
+      register: async () => registration, ready: Promise.resolve(registration),
+    } });
+    Object.defineProperty(window, "Notification", { configurable: true, value: { permission: "default" } });
+    if (!("PushManager" in window)) Object.defineProperty(window, "PushManager", { configurable: true, value: class {} });
+  });
+  const alertState = { rules: [], device_count: 0, device_fingerprint: null,
+    public_key: Buffer.alloc(65).toString("base64url"), poll_seconds: 30 };
+  const writes = [], deviceActions = [];
+  await page.route("**/api/v1/price-alerts**", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith("/device/test")) {
+      deviceActions.push("test");
+    } else if (path.endsWith("/device")) {
+      deviceActions.push(req.method());
+      alertState.device_count = req.method() === "PUT" ? 1 : 0;
+      alertState.device_fingerprint = alertState.device_count ? createHash("sha256").update(req.postDataJSON().endpoint).digest("hex") : null;
+    } else if (req.method() === "PUT") {
+      const body = req.postDataJSON();
+      writes.push(body);
+      alertState.rules = [["target", body.target_price], ["stop_loss", body.stop_loss_price]].map(([kind, price], i) => ({
+        id: i + 1, symbol: body.symbol, kind, price, quote_at: null, triggered_price: null, quote_error: false, push_state: null,
+      }));
+    } else if (req.method() === "DELETE") {
+      alertState.rules = alertState.rules.filter((r) => !path.endsWith("/" + r.id));
+    }
+    await route.fulfill({ json: alertState });
+  });
+  await page.getByRole("button", { name: "股价提醒", exact: true }).click();
+  const alertDrawer = page.getByRole("dialog", { name: "股价提醒" });
+  await alertDrawer.getByText("还没有股价提醒。").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.pushGestures), []);
+  await alertDrawer.getByRole("button", { name: "开启本机通知" }).click();
+  await alertDrawer.getByText("本机已开启通知", { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.pushGestures), [true]);
+  await alertDrawer.getByRole("button", { name: "发送测试通知" }).click();
+  await alertDrawer.getByText("推送服务已接收，请查看本机通知中心。").waitFor();
+  await alertDrawer.getByRole("button", { name: "关闭本机通知" }).click();
+  await alertDrawer.getByRole("button", { name: "开启本机通知" }).waitFor();
+  assert.deepEqual(deviceActions, ["PUT", "test", "DELETE"]);
+  await alertDrawer.getByLabel("股票代码").fill("AAPL.US");
+  await alertDrawer.getByLabel("目标价 ≥").fill("215.50");
+  await alertDrawer.getByLabel("止损价 ≤").fill("180");
+  await alertDrawer.getByRole("button", { name: "保存提醒" }).click();
+  await alertDrawer.getByText("目标价 ≥ 215.50", { exact: true }).waitFor();
+  assert.ok(await alertDrawer.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await page.screenshot({ path: "/tmp/stocks-price-alerts-mobile.png" });
+  assert.deepEqual(writes, [{ symbol: "AAPL.US", target_price: "215.50", stop_loss_price: "180" }]);
+  await alertDrawer.getByRole("button", { name: /删除 AAPL.US 的止损价/ }).click();
+  await alertDrawer.getByText("止损价 ≤ 180", { exact: true }).waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+  await alertDrawer.waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await maLines([5, 10, 20]);
   const dailyCanvas = page.locator(".technical-native-chart canvas");
   const historyCalls = () => calls.filter((call) => call.path.endsWith("/intraday/history"));

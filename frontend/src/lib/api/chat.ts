@@ -1,4 +1,4 @@
-import { apiErrorDetail, authenticatedFetch, request, sessionSignal } from "@/lib/api/transport";
+import { apiErrorDetail, authenticatedFetch, request, linkSessionSignal } from "@/lib/api/transport";
 import { ChatStreamHttpError, consumeChatStream } from "@/lib/chat-stream";
 import { parseRenderedImages } from "@/lib/rendered-images";
 import type {
@@ -90,7 +90,7 @@ export async function streamChat(
   thinkingEnabled = false,
   requestId: string = crypto.randomUUID(),
 ) {
-  signal = sessionSignal(signal);
+  const linked = linkSessionSignal(signal);
   // 首帧前掉线也复用同一 request_id，不重复添加消息或执行工具。
   const startedAt = Date.now();
   let runId: string | undefined;
@@ -120,20 +120,20 @@ export async function streamChat(
       if (event.run_id) runId = event.run_id;
       onEvent(event);
     },
-    signal,
-  });
+    signal: linked.signal,
+  }).finally(linked.release);
 }
 
 export function resumeChatStream(runId: string, onEvent: (event: ChatStreamEvent) => void, signal?: AbortSignal) {
-  signal = sessionSignal(signal);
+  const linked = linkSessionSignal(signal);
   return consumeChatStream({
     connect: (afterEventId, connectionSignal) => fetchChatStream(
       `/api/v1/agent/runs/${encodeURIComponent(runId)}/stream?after_event_id=${afterEventId}`,
       { signal: connectionSignal },
     ),
     onEvent,
-    signal,
-  });
+    signal: linked.signal,
+  }).finally(linked.release);
 }
 
 export function cancelChatRun(runId: string) {

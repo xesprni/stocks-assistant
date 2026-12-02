@@ -1,3 +1,4 @@
+import asyncio
 import os
 import tempfile
 import threading
@@ -6,7 +7,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.core.market import longbridge_context
 from app.core.watchlist.service import LongbridgeUnavailableError
@@ -48,13 +49,7 @@ class LongbridgeContextCacheTest(unittest.TestCase):
     def test_concurrent_cache_miss_creates_one_context(self):
         with (
             patch.object(longbridge_context, "longbridge_config", return_value=object()),
-            patch.multiple(
-                "longbridge.openapi",
-                QuoteContext=SlowFakeContext,
-                MarketContext=SlowFakeContext,
-                FundamentalContext=SlowFakeContext,
-                ContentContext=SlowFakeContext,
-            ),
+            patch.object(longbridge_context, "LongbridgeQuoteClient", SlowFakeContext),
             ThreadPoolExecutor(max_workers=8) as executor,
         ):
             contexts = list(
@@ -72,7 +67,7 @@ class LongbridgeContextCacheTest(unittest.TestCase):
         chinese = SimpleNamespace(**vars(self.settings), app_language="zh")
         with (
             patch.object(longbridge_context, "longbridge_config", return_value=object()) as config,
-            patch("longbridge.openapi.QuoteContext", SlowFakeContext),
+            patch.object(longbridge_context, "LongbridgeQuoteClient", SlowFakeContext),
             ThreadPoolExecutor(max_workers=8) as executor,
         ):
             contexts = list(
@@ -92,6 +87,41 @@ class LongbridgeContextCacheTest(unittest.TestCase):
             longbridge_context.credential_signature(english),
             longbridge_context.credential_signature(chinese),
         )
+
+    def test_slow_quote_is_cancelled_without_blocking_concurrent_reads(self):
+        from longbridge.openapi import AsyncQuoteContext
+
+        started = threading.Event()
+        cancelled = threading.Event()
+
+        async def stalled(symbol):
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+
+        sdk = MagicMock(spec=AsyncQuoteContext)
+        sdk.intraday = AsyncMock(side_effect=stalled)
+        sdk.quote = AsyncMock(return_value=["quote"])
+        with (
+            patch("longbridge.openapi.AsyncQuoteContext") as factory,
+            patch("app.core.market.quote_client.QUOTE_REQUEST_TIMEOUT_SECONDS", 1),
+            ThreadPoolExecutor(max_workers=1) as executor,
+        ):
+            factory.create.return_value = sdk
+            client = longbridge_context.get_cached_context("QuoteContext", self.settings)
+            pending = executor.submit(client.intraday, "700.HK")
+            self.assertTrue(started.wait(timeout=2))
+            self.assertEqual(["quote"], client.quote(["700.HK"]))
+            self.assertFalse(pending.done())
+            with self.assertRaisesRegex(LongbridgeUnavailableError, "timed out"):
+                pending.result(timeout=2)
+            self.assertTrue(cancelled.is_set())
+            sdk.intraday.side_effect = None
+            sdk.intraday.return_value = []
+            self.assertEqual([], client.intraday("700.HK"))
+            factory.create.assert_called_once()
 
     def test_http_contexts_are_isolated_by_language_and_reused(self):
         english = SimpleNamespace(**vars(self.settings), app_language="en")

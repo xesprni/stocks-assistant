@@ -14,8 +14,8 @@ export function checkHealth() {
   return request<{ status: string }>("/api/v1/health");
 }
 
-export function getSetupStatus() {
-  return request<SetupStatusResponse>("/api/v1/auth/setup/status");
+export function getSetupStatus(signal?: AbortSignal) {
+  return request<SetupStatusResponse>("/api/v1/auth/setup/status", { signal });
 }
 
 export function setupAdmin(payload: { username: string; password: string; display_name?: string }) {
@@ -32,14 +32,15 @@ export function login(payload: { username: string; password: string; two_factor_
   });
 }
 
-export function devLogin() {
+export function devLogin(signal?: AbortSignal) {
   return request<AuthTokenResponse>("/api/v1/auth/dev-login", {
     method: "POST",
+    signal,
   });
 }
 
-export function getMe() {
-  return request<AuthUser>("/api/v1/auth/me");
+export function getMe(signal?: AbortSignal) {
+  return request<AuthUser>("/api/v1/auth/me", { signal });
 }
 
 export function updateOwnProfile(payload: UserProfileUpdateRequest) {
@@ -97,18 +98,18 @@ export function deleteLoginRecord(deviceId: string, recordId: string, userId?: s
   );
 }
 
-function revokeBrowserCookie(token: string, headers: Headers, retry: boolean) {
+function revokeBrowserCookie(token: string, headers: Headers, retry: boolean, signal?: AbortSignal) {
   return withBrowserAuthLock(async () => {
     if (retry && !browserLogoutPending()) return;
     const response = await fetch(`${API_BASE}/api/v1/auth/logout`, {
-      method: "POST", credentials: "include", headers, body: JSON.stringify({ refresh_token: token }),
+      method: "POST", credentials: "include", headers, signal, body: JSON.stringify({ refresh_token: token }),
     });
     if (response.ok) finishBrowserLogout();
-  }).catch(() => undefined);
+  }, signal).catch(() => undefined);
 }
 
-export function retryBrowserLogout() {
-  return revokeBrowserCookie("", authHeaders(), true);
+export function retryBrowserLogout(signal?: AbortSignal) {
+  return revokeBrowserCookie("", authHeaders(), true, signal);
 }
 
 export async function logout() {

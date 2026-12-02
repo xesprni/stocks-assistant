@@ -70,7 +70,7 @@ export class AuthSessionManager {
   }
 
   resolveRecovery() { this.recovery?.resolve(); }
-  rejectRecovery(message = "Authentication required") { this.recovery?.reject(new Error(message)); }
+  rejectRecovery(message = "Authentication required") { this.recovery?.reject(new AuthExpiredError(message)); }
 
   private recover(message: string): Promise<void> {
     if (!this.recovery) {

@@ -10,7 +10,7 @@ from app.core.orm.base import AppBase, PortfolioBase, SessionBase, WatchlistBase
 
 
 def init_app_schema(engine: Engine) -> None:
-    from app.core.orm.models import app  # noqa: F401
+    from app.core.orm.models import app, price_alerts  # noqa: F401
 
     AppBase.metadata.create_all(engine)
     with engine.begin() as conn:

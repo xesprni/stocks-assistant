@@ -428,6 +428,42 @@ async function checkInterruptedLogout() {
   }
 }
 
+async function checkStartupRecovery() {
+  for (const path of ["/api/v1/auth/setup/status", "/api/v1/auth/refresh"]) {
+    const profile = await browser.newContext();
+    try {
+      await profile.addCookies([{ name: "stocks_refresh", value: "fixture", domain: new URL(origin).hostname,
+        path: "/api/v1/auth", httpOnly: true, sameSite: "Strict" }]);
+      await profile.route("**/*", routeFixture);
+      const tab = await profile.newPage();
+      await tab.clock.install();
+      let attempts = 0;
+      let pendingRotation;
+      await tab.route(`**${path}`, (route) => {
+        attempts += 1;
+        if (attempts > 1) return route.fallback();
+        if (path.endsWith("/refresh")) pendingRotation = route;
+      });
+      const pending = tab.waitForRequest(request => new URL(request.url()).pathname === path);
+      await tab.goto(origin + "/settings");
+      await pending;
+      await tab.clock.fastForward(15_000);
+      const retry = tab.getByRole("button", { name: "重试连接" });
+      await retry.waitFor();
+      assert.equal(await tab.locator('input[name="password"]').count(), 0);
+      const nextStatus = tab.waitForResponse(response => response.url().endsWith("/auth/setup/status"));
+      await retry.click();
+      await nextStatus;
+      // 已发出的刷新可能已轮换 cookie；重试应继续等同一个响应。
+      if (pendingRotation) await pendingRotation.fallback();
+      await tab.getByRole("tab", { name: "偏好与能力", exact: true }).waitFor();
+      assert.equal(attempts, pendingRotation ? 1 : 2);
+    } finally {
+      await profile.close();
+    }
+  }
+}
+
 async function checkThemeAccounts() {
   // A new browser profile has no theme storage, but restores the same account preference.
   const fresh = await browser.newContext();
@@ -529,6 +565,7 @@ async function checkWorkspace() {
   console.log("PASS: backend closing snapshots, quote failures and legacy browser isolation; market autosave, tab/page navigation and reload persistence, ninth index, manual/automatic save toasts; company chart/position/news/financials, navigation, knowledge, scheduler, settings and general AI chat; theme colors, contrast, keyboard selection, persistence, mobile layout and fallback; locale switching and persistence; no retired feature requests or page errors.");
 }
 try {
+  await checkStartupRecovery();
   await checkMarketTurnover(browser, { origin, routeFixture });
   await checkWatchlistDetail(browser, { origin, routeFixture });
   await checkMarketTemperature(browser, { origin, routeFixture });

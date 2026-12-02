@@ -24,9 +24,10 @@ from app.core.market.longbridge_context import create_http_client
 from app.schemas.earnings import EarningsOptionChain, EarningsOptionContract
 
 if TYPE_CHECKING:
-    from longbridge.openapi import OptionChainContract, OptionQuote, QuoteContext
+    from longbridge.openapi import OptionChainContract, OptionQuote
 
     from app.config import Settings
+    from app.core.market.quote_client import LongbridgeQuoteClient
 
 
 @dataclass
@@ -92,7 +93,7 @@ def _pair_contracts(
 
 
 def fetch_option_strikes(
-    ctx: "QuoteContext", symbol: str, expiry: date, settings: "Settings | None" = None
+    ctx: "LongbridgeQuoteClient", symbol: str, expiry: date, settings: "Settings | None" = None
 ) -> list[OptionStrike]:
     try:
         contracts = ctx.option_chain_info_by_date(symbol, expiry, standard_only=True)
@@ -120,7 +121,7 @@ def fetch_option_strikes(
     return pair_option_contracts(contracts, expiry)
 
 
-def fetch_option_quotes(ctx: "QuoteContext", symbols: list[str]) -> list["OptionQuote"]:
+def fetch_option_quotes(ctx: "LongbridgeQuoteClient", symbols: list[str]) -> list["OptionQuote"]:
     for attempt in range(RADAR_OPTION_QUOTE_ATTEMPTS):
         try:
             return ctx.option_quote(symbols)

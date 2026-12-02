@@ -20,11 +20,14 @@ import {
   updateOwnProfile,
 } from "@/lib/api";
 import { retryBrowserLogout } from "@/lib/api/auth";
-import { browserLogoutPending, resumeBrowserSession } from "@/lib/api/transport";
+import { ApiHttpError, browserLogoutPending, resumeBrowserSession } from "@/lib/api/transport";
+import { AuthExpiredError } from "@/lib/auth-session";
 import type { AuthUser } from "@/types/app";
 
 type AuthState = {
   loading: boolean;
+  startupFailed: boolean;
+  retryStartup: () => void;
   reauthRequired: boolean;
   reauthMessage: string;
   setupRequired: boolean;
@@ -41,10 +44,12 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null);
 const DEVICE_HEARTBEAT_INTERVAL_MS = 60_000;
+const AUTH_STARTUP_TIMEOUT_MS = 12_000;
 const DEV_AUTH_ENABLED = import.meta.env.DEV && import.meta.env.VITE_DEV_AUTH_BYPASS === "true";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [loading, setLoading] = useState(true);
+  const [startup, setStartup] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [attempt, setAttempt] = useState(0);
   const [reauthRequired, setReauthRequired] = useState(false);
   const [reauthMessage, setReauthMessage] = useState("");
   const [setupRequired, setSetupRequired] = useState(false);
@@ -57,17 +62,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    // 状态检查、等待跨标签页的锁和会话恢复共用一次启动期限。
+    const timer = window.setTimeout(() => controller.abort(), AUTH_STARTUP_TIMEOUT_MS);
     async function load() {
-      setLoading(true);
+      let outcome: "ready" | "unavailable" = "ready";
       try {
-        const setup = await getSetupStatus();
+        const setup = await getSetupStatus(signal);
         if (!mounted) return;
         if (browserLogoutPending()) {
           setSetupRequired(setup.setup_required);
-          await retryBrowserLogout();
+          await retryBrowserLogout(signal);
           return;
         }
-        const devTokens = DEV_AUTH_ENABLED ? await devLogin().catch(() => null) : null;
+        const devTokens = DEV_AUTH_ENABLED ? await devLogin(signal).catch(() => null) : null;
+        signal.throwIfAborted();
         if (!mounted) return;
         if (devTokens) {
           setAuthTokens(devTokens);
@@ -83,7 +93,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (setup.browser_session || getStoredRefreshToken()) {
-          const tokens = await resumeBrowserSession().catch(() => null);
+          const tokens = await resumeBrowserSession(signal).catch((error: unknown) => {
+            if (error instanceof AuthExpiredError) return null;
+            throw error;
+          });
           if (!mounted) return;
           if (tokens) {
             setAuthTokens(tokens);
@@ -92,22 +105,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
         if (getStoredAccessToken()) {
-          const me = await getMe();
+          const me = await getMe(signal);
           if (mounted) setUser(me);
         }
-      } catch {
-        if (mounted) {
-          setUser(null);
+      } catch (error) {
+        if (mounted) setUser(null);
+        if (!(error instanceof AuthExpiredError) &&
+            !(error instanceof ApiHttpError && (error.status === 401 || error.status === 403))) {
+          outcome = "unavailable";
         }
       } finally {
-        if (mounted) setLoading(false);
+        window.clearTimeout(timer);
+        if (mounted) setStartup(outcome);
       }
     }
     load();
     return () => {
       mounted = false;
+      window.clearTimeout(timer);
+      controller.abort();
     };
-  }, []);
+  }, [attempt]);
 
   useEffect(() => addAuthExpiredListener((message) => {
     if (userRef.current) {
@@ -149,7 +167,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const permissions = useMemo(() => new Set(user?.permissions ?? []), [user?.permissions]);
 
   const value = useMemo<AuthState>(() => ({
-    loading,
+    loading: startup === "loading",
+    startupFailed: startup === "unavailable",
+    retryStartup() {
+      setStartup("loading");
+      setAttempt((previous) => previous + 1);
+    },
     reauthRequired,
     reauthMessage,
     setupRequired,
@@ -210,7 +233,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     can(permission: string) {
       return permissions.has("*") || permissions.has(permission);
     },
-  }), [loading, permissions, reauthMessage, reauthRequired, setupRequired, user]);
+  }), [startup, permissions, reauthMessage, reauthRequired, setupRequired, user]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

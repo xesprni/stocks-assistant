@@ -16,6 +16,7 @@ from app.constants.longbridge import (
     _CONTEXT_CLASSES as _CONTEXT_CLASSES,
 )
 from app.core.market.errors import LongbridgeUnavailableError
+from app.core.market.quote_client import LongbridgeQuoteClient
 
 if TYPE_CHECKING:
     from longbridge.openapi import HttpClient
@@ -188,13 +189,12 @@ def get_cached_context(context_type: str, settings: Any = None):
                 ContentContext,
                 FundamentalContext,
                 MarketContext,
-                QuoteContext,
             )
         except ImportError as exc:
             raise LongbridgeUnavailableError("Longbridge SDK is not installed") from exc
 
         cls_map = {
-            "QuoteContext": QuoteContext,
+            "QuoteContext": LongbridgeQuoteClient,
             "MarketContext": MarketContext,
             "FundamentalContext": FundamentalContext,
             "ContentContext": ContentContext,

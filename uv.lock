@@ -412,6 +412,15 @@ wheels = [
 ]
 
 [[package]]
+name = "http-ece"
+version = "1.2.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7c/af/249d1576653b69c20b9ac30e284b63bd94af6a175d72d87813235caf2482/http_ece-1.2.1.tar.gz", hash = "sha256:8c6ab23116bbf6affda894acfd5f2ca0fb8facbcbb72121c11c75c33e7ce8cff", size = 8830, upload-time = "2024-08-08T00:10:47.301Z" }
+
+[[package]]
 name = "httpcore"
 version = "1.0.9"
 source = { registry = "https://pypi.org/simple" }
@@ -1381,9 +1390,11 @@ name = "stocks-assistant"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "croniter" },
     { name = "cryptography" },
     { name = "fastapi" },
+    { name = "http-ece" },
     { name = "httpx" },
     { name = "longbridge" },
     { name = "mcp" },
@@ -1412,9 +1423,11 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4.4,<5" },
     { name = "croniter", specifier = ">=2.0.0" },
     { name = "cryptography", specifier = ">=50.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
+    { name = "http-ece", specifier = ">=1.2.1,<2" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "longbridge", specifier = "==5.6.1" },
     { name = "mcp", specifier = ">=1.30,<2" },

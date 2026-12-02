@@ -8,6 +8,21 @@ const compiled = await build({ entryPoints: [new URL("../src/lib/api.ts", import
 const url = `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`;
 const loadApi = () => import(`${url}#${crypto.randomUUID()}`);
 
+test("price alert reads respect caller and account cancellation on early Web Push browsers", async (t) => {
+  const api = await loadApi();
+  const original = Object.getOwnPropertyDescriptor(AbortSignal, "any");
+  t.after(() => Object.defineProperty(AbortSignal, "any", original));
+  Object.defineProperty(AbortSignal, "any", { value: undefined, configurable: true });
+  t.mock.method(globalThis, "fetch", () => new Promise(() => {}));
+  const caller = new AbortController();
+  const first = api.listPriceAlerts({ signal: caller.signal });
+  caller.abort();
+  await assert.rejects(first, { name: "AbortError" });
+  const second = api.listPriceAlerts({ signal: new AbortController().signal });
+  api.clearAuthTokens();
+  await assert.rejects(second, { name: "AbortError" });
+});
+
 test("identity switch discards an old JSON result even when fetch ignores abort", async (t) => {
   const api = await loadApi();
   let finish;

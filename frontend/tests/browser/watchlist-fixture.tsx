@@ -6,7 +6,7 @@ import { ColorSchemeProvider } from "@/lib/color-scheme";
 function Fixture() {
   const [symbol, setSymbol] = useState("");
   return <main className="console-shell-watchlist" style={{ height: "100dvh", padding: 12, display: "flex" }}>
-    <WatchlistPage language="zh" selectedSymbol={symbol} onSelectedSymbolChange={setSymbol} onOpenFinancials={() => {}} />
+    <WatchlistPage language="zh" canViewPriceAlerts canEditPriceAlerts selectedSymbol={symbol} onSelectedSymbolChange={setSymbol} onOpenFinancials={() => {}} />
   </main>;
 }
 createRoot(document.getElementById("root")!).render(<StrictMode><ColorSchemeProvider><ToastProvider><Fixture /></ToastProvider></ColorSchemeProvider></StrictMode>);

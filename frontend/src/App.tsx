@@ -4,13 +4,14 @@ import { useToast } from "@/components/common/Toast";
 import { DashboardMobileChatDock } from "@/components/shell/DashboardMobileChatDock";
 import { Header } from "@/components/shell/Header";
 import { PageFallback } from "@/components/shell/PageFallback";
+import { Button } from "@/components/ui/button";
 import { getNavigationGroups } from "@/components/shell/navigation";
 import { useChatRunController } from "@/hooks/useChatRunController";
 import { CHAT_AUTO_SCROLL_THRESHOLD, useConversations } from "@/hooks/useConversations";
 import { useMarketConfig } from "@/hooks/useMarketConfig";
 import { usePageHistory } from "@/hooks/usePageHistory";
 import { formatTemplate, getMessages, i18n, normalizeLanguage } from "@/i18n";
-import { I18nProvider } from "@/i18n/react";
+import { I18nProvider, useI18n } from "@/i18n/react";
 import {
   loadConfig,
   saveConfig,
@@ -92,12 +93,22 @@ function isChatScrolledToBottom(element: HTMLDivElement): boolean {
 
 function App() {
   const auth = useAuth();
-  if (auth.loading) {
+  const { messages } = useI18n();
+  if (auth.loading || auth.startupFailed) {
     return (
       <div className="console-shell grid h-[100dvh] place-items-center">
-        <div className="flex items-center gap-2 rounded-md border border-border/80 bg-background/70 px-3 py-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin text-primary" />
-          Loading...
+        <div role="status" className="flex items-center gap-2 rounded-md border border-border/80 bg-background/70 px-3 py-2 text-sm text-muted-foreground">
+          {auth.startupFailed ? (
+            <>
+              {messages.auth.serviceUnavailable}
+              <Button size="sm" variant="outline" onClick={auth.retryStartup}>{messages.auth.retry}</Button>
+            </>
+          ) : (
+            <>
+              <Loader2 className="size-4 animate-spin text-primary" />
+              {messages.ui.common.loading}
+            </>
+          )}
         </div>
       </div>
     );
@@ -655,6 +666,8 @@ function ConsoleApp({ userId }: { userId: string }) {
 
                   {activePage === "watchlist" ? (
                     <WatchlistPage
+                      canViewPriceAlerts={auth.can("watchlist:read") && auth.can("market:read")}
+                      canEditPriceAlerts={auth.can("watchlist:write")}
                       language={language}
                       selectedSymbol={selectedSymbol}
                       onSelectedSymbolChange={setSelectedSymbol}
