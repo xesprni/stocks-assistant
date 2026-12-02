@@ -5,6 +5,7 @@ import { useErrorToast } from "@/components/common/Toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { i18n, localeFor, type AppLanguage } from "@/i18n";
 import { getSecurityNews, listWatchlist } from "@/lib/api";
 import { readStoredText, readStoredValue, writeStoredValue } from "@/lib/local-storage";
@@ -225,22 +226,13 @@ function SecuritySidebar({
 
         {sourceMode === "watchlist" ? (
           <div className="space-y-3">
-            <div className="inline-flex h-7 max-w-full items-center overflow-x-auto rounded-full border border-border bg-muted/45 p-0.5">
-              {categories.map((item) => (
-                <button
-                  aria-pressed={category === item.id}
-                  className={cn(
-                    "h-6 min-w-[4rem] rounded-full px-2.5 text-xs font-medium transition-colors",
-                    category === item.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-                  )}
-                  key={item.id}
-                  onClick={() => onCategoryChange(item.id)}
-                  type="button"
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              className="segmented-control-compact"
+              label={copy.sourceWatchlist}
+              onValueChange={onCategoryChange}
+              options={categories.map(({ id, label }) => ({ value: id, label }))}
+              value={category}
+            />
             <p className="text-xs font-medium">{copy.selectFromWatchlist}</p>
           </div>
         ) : (

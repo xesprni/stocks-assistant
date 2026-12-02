@@ -20,6 +20,7 @@ from sqlalchemy import select
 
 from app import deps
 from app.api import price_alerts as api
+from app.config import Settings
 from app.constants.price_alerts import (
     ALERT_POLL_SECONDS,
     ALERT_QUOTE_MAX_AGE_SECONDS,
@@ -33,6 +34,9 @@ from app.core.orm.models.price_alerts import PushDevice
 from app.core.orm.repositories.price_alerts import PriceAlertRepository
 from app.core.price_alerts import service as alerts
 from app.core.security import create_login_session, get_current_user, to_current_user
+from app.core.tools.call_context import ToolCallContext
+from app.core.tools.permissions import filter_agent_tools
+from app.core.tools.tool_manager import ToolManager
 from app.schemas.market import SessionQuote
 from app.schemas.market_data import RealtimeQuote, RealtimeQuotes
 from app.schemas.price_alerts import PricePushMessage, PushDeviceWrite
@@ -122,6 +126,103 @@ def subscribe(rig, device=None):
     response = rig.client.put("/device", json=device, headers={"Origin": "https://stocks.example"})
     assert response.status_code == 200, response.text
     return response.json()
+
+
+@pytest.fixture
+def alert_tool(rig, monkeypatch):
+    monkeypatch.setattr(deps, "get_price_alert_service", lambda: rig.service)
+    manager = ToolManager(user_id=rig.user.id)
+    manager.load_builtin_tools(settings=Settings())
+    tool = manager.get_tool("price_alerts")
+    assert tool is not None
+    assert filter_agent_tools([tool], manager.settings, rig.user.id) == [tool]
+    return tool
+
+
+def test_model_manages_the_same_alerts_as_the_drawer(rig, alert_tool):
+    subscribe(rig)
+    initial = save(rig)
+    listed = alert_tool.execute_tool({"action": "list"})
+    assert listed.result == {
+        "rules": initial,
+        "device_count": 1,
+        "poll_seconds": ALERT_POLL_SECONDS,
+    }
+    assert alert_tool.is_read_only({"action": "list"})
+    assert not alert_tool.is_read_only({"action": "set"})
+    request = {"action": "set", "symbol": "00700.hk", "stop_loss_price": "9.00000001"}
+    saved = alert_tool.execute_tool(request)
+    assert saved.status == "success"
+    rules = saved.result["rules"]
+    target = next(rule for rule in rules if rule["kind"] == "target")
+    assert target in initial
+    assert {r["price"] for r in rules} == {"10.00000001", "9.00000001"}
+    assert alert_tool.execute_tool(request).result["rules"] == rules
+    assert rig.client.get("").json()["rules"] == rules
+    rig.repo.trigger("alice", target["id"], "11", rig.now, rig.now)
+    rearmed = alert_tool.execute_tool({"action": "rearm", "rule_id": target["id"]})
+    new = next(rule for rule in rearmed.result["rules"] if rule["kind"] == "target")
+    assert new["id"] != target["id"] and new["quote_at"] is None
+    deleted = alert_tool.execute_tool({"action": "delete", "rule_id": new["id"]})
+    assert [r["kind"] for r in deleted.result["rules"]] == ["stop_loss"]
+    assert deleted.result["rules"] == rig.client.get("").json()["rules"]
+
+
+def test_model_alerts_scope_and_live_permissions(rig, alert_tool, monkeypatch):
+    rule = save(rig)[0]
+    other = ToolCallContext(user_id="other-user")
+    assert alert_tool.execute_tool({"action": "list"}, other).result["rules"] == []
+    for action in ("delete", "rearm"):
+        denied = alert_tool.execute_tool({"action": action, "rule_id": rule["id"]}, other)
+        assert denied.status == "error" and denied.result == "Price alert not found"
+    assert alert_tool.execute_tool({"action": "list"}, ToolCallContext()).status == "error"
+    rig.store.update_user("alice", role_names=["readonly"])
+    assert alert_tool.execute_tool({"action": "list"}).status == "success"
+    for action in ("set", "delete", "rearm"):
+        assert "watchlist:write" in alert_tool.execute_tool({"action": action}).result
+    for missing in (Permission.MARKET_READ, Permission.WATCHLIST_READ):
+        grants = [p for p in Permission if p != missing]
+        monkeypatch.setattr(
+            rig.store.identity,
+            "get_auth_identity",
+            lambda _uid, g=grants: {"permissions": g, "roles": []},
+        )
+        assert filter_agent_tools([alert_tool], Settings(), "alice") == []
+        assert missing in alert_tool.execute_tool({"action": "list"}).result
+    assert rule in rig.client.get("").json()["rules"]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"action": "list", "user_id": "other-user"},
+        {"action": "device"},
+        {"action": "set", "symbol": "700.HK"},
+        {"action": "set", "symbol": "700", "stop_loss_price": "1"},
+        {"action": "set", "symbol": "700.HK", "target_price": "-1"},
+        {"action": "set", "symbol": "700.HK", "target_price": "7"},
+        {"action": "delete"},
+        {"action": "delete", "rule_id": True},
+        {"action": "rearm", "rule_id": 1.5},
+        {"action": "list", "rule_id": 1},
+    ],
+)
+def test_invalid_model_alerts_leave_rules_intact(rig, alert_tool, args):
+    initial = save(rig)
+    assert alert_tool.execute_tool(args).status == "error"
+    assert rig.client.get("").json()["rules"] == initial
+
+
+def test_model_concurrent_threshold_edits_preserve_both_rules(rig, alert_tool):
+    def set_price(price):
+        return alert_tool.execute_tool({"action": "set", "symbol": "AAPL.US", **price}).status
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(set_price, [{"target_price": "120"}, {"stop_loss_price": "98"}])) == [
+            "success",
+            "success",
+        ]
+    assert {r["price"] for r in rig.client.get("").json()["rules"]} == {"120", "98"}
 
 
 @pytest.mark.parametrize(

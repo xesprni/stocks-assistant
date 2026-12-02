@@ -123,7 +123,7 @@ export function Header({
         </Button>
         <div
           aria-label={`${themeLabels.current}${theme === "system" ? `${themeLabels.system} (${resolvedTheme === "dark" ? themeLabels.darkNow : themeLabels.lightNow})` : theme === "dark" ? themeLabels.dark : themeLabels.light}`}
-          className="theme-toggle hidden h-9 shrink-0 items-center rounded-full border border-input bg-[var(--control-bg)] p-0.5 sm:inline-flex"
+          className="theme-toggle hidden shrink-0 items-center rounded-full bg-[var(--segment-track)] p-0.5 sm:inline-flex"
           role="group"
         >
           {themeOptions.map((option) => {
@@ -137,8 +137,8 @@ export function Header({
                 aria-label={`${themeLabels.switchTo} ${title}`}
                 aria-pressed={active}
                 className={cn(
-                  "apple-pressable grid h-8 w-8 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground [&_svg]:size-3.5",
-                  active && "bg-[var(--control-selected-bg)] text-foreground shadow-sm",
+                  "grid h-7 w-8 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&_svg]:size-3.5",
+                  active && "bg-[var(--segment-fill)] text-[color:var(--segment-ink)]",
                 )}
                 key={option.value}
                 onClick={() => onThemeChange(option.value)}

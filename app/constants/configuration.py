@@ -70,6 +70,7 @@ DEFAULT_AGENT_TOOL_ALLOWLIST = [
     "get_portfolio_positions",
     "portfolio",
     "watchlist",
+    "price_alerts",
     "delegate_agent",
     "memory_search",
     "memory_get",

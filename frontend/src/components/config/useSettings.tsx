@@ -135,7 +135,7 @@ export function useSettings({
     return () => query.removeEventListener("change", updateNavigation);
   }, []);
 
-  const dangerousTools = ["bash", "write_file", "scheduler", "watchlist", "portfolio"];
+  const dangerousTools = draft?.multi_agent_dangerous_tools ?? ["bash", "write_file", "scheduler", "watchlist", "portfolio", "price_alerts"];
 
   const builtinTools = useMemo(() => tools.filter((tool) => !isMcpToolName(tool.name)), [tools]);
 

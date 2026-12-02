@@ -149,6 +149,4 @@
 
 .config-field .segmented-control {
   width: 100%;
-  min-height: 2.75rem;
-  border: 1px solid hsl(var(--border) / 0.6);
 }

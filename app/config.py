@@ -177,6 +177,7 @@ class Settings(BaseSettings):
             "generate_image",
             "scheduler",
             "watchlist",
+            "price_alerts",
             "portfolio",
         ],
     )

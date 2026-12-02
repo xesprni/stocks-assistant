@@ -8,6 +8,7 @@ import { useErrorToast } from "@/components/common/Toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { AppLanguage } from "@/i18n";
 import { formatTemplate } from "@/i18n";
 import { getKnowledgeFile, getKnowledgeGraph, getKnowledgeTree, saveKnowledgeUrl, uploadKnowledgeFile } from "@/lib/api";
@@ -203,20 +204,15 @@ export function KnowledgePage({ language }: { language: AppLanguage }) {
           <Plus />
           {copy.add}
         </Button>
-        <div className="flex rounded-md border border-border/80 bg-muted/40 p-1">
-          <button
-            className={cn("h-7 rounded-sm px-3 text-xs font-medium transition-all", viewMode === "tree" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}
-            onClick={() => setViewMode("tree")} type="button"
-          >
-            {copy.files}
-          </button>
-          <button
-            className={cn("h-7 rounded-sm px-3 text-xs font-medium transition-all", viewMode === "graph" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}
-            onClick={() => setViewMode("graph")} type="button"
-          >
-            {formatTemplate(copy.graph, { count: totalNodes })}
-          </button>
-        </div>
+        <SegmentedControl
+          label={copy.title}
+          onValueChange={setViewMode}
+          options={[
+            { value: "tree", label: copy.files },
+            { value: "graph", label: formatTemplate(copy.graph, { count: totalNodes }) },
+          ]}
+          value={viewMode}
+        />
       </div>
 
       {notice ? (

@@ -12,7 +12,7 @@ const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      "inline-flex min-h-10 items-center justify-center rounded-[0.75rem] border border-border/70 bg-muted/55 p-1 text-muted-foreground shadow-inner",
+      "inline-flex min-h-8 w-fit items-center justify-center rounded-full bg-[var(--segment-track)] p-0.5 text-muted-foreground",
       className,
     )}
     {...props}
@@ -27,7 +27,7 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "apple-segment apple-pressable inline-flex min-h-8 items-center justify-center whitespace-nowrap rounded-[0.55rem] px-3 py-1.5 text-xs font-semibold transition-[color,background-color,box-shadow,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-[var(--control-selected-bg)] data-[state=active]:text-foreground data-[state=active]:shadow-[var(--control-shadow)]",
+      "apple-segment inline-flex min-h-7 items-center justify-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-[var(--segment-fill)] data-[state=active]:text-[color:var(--segment-ink)]",
       className,
     )}
     {...props}

@@ -34,7 +34,7 @@
   "multi_agent_max_parallel_agents": 3,
   "multi_agent_default_max_steps": 8,
   "multi_agent_max_depth": 1,
-  "multi_agent_dangerous_tools": ["bash", "write_file", "generate_image", "scheduler"],
+  "multi_agent_dangerous_tools": ["bash", "write_file", "generate_image", "scheduler", "price_alerts"],
   "multi_agent_roles": {
     "image_specialist": {
       "description": "Create illustrations and transcribe workspace images for research reports.",

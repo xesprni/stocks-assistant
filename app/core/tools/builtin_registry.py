@@ -37,6 +37,7 @@ def builtin_factories(manager: ToolManager) -> dict[type[BaseTool], Callable[[],
     from app.core.tools.memory_search import MemorySearchTool
     from app.core.tools.portfolio import PortfolioTool
     from app.core.tools.portfolio_positions import GetPortfolioPositionsTool
+    from app.core.tools.price_alerts import PriceAlertsTool
     from app.core.tools.read_file import ReadFileTool
     from app.core.tools.read_skill import ReadSkillTool
     from app.core.tools.render_image import RenderImageTool
@@ -105,6 +106,7 @@ def builtin_factories(manager: ToolManager) -> dict[type[BaseTool], Callable[[],
         GetPortfolioPositionsTool: with_user_settings(GetPortfolioPositionsTool),
         PortfolioTool: with_user_settings(PortfolioTool),
         WatchlistTool: with_user_settings(WatchlistTool),
+        PriceAlertsTool: lambda: PriceAlertsTool(user_id=manager.user_id),
         DelegateAgentTool: DelegateAgentTool,
     }
     if manager.memory_manager:

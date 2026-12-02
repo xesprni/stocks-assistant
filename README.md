@@ -97,6 +97,8 @@ The MCP page accepts a JSON object keyed by server name. Replace the example URL
 
 ### iPhone price alerts
 
+You can also ask in chat, “Alert me if Tencent (700.HK) falls to HK$400.” The `price_alerts` tool lists, sets, rearms, and deletes your rules in **Companies → Price alerts**. Updating just the stop-loss price preserves the existing target.
+
 In **Companies → Price alerts**, enter a target price, a stop-loss price, or both, in the stock’s quote currency. Keep the backend running and you can close the page. It checks regular-session trades about every 30 seconds, skips quotes older than 20 minutes, and only uses trades made since you set the alert. Each condition fires once. You can rearm it from the list. A stock can briefly cross the threshold between checks.
 
 On iOS 16.4 or later, open the workspace over HTTPS in Safari and choose **Share → Add to Home Screen**. Open it from the Home Screen, sign in, and choose **Enable on this device** in **Price alerts**. Use **Send test notification** to check delivery.

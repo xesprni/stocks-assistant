@@ -81,6 +81,9 @@
     --border: 209 22% 84%;
     --input: 209 18% 74%;
     --ring: var(--primary);
+    --segment-track: hsl(var(--muted) / 0.65);
+    --segment-fill: hsl(var(--primary) / 0.15);
+    --segment-ink: color-mix(in srgb, hsl(var(--primary)) 80%, hsl(var(--foreground)));
     --grid-line: hsl(240 6% 12% / 0.045);
     --grid-line-soft: hsl(240 6% 12% / 0.025);
     --shell-primary: hsl(var(--primary) / 0.1);

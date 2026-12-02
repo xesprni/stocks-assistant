@@ -2,14 +2,14 @@
   .panel-hover:hover,
   .finance-row-card:hover,
   .finance-data-card:hover,
-  .nav-item:hover,
-  .theme-toggle:hover {
+  .nav-item:hover {
     transform: none;
   }
 }
 
 @media (pointer: coarse) {
   .segmented-control > button { min-height: 2.75rem; }
+  .theme-toggle > button { min-height: 2.75rem; min-width: 2.75rem; }
 
   .apple-button,
   .apple-control,
@@ -38,6 +38,8 @@
 }
 
 @media (forced-colors: active) {
+  .segment-indicator { border: 1px solid Highlight; }
+
   .account-avatar-placeholder {
     forced-color-adjust: none;
     background: ButtonFace;

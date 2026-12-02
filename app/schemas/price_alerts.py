@@ -61,12 +61,39 @@ class PriceAlert(AppModel):
     push_state: PushState | None = None
 
 
-class PriceAlertsResponse(AppModel):
+class PriceAlertSummary(AppModel):
     rules: list[PriceAlert]
     device_count: int
+    poll_seconds: int = ALERT_POLL_SECONDS
+
+
+class PriceAlertsResponse(PriceAlertSummary):
     device_fingerprint: str | None
     public_key: str
-    poll_seconds: int = ALERT_POLL_SECONDS
+
+
+class PriceAlertToolRequest(AppModel, extra="forbid"):
+    action: Literal["list", "set", "rearm", "delete"]
+    symbol: str | None = Field(default=None, description="For set, e.g. AAPL.US or 700.HK.")
+    target_price: AlertPrice | None = Field(
+        default=None, description="For set, alert at or above this price in the quote currency."
+    )
+    stop_loss_price: AlertPrice | None = Field(
+        default=None, description="For set, alert at or below this price in the quote currency."
+    )
+    rule_id: Annotated[int, Field(strict=True, gt=0)] | None = Field(
+        default=None, description="For rearm or delete, use the current rule ID returned by list."
+    )
+
+    @model_validator(mode="after")
+    def validate_action(self) -> Self:
+        if (self.action in {"rearm", "delete"}) != (self.rule_id is not None):
+            raise ValueError("A rule_id is required for rearm and delete only")
+        if self.action != "set" and any(
+            value is not None for value in (self.symbol, self.target_price, self.stop_loss_price)
+        ):
+            raise ValueError("Only set accepts a symbol or price")
+        return self
 
 
 class PushKeys(AppModel):

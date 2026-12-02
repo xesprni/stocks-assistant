@@ -8,6 +8,7 @@ import { useMCPServers, } from "@/components/mcp/useMCPServers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
@@ -90,30 +91,15 @@ export function MCPServersPanel(props: MCPServersPanelProps) {
             else handleAddFromJson();
           }}
         >
-          <div className="flex rounded-md border border-border/80 bg-muted/40 p-1">
-            <button
-              className={cn(
-                "h-7 rounded-sm px-3 text-xs font-medium transition-all",
-                addMode === "form" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-              )}
-              onClick={() => setAddMode("form")}
-              type="button"
-            >
-              {copy.formMode}
-            </button>
-            {!editingServerName ? (
-              <button
-                className={cn(
-                  "h-7 rounded-sm px-3 text-xs font-medium transition-all",
-                  addMode === "json" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-                )}
-                onClick={() => setAddMode("json")}
-                type="button"
-              >
-                {copy.jsonMode}
-              </button>
-            ) : null}
-          </div>
+          <SegmentedControl
+            label={editingServerName ? copy.editServer : copy.addServer}
+            onValueChange={setAddMode}
+            options={editingServerName ? [{ value: "form", label: copy.formMode }] : [
+              { value: "form", label: copy.formMode },
+              { value: "json", label: copy.jsonMode },
+            ]}
+            value={addMode}
+          />
 
           {addMode === "form" ? (
             <div className="space-y-3">
@@ -126,38 +112,17 @@ export function MCPServersPanel(props: MCPServersPanelProps) {
                   />
                 </Field>
                 <Field label={copy.transport}>
-                  <div className="flex rounded-md border border-border/80 bg-muted/40 p-1">
-                    <button
-                      className={cn(
-                        "h-7 flex-1 rounded-sm text-xs font-medium transition-all",
-                        addForm.transport === "streamable_http" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground",
-                      )}
-                      onClick={() => setAddForm((f) => ({ ...f, transport: "streamable_http" }))}
-                      type="button"
-                    >
-                      HTTP
-                    </button>
-                    <button
-                      className={cn(
-                        "h-7 flex-1 rounded-sm text-xs font-medium transition-all",
-                        addForm.transport === "sse" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground",
-                      )}
-                      onClick={() => setAddForm((f) => ({ ...f, transport: "sse" }))}
-                      type="button"
-                    >
-                      SSE
-                    </button>
-                    <button
-                      className={cn(
-                        "h-7 flex-1 rounded-sm text-xs font-medium transition-all",
-                        addForm.transport === "stdio" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground",
-                      )}
-                      onClick={() => setAddForm((f) => ({ ...f, transport: "stdio" }))}
-                      type="button"
-                    >
-                      stdio
-                    </button>
-                  </div>
+                  <SegmentedControl
+                    className="w-full"
+                    label={copy.transport}
+                    onValueChange={(transport) => setAddForm((form) => ({ ...form, transport }))}
+                    options={[
+                      { value: "streamable_http", label: "HTTP" },
+                      { value: "sse", label: "SSE" },
+                      { value: "stdio", label: "stdio" },
+                    ]}
+                    value={addForm.transport}
+                  />
                 </Field>
               </div>
               {addForm.transport === "streamable_http" || addForm.transport === "sse" ? (

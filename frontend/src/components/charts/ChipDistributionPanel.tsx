@@ -1,3 +1,4 @@
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { chipCopy, formatTemplate, localeFor, type AppLanguage } from "@/i18n";
 import { calcChipDistribution, type ChipInputBar } from "@/lib/chip-distribution";
 import { useChartColors } from "@/lib/color-scheme";
@@ -62,12 +63,13 @@ export function ChipDistributionPanel({ bars, period, language, loading, visible
           <button type="button" aria-pressed={follow} title={copy.followHint} onClick={() => setFollow((value) => !value)}
             className={cn("min-h-7 shrink-0 rounded px-1.5 text-[10px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring", follow ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted")}>{copy.follow}</button>
         </div>
-        <div role="group" aria-label={copy.range} className="grid grid-cols-3 gap-1 rounded-md bg-muted/50 p-0.5">
-          {LOOKBACKS.map((value) => <button key={value} type="button" aria-pressed={lookback === value} onClick={() => setLookback(value)}
-            className={cn("min-h-7 rounded px-1 text-[11px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring", value === lookback ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
-            {formatTemplate(copy.bars, { count: value })}
-          </button>)}
-        </div>
+        <SegmentedControl
+          className="segmented-control-compact w-full"
+          label={copy.range}
+          onValueChange={setLookback}
+          options={LOOKBACKS.map((value) => ({ value, label: formatTemplate(copy.bars, { count: value }) }))}
+          value={lookback}
+        />
       </div>
 
       {loading || !result.chips.length ? <div role="status" className="grid min-h-48 flex-1 place-items-center px-3 text-xs text-muted-foreground">{loading ? copy.loading : copy.empty}</div> : <>

@@ -24,7 +24,7 @@ from app.core.notifications.web_push import new_vapid_key
 from app.core.orm.database import session_scope
 from app.core.orm.models.app import LoginSession, SystemKV
 from app.core.orm.models.price_alerts import AlertRule, PushDelivery, PushDevice
-from app.schemas.price_alerts import PriceAlert, PricePushMessage, PushDeviceWrite
+from app.schemas.price_alerts import PriceAlert, PriceAlertWrite, PricePushMessage, PushDeviceWrite
 
 
 @dataclass(frozen=True)
@@ -114,6 +114,14 @@ class PriceAlertRepository:
                     )
                 )
             }
+            if len(prices) < len(AlertKind):
+                # 单边编辑在写锁内合并另一侧，避免并发覆盖，也按最终两侧校验价格和配额。
+                prices = {**{r.kind: Decimal(r.price) for r in existing.values()}, **prices}
+                PriceAlertWrite(
+                    symbol=symbol,
+                    target_price=prices.get(AlertKind.TARGET),
+                    stop_loss_price=prices.get(AlertKind.STOP_LOSS),
+                )
             count = (
                 db.scalar(
                     select(func.count()).select_from(AlertRule).where(AlertRule.user_id == user_id)

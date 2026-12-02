@@ -18,7 +18,7 @@ from app.constants.price_alerts import (
     AlertKind,
     PushState,
 )
-from app.constants.security import Permission
+from app.constants.security import PRICE_ALERT_WRITE_PERMISSIONS
 from app.core.app_store import get_app_store
 from app.core.market.service import MarketService
 from app.core.market.utils import canonical_symbol
@@ -28,6 +28,7 @@ from app.core.security import CurrentUser, to_current_user
 from app.schemas.price_alerts import (
     PriceAlert,
     PriceAlertsResponse,
+    PriceAlertSummary,
     PriceAlertWrite,
     PushDeviceWrite,
     TestPushMessage,
@@ -41,12 +42,7 @@ def _can_monitor(user_id: str) -> bool:
     if not record:
         return False
     user = to_current_user(record)
-    return (
-        user.is_active
-        and user.can(Permission.MARKET_READ)
-        and user.can(Permission.WATCHLIST_READ)
-        and user.can(Permission.WATCHLIST_WRITE)
-    )
+    return user.is_active and all(user.can(perm) for perm in PRICE_ALERT_WRITE_PERMISSIONS)
 
 
 class PriceAlertService:
@@ -63,8 +59,17 @@ class PriceAlertService:
             public_key=public_key(self.repository.vapid_key()),
         )
 
-    def save(self, user_id: str, data: PriceAlertWrite) -> None:
+    def summary(self, user_id: str) -> PriceAlertSummary:
+        # 模型只需知道规则和可通知设备数，不需要浏览器会话指纹或推送密钥。
+        return PriceAlertSummary(
+            rules=self.repository.list_rules(user_id),
+            device_count=len(self.repository.devices(user_id)),
+        )
+
+    def save(self, user_id: str, data: PriceAlertWrite, *, partial: bool = False) -> None:
         prices = {AlertKind.TARGET: data.target_price, AlertKind.STOP_LOSS: data.stop_loss_price}
+        if partial:
+            prices = {kind: price for kind, price in prices.items() if price is not None}
         self.repository.save_rules(user_id, canonical_symbol(data.symbol), prices, int(time.time()))
 
     def change(self, user_id: str, rule_id: int, *, rearm: bool) -> None:

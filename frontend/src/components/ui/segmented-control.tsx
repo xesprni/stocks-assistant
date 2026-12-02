@@ -1,10 +1,10 @@
-import type { CSSProperties, KeyboardEvent } from "react";
+import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
 type SegmentedControlProps<T extends string> = {
   label?: string;
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; icon?: ReactNode; ariaLabel?: string }[];
   value: T;
   onValueChange: (value: T) => void;
   className?: string;
@@ -46,15 +46,17 @@ export function SegmentedControl<T extends string>({
       {selected >= 0 && <span aria-hidden="true" className="segment-indicator" />}
       {options.map((option, index) => (
         <button
+          aria-label={option.ariaLabel}
           aria-pressed={index === selected}
           key={option.value}
           onClick={() => { if (option.value !== value) onValueChange(option.value); }}
           onKeyDown={(event) => move(event, index)}
           tabIndex={index === Math.max(0, selected) ? 0 : -1}
-          title={option.label}
+          title={option.ariaLabel ?? option.label}
           type="button"
         >
-          {option.label}
+          {option.icon}
+          <span className="truncate">{option.label}</span>
         </button>
       ))}
     </div>

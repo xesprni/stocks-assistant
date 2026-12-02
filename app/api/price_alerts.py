@@ -5,24 +5,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.constants.security import Permission
+from app.constants.security import PRICE_ALERT_READ_PERMISSIONS, PRICE_ALERT_WRITE_PERMISSIONS
 from app.core.orm.repositories.price_alerts import PushTestThrottled
 from app.core.security import CurrentUser, require_permissions
 from app.deps import get_price_alert_service
 from app.schemas.price_alerts import PriceAlertsResponse, PriceAlertWrite, PushDeviceWrite
 
 router = APIRouter()
-Reader = Annotated[
-    CurrentUser, Depends(require_permissions(Permission.WATCHLIST_READ, Permission.MARKET_READ))
-]
-Editor = Annotated[
-    CurrentUser,
-    Depends(
-        require_permissions(
-            Permission.WATCHLIST_READ, Permission.WATCHLIST_WRITE, Permission.MARKET_READ
-        )
-    ),
-]
+Reader = Annotated[CurrentUser, Depends(require_permissions(*PRICE_ALERT_READ_PERMISSIONS))]
+Editor = Annotated[CurrentUser, Depends(require_permissions(*PRICE_ALERT_WRITE_PERMISSIONS))]
 
 
 @router.get("")

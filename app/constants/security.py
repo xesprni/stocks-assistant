@@ -33,6 +33,9 @@ class Permission(StrEnum):
     WATCHLIST_WRITE = "watchlist:write"
 
 
+PRICE_ALERT_READ_PERMISSIONS = (Permission.WATCHLIST_READ, Permission.MARKET_READ)
+PRICE_ALERT_WRITE_PERMISSIONS = (*PRICE_ALERT_READ_PERMISSIONS, Permission.WATCHLIST_WRITE)
+
 APP_DB_ENV = "STOCKS_ASSISTANT_DB_PATH"
 
 DEFAULT_APP_DB = "~/stocks-assistant/stocks-assistant.db"

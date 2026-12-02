@@ -17,13 +17,13 @@ import {
   formatSignedPercent,
   numericTone,
   type PortfolioSortKey,
-  type PortfolioViewMode,
 } from "@/components/portfolio/page-model";
 import { PortfolioPieChart, PortfolioPnlChart, PortfolioTrendChart } from "@/components/portfolio/PortfolioCharts";
 import { SortablePortfolioHeader } from "@/components/portfolio/SortablePortfolioHeader";
 import { usePortfolioPage, type PortfolioPageProps } from "@/components/portfolio/usePortfolioPage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import {
@@ -74,51 +74,28 @@ export function PortfolioPage(props: PortfolioPageProps) {
 
   function renderMarketSwitcher() {
     return (
-      <div className="inline-flex w-fit shrink-0 items-center rounded-xl border border-border/60 bg-muted/35 p-1">
-        {portfolioMarkets.map((item) => (
-          <button
-            aria-pressed={market === item.id}
-            className={cn(
-              "h-8 min-w-[3.25rem] rounded-lg px-2 text-xs font-medium transition-colors sm:min-w-[4.25rem] sm:px-2.5",
-              market === item.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-            )}
-            key={item.id}
-            onClick={() => switchMarket(item.id)}
-            type="button"
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        className="w-fit"
+        onValueChange={switchMarket}
+        options={portfolioMarkets.map(({ id, label }) => ({ value: id, label }))}
+        value={market}
+      />
     );
   }
 
   function renderViewSwitcher() {
-    const views: Array<{ id: PortfolioViewMode; label: string; icon: typeof BriefcaseBusiness }> = [
-      { id: "overview", label: copy.overview, icon: BriefcaseBusiness },
-      { id: "chart", label: copy.charts, icon: BarChart3 },
-      { id: "manage", label: copy.manage, icon: Settings2 },
-    ];
     return (
-      <div className="inline-flex w-fit shrink-0 items-center rounded-xl border border-border/60 bg-muted/35 p-1">
-        {views.map(({ id, label, icon: Icon }) => (
-          <button
-            aria-label={label}
-            aria-pressed={viewMode === id}
-            className={cn(
-              "inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors",
-              viewMode === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-            )}
-            key={id}
-            onClick={() => setViewMode(id)}
-            title={label}
-            type="button"
-          >
-            <Icon className="size-3.5" />
-            <span>{label}</span>
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        className="w-fit"
+        label={copy.title}
+        onValueChange={setViewMode}
+        options={[
+          { value: "overview", label: copy.overview, icon: <BriefcaseBusiness aria-hidden className="size-3.5 shrink-0" /> },
+          { value: "chart", label: copy.charts, icon: <BarChart3 aria-hidden className="size-3.5 shrink-0" /> },
+          { value: "manage", label: copy.manage, icon: <Settings2 aria-hidden className="size-3.5 shrink-0" /> },
+        ]}
+        value={viewMode}
+      />
     );
   }
 
@@ -263,26 +240,17 @@ export function PortfolioPage(props: PortfolioPageProps) {
                   <TrendingUp className="size-4 text-primary" />
                   {copy.assetTrend}
                 </div>
-                <div className="inline-flex h-7 items-center rounded-md border border-border bg-muted/30 p-0.5">
-                  {([
-                    ["day", copy.trendDay],
-                    ["week", copy.trendWeek],
-                    ["month", copy.trendMonth],
-                  ] as const).map(([range, label]) => (
-                    <button
-                      key={range}
-                      type="button"
-                      aria-pressed={trendRange === range}
-                      className={cn(
-                        "h-6 rounded-sm px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                        trendRange === range ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-                      )}
-                      onClick={() => setTrendRange(range)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl
+                  className="segmented-control-compact"
+                  label={copy.assetTrend}
+                  onValueChange={setTrendRange}
+                  options={[
+                    { value: "day", label: copy.trendDay },
+                    { value: "week", label: copy.trendWeek },
+                    { value: "month", label: copy.trendMonth },
+                  ]}
+                  value={trendRange}
+                />
               </div>
               <PortfolioTrendChart hideSensitive={hideSensitive} points={trendPoints} language={language} currency={currentMarket.hint} />
             </div>
@@ -308,7 +276,16 @@ export function PortfolioPage(props: PortfolioPageProps) {
           <>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               <div className="relative min-w-[180px] flex-1 sm:max-w-xs"><Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input aria-label={copy.filterPlaceholder} className="h-9 pl-9" placeholder={copy.filterPlaceholder} value={filterQuery} onChange={(event) => setFilterQuery(event.target.value)} /></div>
-              <div className="flex rounded-lg bg-muted/40 p-1">{([["all", copy.all], ["gain", copy.gains], ["loss", copy.losses]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={pnlFilter === value} className={cn("rounded-md px-2.5 py-1.5 text-xs", pnlFilter === value ? "bg-background font-medium shadow-sm" : "text-muted-foreground")} onClick={() => setPnlFilter(value)}>{label}</button>)}</div>
+              <SegmentedControl
+                label={copy.pnl}
+                onValueChange={setPnlFilter}
+                options={[
+                  { value: "all", label: copy.all },
+                  { value: "gain", label: copy.gains },
+                  { value: "loss", label: copy.losses },
+                ]}
+                value={pnlFilter}
+              />
               <div className="ml-auto flex items-center gap-1"><label className="sr-only" htmlFor="portfolio-sort">{copy.viewSorted}</label><select id="portfolio-sort" className="h-9 max-w-36 rounded-lg border border-border/70 bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary" value={sortState.key} onChange={(event) => setSortState((current) => ({ ...current, key: event.target.value as PortfolioSortKey }))}>{([["symbol", copy.stockCode], ["stock_value", copy.stockValue], ["pnl_ratio", copy.pnlRatio], ["change_rate", copy.dayChange], ["position_ratio", copy.assetRatio], ["pe_ttm_ratio", copy.pe], ["cost_price", copy.costPrice], ["current_price", copy.currentPrice], ["note", copy.note]] as const).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><Button size="icon" variant="outline" className="size-9" aria-label={sortState.direction === "asc" ? copy.sortDesc : copy.sortAsc} onClick={() => setSortState((current) => ({ ...current, direction: current.direction === "asc" ? "desc" : "asc" }))}><ArrowDownUp className="size-3.5" /></Button></div>
               <span className="text-[10px] tabular-nums text-muted-foreground">{sortedItems.length} / {items.length}</span>
             </div>

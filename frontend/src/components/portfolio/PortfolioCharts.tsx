@@ -1,3 +1,4 @@
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { formatTemplate, getMessages, type AppLanguage } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { PortfolioItem } from "@/types/app";
@@ -150,6 +151,7 @@ export function PortfolioPnlChart({ items, hideSensitive, language, currency, on
   items: PortfolioItem[]; hideSensitive: boolean; language: Language; currency: string; onSelect: (item: PortfolioItem) => void;
 }) {
   const [mode, setMode] = useState<"amount" | "ratio">("amount");
+  const copy = getMessages(language).portfolioCharts;
   const points = items.map((item) => {
     const pnl = holdingPnl(item);
     const cost = Number(item.cost_price) * Number(item.shares);
@@ -159,8 +161,17 @@ export function PortfolioPnlChart({ items, hideSensitive, language, currency, on
   const max = Math.max(1, ...points.map((point) => Math.abs(point.value)));
   return <div>
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-      <div><h3 className="text-sm font-semibold">{getMessages(language).portfolioCharts.holdingPnl}</h3><p className="mt-1 text-[11px] text-muted-foreground">{getMessages(language).portfolioCharts.selectHolding}</p></div>
-      <div className="flex rounded-lg bg-muted/45 p-1">{(["amount", "ratio"] as const).map((value) => <button type="button" key={value} aria-pressed={mode === value} aria-label={value === "amount" ? (formatTemplate(getMessages(language).portfolioCharts.showPnlAmount, { currency: currency })) : (getMessages(language).portfolioCharts.showPnlPercentage)} className={cn("rounded-md px-2.5 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background", mode === value ? "bg-background font-medium shadow-sm" : "text-muted-foreground")} onClick={() => setMode(value)}>{value === "amount" ? currency : "%"}</button>)}</div>
+      <div><h3 className="text-sm font-semibold">{copy.holdingPnl}</h3><p className="mt-1 text-[11px] text-muted-foreground">{copy.selectHolding}</p></div>
+      <SegmentedControl
+        className="segmented-control-compact"
+        label={copy.holdingPnl}
+        onValueChange={setMode}
+        options={[
+          { value: "amount", label: currency, ariaLabel: formatTemplate(copy.showPnlAmount, { currency }) },
+          { value: "ratio", label: "%", ariaLabel: copy.showPnlPercentage },
+        ]}
+        value={mode}
+      />
     </div>
     {points.length ? <div className="max-h-80 space-y-1 overflow-y-auto">
       {points.map(({ item, value }) => <button key={item.id} type="button" onClick={() => onSelect(item)} className="grid w-full grid-cols-[80px_minmax(0,1fr)_80px] items-center gap-3 rounded-lg px-2 py-3 text-xs hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:grid-cols-[100px_minmax(0,1fr)_110px]">

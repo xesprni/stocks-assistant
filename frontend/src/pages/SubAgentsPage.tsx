@@ -97,7 +97,7 @@ export function SubAgentsPage({
   const [error, setError] = useState("");
   useErrorToast(error, copy.title);
 
-  const dangerousTools = config?.multi_agent_dangerous_tools ?? ["bash", "write_file", "scheduler", "watchlist", "portfolio"];
+  const dangerousTools = config?.multi_agent_dangerous_tools ?? ["bash", "write_file", "scheduler", "watchlist", "portfolio", "price_alerts"];
   const roleNames = Object.keys(roles).sort();
   const selectedName = selectedId === "" || (selectedId && roleNames.includes(selectedId))
     ? selectedId : roleNames[0] ?? "";

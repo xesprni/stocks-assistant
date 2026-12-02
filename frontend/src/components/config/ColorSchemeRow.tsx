@@ -1,3 +1,4 @@
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { AppLanguage } from "@/i18n";
 import { i18n } from "@/i18n";
 import { useColorScheme } from "@/lib/color-scheme";
@@ -21,30 +22,15 @@ export function ColorSchemeRow({ language }: { language: AppLanguage }) {
           </p>
         </div>
       </div>
-      <div role="group" aria-label={copy.colorScheme} className="grid shrink-0 grid-cols-2 rounded-md border border-border/80 bg-muted/40 p-0.5">
-        <button
-          aria-pressed={scheme === "intl"}
-          className={`min-h-9 rounded-sm px-2.5 py-1 text-[11px] font-medium transition-colors ${scheme === "intl"
-              ? "bg-background text-foreground shadow-sm"
-              : "text-muted-foreground hover:text-foreground"
-            }`}
-          onClick={() => setScheme("intl")}
-          type="button"
-        >
-          {copy.colorSchemeIntl}
-        </button>
-        <button
-          aria-pressed={scheme === "cn"}
-          className={`min-h-9 rounded-sm px-2.5 py-1 text-[11px] font-medium transition-colors ${scheme === "cn"
-              ? "bg-background text-foreground shadow-sm"
-              : "text-muted-foreground hover:text-foreground"
-            }`}
-          onClick={() => setScheme("cn")}
-          type="button"
-        >
-          {copy.colorSchemeCn}
-        </button>
-      </div>
+      <SegmentedControl
+        label={copy.colorScheme}
+        onValueChange={setScheme}
+        options={[
+          { value: "intl", label: copy.colorSchemeIntl },
+          { value: "cn", label: copy.colorSchemeCn },
+        ]}
+        value={scheme}
+      />
     </div>
   );
 }
