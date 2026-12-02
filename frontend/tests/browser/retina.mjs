@@ -26,6 +26,79 @@ export async function waitForChartPixels(page, density) {
   });
 }
 
+async function checkIPhoneCandleTaps(page, chart, symbol) {
+  await chart.evaluate(el => {
+    const main = el.closest("#main-content");
+    main.scrollTop += el.getBoundingClientRect().top - innerHeight / 4;
+  });
+  const positions = await chart.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return [0.24, 0.64].map(fraction => {
+      const x = Math.round(box.left + box.width * fraction);
+      const y = Math.round(box.top + 64);
+      return { x, y, onCanvas: document.elementFromPoint(x, y) === el };
+    });
+  });
+  assert.ok(positions.every(point => point.onCanvas), "The main chart must receive taps with the indicators expanded");
+  const [first, second] = positions;
+  const readout = chart.locator("..").getByText(/^\d{4}\/\d{2}\/\d{2}$/);
+  const history = [];
+  const historyRoute = "**/api/v1/market/intraday/history?*";
+  await page.route(historyRoute, route => {
+    const params = Object.fromEntries(new URL(route.request().url()).searchParams);
+    history.push(params);
+    const start = Date.parse(`${params.trading_date}T15:00:00Z`) / 1000;
+    const bars = [102, 103, 104].map((price, i) => ({
+      timestamp: start + i * 60, price: String(price), volume: "10", turnover: String(price * 10),
+      avg_price: String(102 + i / 2), trade_session: "intraday",
+    }));
+    return route.fulfill({ json: { ...params, session: { time_zone: "America/New_York", periods: [] }, prev_close: "100", bars } });
+  });
+  try {
+    await page.touchscreen.tap(first.x, first.y);
+    const firstDate = await readout.innerText({ timeout: 3000 });
+    await page.touchscreen.tap(second.x, second.y);
+    assert.notEqual(await readout.innerText({ timeout: 3000 }), firstDate, "Tapping another candle must move the date readout");
+    assert.deepEqual(history, [], "Two taps at different positions must only inspect the chart");
+
+    await page.touchscreen.tap(first.x, first.y);
+    await page.touchscreen.tap(first.x, first.y);
+    const day = firstDate.replaceAll("/", "-");
+    const dialog = page.getByRole("dialog", { name: `${symbol} · ${day} 盘中分时` });
+    const minutes = dialog.locator("canvas");
+    await minutes.waitFor({ timeout: 3000 });
+    assert.deepEqual(history, [{ symbol, trading_date: day }], "Double tapping must load the selected date exactly once");
+    const box = await minutes.boundingBox();
+    await minutes.tap({ position: { x: Math.round(box.width / 2), y: Math.round(box.height / 4) } });
+    await dialog.getByText(/盘中.*:01$/).waitFor({ timeout: 3000 });
+    await dialog.getByText("103.000", { exact: true }).waitFor();
+    const back = dialog.getByRole("button", { name: "返回日K" });
+    const buttonBox = await back.boundingBox();
+    const overlap = { x: Math.ceil(buttonBox.x + 5), y: Math.round(buttonBox.y + buttonBox.height / 2) };
+    await back.tap();
+    await dialog.waitFor({ state: "detached" });
+
+    // 让下一次日 K 双点与即将出现的返回按钮重叠，检测 WebKit 补发 click 导致的穿透。
+    await chart.evaluate((el, y) => {
+      el.closest("#main-content").scrollTop += el.getBoundingClientRect().top + 96 - y;
+    }, overlap.y);
+    await page.waitForFunction(({ x, y }) => document.elementFromPoint(x, y) === document.querySelector(".technical-native-chart canvas"), overlap);
+    await page.touchscreen.tap(overlap.x, overlap.y);
+    const overlapDay = (await readout.innerText({ timeout: 3000 })).replaceAll("/", "-");
+    await page.touchscreen.tap(overlap.x, overlap.y);
+    const reopened = page.getByRole("dialog", { name: `${symbol} · ${overlapDay} 盘中分时` });
+    const returnButton = reopened.getByRole("button", { name: "返回日K" });
+    await returnButton.waitFor({ timeout: 3000 });
+    assert.ok(await returnButton.evaluate((button, { x, y }) => button.contains(document.elementFromPoint(x, y)), overlap));
+    await reopened.locator("canvas").waitFor();
+    assert.deepEqual(history, [{ symbol, trading_date: day }, { symbol, trading_date: overlapDay }]);
+    await returnButton.tap();
+    await reopened.waitFor({ state: "detached" });
+  } finally {
+    await page.unroute(historyRoute);
+  }
+}
+
 export async function checkWebKit(browser, desktop, { origin, symbol, routeFixture, phoneProfile }) {
   await desktop.goto(`${origin}/security/${symbol}`);
   await waitForChartPixels(desktop, 2);
@@ -80,6 +153,7 @@ export async function checkWebKit(browser, desktop, { origin, symbol, routeFixtu
     for (const toggle of await indicators.all()) await toggle.tap();
     await waitForChartPixels(page, phoneProfile.deviceScaleFactor);
     assert.ok(await chart.evaluate(el => el.clientHeight) >= baseHeight + 140 * await indicators.count());
+    await checkIPhoneCandleTaps(page, chart, symbol);
     const main = page.locator("#main-content");
     await main.evaluate(el => {
       const chartBottom = el.querySelector(".technical-native-chart").getBoundingClientRect().bottom;

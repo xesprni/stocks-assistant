@@ -23,6 +23,10 @@ export const TOUCH_LONG_PRESS_SLOP_PX = 4;
 
 export const TOUCH_PAN_THRESHOLD_PX = 8;
 
+export const TOUCH_DOUBLE_TAP_MS = 350;
+
+export const TOUCH_DOUBLE_TAP_RADIUS_PX = 16;
+
 export const TOUCH_CROSSHAIR_HAPTIC_MS = 8;
 
 export const TOUCH_CROSSHAIR_HAPTIC_MIN_INTERVAL_MS = 45;

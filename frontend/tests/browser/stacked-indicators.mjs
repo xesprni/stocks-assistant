@@ -67,6 +67,27 @@ async function checkTouchGestures(page, canvas, cdp, x, y, tilt) {
     assert.equal(await date.innerText({ timeout: 3000 }), anchorDate, "Zoom and pan must keep the same candle under the gesture");
   } finally { await touch("touchCancel", []); }
   assert.equal((await readChart()).reading, false, "Cancelling a held touch must clear the crosshair and tooltip");
+
+  // 初始纵向偏移超过图表阈值，但尚未触发浏览器原生滚动，此时仍可向横向起拖。
+  const beforeTurn = await readChart();
+  await touch("touchStart", [anchor]);
+  try {
+    await touch("touchMove", [{ ...anchor, x: x + 2, y: y + 10 }]);
+    assert.equal((await readChart()).firstDate, beforeTurn.firstDate);
+    for (const dx of [16, 28, 60]) await touch("touchMove", [{ ...anchor, x: x + dx, y: y + 10 }]);
+    const afterTurn = await readChart();
+    assert.notEqual(afterTurn.firstDate, beforeTurn.firstDate, "A horizontal drag must work after a slight vertical start");
+    assert.ok(Math.abs(afterTurn.top - beforeTurn.top) < 1, "Turning horizontally must keep the same indicator in view");
+  } finally { await touch("touchEnd", []); }
+  assert.equal((await readChart()).reading, false, "A redirected drag must not select a candle");
+
+  await touch("touchStart", [anchor]);
+  try {
+    await touch("touchMove", [{ ...anchor, x: x + 2, y: y + 10 }]);
+    await readChart();
+    await touch("touchMove", [anchor]);
+  } finally { await touch("touchEnd", []); }
+  assert.equal((await readChart()).reading, false, "Returning to the start of a drag must not turn it into a tap");
 }
 
 export async function checkStackedIndicators(page) {
@@ -126,11 +147,6 @@ export async function checkStackedIndicators(page) {
         "The last indicator must be touchable inside the scroll viewport");
       const tilt = Math.min(14, (lastY - visible.top) / 3, (visible.bottom - lastY) / 3);
       await checkTouchGestures(page, canvas, cdp, visible.x, lastY, tilt);
-      const firstDate = await canvas.evaluate(el => el.drawnLabels.find(label => /^\d\d-\d\d$/.test(label)));
-      await swipe(cdp, visible.x, lastY, 60, 0);
-      await page.waitForFunction(first => document.querySelector(".technical-native-chart canvas").drawnLabels
-        .find(label => /^\d\d-\d\d$/.test(label)) !== first, firstDate);
-      assert.ok(Math.abs((await visiblePlot()).offset - visible.offset) < 1, "Horizontal pan must keep the indicator in view");
       for (const toggle of toggles) await toggle.tap();
       await page.waitForFunction(() => !document.querySelector(".technical-native-chart canvas").drawnLabels.includes("ROC"));
     }

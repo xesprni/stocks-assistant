@@ -240,6 +240,51 @@ async function checkMobileMAs(mobile) {
   } finally { await cdp.detach(); }
 }
 
+async function checkMobileCandleTaps(mobile, historyCalls) {
+  const canvas = page.locator(".technical-native-chart canvas");
+  const date = canvas.locator("..").getByText(/^\d{4}\/\d{2}\/\d{2}$/);
+  const position = { x: 75, y: 45 };
+  const before = historyCalls().length;
+
+  await canvas.tap({ position });
+  await date.waitFor({ timeout: 3000 });
+  await page.getByRole("button", { name: "日K", exact: true }).tap();
+  await date.waitFor({ state: "hidden" });
+
+  const cdp = await mobile.newCDPSession(page);
+  const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+  try {
+    for (const gesture of ["drag", "pinch"]) {
+      await canvas.tap({ position });
+      await date.waitFor();
+      const box = await canvas.boundingBox();
+      const finger = { id: 1, x: box.x + position.x, y: box.y + position.y };
+      const second = { ...finger, id: 2, x: finger.x + 40 };
+      await touch("touchStart", gesture === "pinch" ? [finger, second] : [finger]);
+      await touch("touchMove", gesture === "pinch"
+        ? [{ ...finger, x: finger.x - 16 }, { ...second, x: second.x + 16 }]
+        : [{ ...finger, x: finger.x + 32 }]);
+      await touch("touchEnd", []);
+      await date.waitFor({ state: "hidden" });
+      assert.equal(historyCalls().length, before, `A tap followed by a ${gesture} must not open history`);
+    }
+  } finally { await cdp.detach(); }
+
+  await canvas.tap({ position });
+  const day = (await date.innerText()).replaceAll("/", "-");
+  await canvas.tap({ position });
+  const dialog = page.getByRole("dialog", { name: `AAPL.US · ${day} 盘中分时` });
+  await dialog.getByRole("button", { name: "返回日K" }).waitFor({ timeout: 4000 });
+  await painted('[role="dialog"] canvas');
+  assert.equal(await page.getByRole("dialog", { name: /盘中分时/ }).count(), 1);
+  // StrictMode can replay the dialog's data-loading effect for a single opening.
+  const requests = historyCalls().slice(before);
+  assert.ok(requests.length);
+  for (const request of requests) assert.deepEqual(request.params, { symbol: "AAPL.US", trading_date: day });
+  await dialog.getByRole("button", { name: "返回日K" }).tap();
+  await page.getByRole("dialog", { name: /盘中分时/ }).waitFor({ state: "detached" });
+}
+
 try {
   page = await context.newPage(); page.on("pageerror", (error) => errors.push(error.message)); page.setDefaultTimeout(8000);
   await page.goto(origin); await waitRows(4);
@@ -524,13 +569,7 @@ try {
   await page.getByRole("slider", { name: "查看筹码价位", exact: true }).waitFor();
   await checkMobileMAs(mobile);
   await checkStackedIndicators(page);
-  const touchCanvas = page.locator(".technical-native-chart canvas");
-  await touchCanvas.tap({ position: { x: 50, y: 42 } });
-  await touchCanvas.tap({ position: { x: 50, y: 42 } });
-  const touchDialog = page.getByRole("dialog", { name: /盘中分时/ });
-  await touchDialog.getByRole("button", { name: "返回日K" }).waitFor({ timeout: 4000 });
-  await painted('[role="dialog"] canvas');
-  await touchDialog.getByRole("button", { name: "返回日K" }).tap();
+  await checkMobileCandleTaps(mobile, historyCalls);
   for (const [width, height] of [[844, 390], [667, 375], [568, 320]]) {
     await page.setViewportSize({ width, height });
     await contained(".technical-chip-panel", 150);
@@ -560,6 +599,11 @@ try {
   assert.equal(percents.length, 3);
   assert.ok(percents.every((tick) => parseFloat(tick.text) > 0));
   const lastX = openTick.x + (closeTick.x - openTick.x) * (openingPrices.length - 1) / 390;
+  await intraday.tap({ position: { x: (openTick.x + lastX) / 2, y: 45 } });
+  const minuteReadout = intraday.locator("..").getByText(/^盘中 · .*09:/);
+  await minuteReadout.waitFor({ timeout: 3000 });
+  await intraday.tap({ position: { x: closeTick.x - 5, y: 45 } });
+  await minuteReadout.waitFor({ state: "hidden" });
   await intraday.hover({ position: { x: lastX, y: 45 } });
   await page.locator(".technical-intraday-panel").getByText("+6.62%", { exact: true }).first().waitFor();
   await intraday.hover({ position: { x: closeTick.x - 5, y: 45 } });
