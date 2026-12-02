@@ -17,7 +17,9 @@ export const FLAT_VALUE_RANGE_RATIO = 0.0005;
 
 export const EDGE_LOAD_THRESHOLD = 4;
 
-export const TOUCH_LONG_PRESS_MS = 360;
+export const TOUCH_LONG_PRESS_MS = 600;
+
+export const TOUCH_LONG_PRESS_SLOP_PX = 4;
 
 export const TOUCH_PAN_THRESHOLD_PX = 8;
 

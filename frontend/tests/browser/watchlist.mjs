@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { build } from "esbuild";
+import { swipe } from "./mobile-scroll.mjs";
 import { waitForChartPixels } from "./retina.mjs";
 import { checkStackedIndicators } from "./stacked-indicators.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
@@ -231,6 +232,10 @@ async function checkMobileMAs(mobile) {
         for (const label of labels) assert.ok(label.x >= 0 && label.x + label.width < box.width - 54, `MA text must not enter the price axis: ${label.text}`);
         await page.screenshot({ path: `/tmp/stocks-ma-mobile-${width}.png` });
       } finally { await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); }
+      await page.waitForFunction(() => {
+        const chart = document.querySelector(".technical-native-chart canvas");
+        return !chart.nextElementSibling && !chart.drawnLabels.some(label => /^MA250 \d/.test(label));
+      });
     }
   } finally { await cdp.detach(); }
 }
@@ -568,6 +573,14 @@ try {
     return canvas.clientWidth <= 390 && canvas.drawnLabels.includes("16:00") && canvas.drawnLabels.includes("均价 127.993");
   });
   await intraday.screenshot({ path: "/tmp/stocks-intraday-opening-mobile.png" });
+  await intraday.evaluate(el => el.scrollIntoView({ block: "center" }));
+  const intradayBox = await intraday.boundingBox();
+  const scrollSession = await mobile.newCDPSession(page);
+  try {
+    await swipe(scrollSession, intradayBox.x + intradayBox.width / 2, intradayBox.y + intradayBox.height / 2, 2, 90);
+    await page.waitForFunction(top => document.querySelector(".technical-intraday-panel canvas")
+      .getBoundingClientRect().top > top + 32, intradayBox.y);
+  } finally { await scrollSession.detach(); }
   const sessionPicker = page.getByRole("combobox", { name: "交易时段" });
   await page.clock.setFixedTime(new Date((sessionOpen + 410 * 60) * 1000));
   assert.equal(await sessionPicker.inputValue(), "intraday");

@@ -301,7 +301,7 @@
   .native-stock-chart {
     contain: layout paint;
     overscroll-behavior: none;
-    touch-action: none;
+    touch-action: pan-y;
   }
 
   .native-stock-chart-canvas {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { swipe } from "./mobile-scroll.mjs";
 import { waitForChartPixels } from "./retina.mjs";
 
-async function checkPinch(canvas, cdp, x, y, tilt) {
+async function checkTouchGestures(page, canvas, cdp, x, y, tilt) {
   const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
   const fingers = (scale, shift) => [-1, 1].map((side, id) => ({
     id: id + 1, x: x + shift + side * 28 * scale, y: y + side * tilt * scale,
@@ -13,20 +13,40 @@ async function checkPinch(canvas, cdp, x, y, tilt) {
     return {
       spacing: b.x - a.x,
       firstDate: el.drawnLabels.find(label => /^\d\d-\d\d$/.test(label)),
-      inspectedDate: el.nextElementSibling?.textContent.match(/^\d{4}\/\d{2}\/\d{2}/)?.[0],
+      reading: !!el.nextElementSibling || el.drawnLabels.some(label => /^MA5 \d/.test(label)),
       top: el.getBoundingClientRect().top,
       pageScale: visualViewport.scale,
     };
   });
-  await touch("touchStart", fingers(1, 0));
+  const chart = canvas.locator("..");
+  const date = chart.getByText(/^\d{4}\/\d{2}\/\d{2}$/);
+  const anchor = { id: 1, x, y };
+  await touch("touchStart", [{ ...anchor, x: x + 24 }]);
   try {
+    await page.waitForTimeout(410);
+    assert.equal((await readChart()).reading, false, "Briefly resting a finger must leave the chart free to pan");
+    await touch("touchMove", [{ ...anchor, x: x + 30 }]);
+    await page.waitForTimeout(300);
+    assert.equal((await readChart()).reading, false, "Slow movement inside the pan threshold must cancel inspection");
+  } finally { await touch("touchEnd", []); }
+
+  let anchorDate;
+  await touch("touchStart", [anchor]);
+  try {
+    await chart.getByText("ROC12 %", { exact: true }).waitFor({ timeout: 3000 });
+    anchorDate = await date.innerText();
     const start = await readChart();
-    assert.ok(start.inspectedDate, "The pinch midpoint must identify a candle");
+    const pair = fingers(1, 0);
+    await touch("touchMove", [pair[0]]);
+    assert.equal((await readChart()).firstDate, start.firstDate, "Deliberate inspection must keep the time axis still");
+    assert.notEqual(await date.innerText(), anchorDate, "The long-press readout must follow the finger");
+    await touch("touchStart", pair);
+    assert.equal((await readChart()).reading, false, "The second finger must dismiss the long-press readout");
     for (const [scale, shift] of [[1.5, 15], [2.25, 34], [1.65, 12]]) {
       await touch("touchMove", fingers(scale, shift));
       const frame = await readChart();
       assert.ok(Math.abs(frame.spacing / start.spacing - scale) < 0.02, "Candle spacing must follow both zoom directions");
-      assert.equal(frame.inspectedDate, start.inspectedDate, "The candle under a moving midpoint must stay under the fingers");
+      assert.equal(frame.reading, false, "Pinching must not select a candle");
       assert.ok(Math.abs(frame.top - start.top) < 1 && frame.pageScale === start.pageScale, "Pinching must keep the page in place");
     }
     const beforeLift = await readChart();
@@ -37,9 +57,16 @@ async function checkPinch(canvas, cdp, x, y, tilt) {
     const panned = await readChart();
     assert.notEqual(panned.firstDate, beforeLift.firstDate, "The remaining finger must pan immediately");
     assert.ok(Math.abs(panned.spacing - beforeLift.spacing) < 0.001, "One remaining finger must preserve the zoom level");
+    assert.equal(panned.reading, false, "Panning must not display a fixed readout");
     await touch("touchMove", [{ ...left, x: left.x - 46 }]);
-    assert.equal((await readChart()).inspectedDate, panned.inspectedDate, "The candle must follow the remaining finger");
   } finally { await touch("touchEnd", []); }
+
+  // 最后一次捏合的中心右移 12px，剩余手指再左移 46px，原来的 K 线应随手到达此处。
+  await touch("touchStart", [{ ...anchor, x: x + 12 - 46 }]);
+  try {
+    assert.equal(await date.innerText({ timeout: 3000 }), anchorDate, "Zoom and pan must keep the same candle under the gesture");
+  } finally { await touch("touchCancel", []); }
+  assert.equal((await readChart()).reading, false, "Cancelling a held touch must clear the crosshair and tooltip");
 }
 
 export async function checkStackedIndicators(page) {
@@ -97,14 +124,8 @@ export async function checkStackedIndicators(page) {
       await page.screenshot({ path: `/tmp/stocks-kline-indicators-${width}.png` });
       assert.ok(await canvas.evaluate((el, point) => document.elementFromPoint(point.x, point.y) === el, { x: visible.x, y: lastY }),
         "The last indicator must be touchable inside the scroll viewport");
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: visible.x, y: lastY }] });
-      try {
-        await page.locator(".technical-native-chart").getByText("ROC12 %", { exact: true }).waitFor({ timeout: 3000 });
-      } finally {
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      }
       const tilt = Math.min(14, (lastY - visible.top) / 3, (visible.bottom - lastY) / 3);
-      await checkPinch(canvas, cdp, visible.x, lastY, tilt);
+      await checkTouchGestures(page, canvas, cdp, visible.x, lastY, tilt);
       const firstDate = await canvas.evaluate(el => el.drawnLabels.find(label => /^\d\d-\d\d$/.test(label)));
       await swipe(cdp, visible.x, lastY, 60, 0);
       await page.waitForFunction(first => document.querySelector(".technical-native-chart canvas").drawnLabels
