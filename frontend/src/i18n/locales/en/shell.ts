@@ -16,6 +16,17 @@ export default {
   "configuration": "Configuration",
   "skipToContent": "Skip to content",
   "showHeader": "Show top bar",
+  "screenAwake": {
+    "label": "Keep screen awake",
+    "short": "Awake",
+    "pausedShort": "Paused",
+    "off": "Keep the screen on while viewing the workspace.",
+    "requesting": "Requesting screen wake lock…",
+    "active": "The screen is staying awake. Select to turn off.",
+    "paused": "Screen wake lock paused. It will try again when you return to the page.",
+    "denied": "The device declined the request. Check power-saving settings and try again.",
+    "unsupported": "Keeping the screen awake requires HTTPS or localhost and a compatible browser."
+  },
   "mobileChatLabel": "Search or ask",
   "closeMobileChatLabel": "Close AI drawer",
   "themeLabels": {

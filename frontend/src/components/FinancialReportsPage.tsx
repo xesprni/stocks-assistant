@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { useErrorToast } from "@/components/common/Toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DropdownPanel } from "@/components/ui/dropdown-panel";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -231,7 +232,7 @@ function WatchlistSearchSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const selected = useMemo(
     () => items.find((item) => item.symbol.toUpperCase() === value.toUpperCase()) ?? null,
@@ -247,27 +248,14 @@ function WatchlistSearchSelect({
   useEffect(() => {
     if (!open) return undefined;
 
-    const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
-    function closeOnOutside(event: PointerEvent) {
-      const path = event.composedPath();
-      if (!rootRef.current || !path.includes(rootRef.current)) setOpen(false);
-    }
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-
-    document.addEventListener("pointerdown", closeOnOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener("pointerdown", closeOnOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
+    const frame = window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+    return () => window.cancelAnimationFrame(frame);
   }, [open]);
 
   function selectItem(item: WatchlistItem) {
     setOpen(false);
     setSearch("");
+    triggerRef.current?.focus({ preventScroll: true });
     onValueChange(item.symbol);
   }
 
@@ -279,7 +267,7 @@ function WatchlistSearchSelect({
   }
 
   return (
-    <div className={cn("relative min-w-0", className)} ref={rootRef}>
+    <div className={cn("relative min-w-0", className)}>
       <button
         aria-expanded={open}
         aria-haspopup="listbox"
@@ -291,6 +279,7 @@ function WatchlistSearchSelect({
           disabled && "cursor-not-allowed opacity-50",
         )}
         disabled={disabled}
+        ref={triggerRef}
         onClick={() => {
           setOpen((current) => !current);
           setSearch("");
@@ -302,8 +291,9 @@ function WatchlistSearchSelect({
       </button>
 
       {open ? (
-        <div className="absolute left-0 right-0 top-full z-[1000] mt-1 overflow-hidden rounded-md border border-border/80 bg-popover text-popover-foreground shadow-[0_18px_46px_hsl(var(--foreground)_/_0.16)]">
-          <div className="border-b border-border/70 p-2">
+        <DropdownPanel anchorRef={triggerRef} maxHeight="21rem" onDismiss={() => setOpen(false)}
+          className="flex flex-col overflow-hidden rounded-md border border-border/80 bg-popover text-popover-foreground shadow-[0_18px_46px_hsl(var(--foreground)_/_0.16)]">
+          <div className="shrink-0 border-b border-border/70 p-2">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -316,7 +306,7 @@ function WatchlistSearchSelect({
               />
             </div>
           </div>
-          <div className="max-h-72 overflow-y-auto overscroll-contain p-1 [-webkit-overflow-scrolling:touch]" role="listbox">
+          <div className="min-h-0 overflow-y-auto overscroll-contain p-1 [-webkit-overflow-scrolling:touch]" role="listbox">
             {filteredItems.length ? filteredItems.map((item) => {
               const active = item.symbol.toUpperCase() === value.toUpperCase();
               return (
@@ -342,7 +332,7 @@ function WatchlistSearchSelect({
               <div className="px-3 py-6 text-center text-xs text-muted-foreground">{copy.noWatchlistMatches}</div>
             )}
           </div>
-        </div>
+        </DropdownPanel>
       ) : null}
     </div>
   );
@@ -462,10 +452,10 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
   return (
     <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full">
       <div className="page-toolbar flex flex-col items-end gap-2">
-        <form className="flex w-full flex-col justify-end gap-2 sm:w-auto sm:flex-row sm:items-center" onSubmit={handleSubmit}>
+        <form className="grid w-full min-w-0 gap-2 min-[480px]:grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center lg:justify-end" onSubmit={handleSubmit}>
           {data?.symbol ? <Badge variant="outline" className="h-8">{data.symbol}</Badge> : null}
           <WatchlistSearchSelect
-            className="sm:w-52"
+            className="lg:w-52"
             copy={copy}
             disabled={isLoadingWatchlist}
             isLoading={isLoadingWatchlist}
@@ -473,7 +463,7 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
             onValueChange={handleWatchlistSelect}
             value={selectedWatchlistSymbol}
           />
-          <div className="relative sm:w-40">
+          <div className="relative min-w-0 lg:w-40">
             <Building2 className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="pl-8 uppercase"
@@ -484,14 +474,14 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
           </div>
           <Select
             aria-label={copy.statements}
-            className="sm:w-36"
+            className="lg:w-36"
             onValueChange={(next) => setKind(next as FinancialReportKind)}
             options={kindOptions}
             value={kind}
           />
           <Select
             aria-label={copy.reportPeriod}
-            className="sm:w-32"
+            className="lg:w-32"
             onValueChange={(next) => setPeriod(next as FinancialReportPeriod | "")}
             options={periodOptions}
             value={period}

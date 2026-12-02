@@ -11,8 +11,11 @@ export async function waitForChartPixels(page, density) {
     const matrix = ctx.getTransform();
     if (Math.abs(matrix.a * box.width - canvas.width) > 0.01 ||
         Math.abs(matrix.d * box.height - canvas.height) > 0.01) return false;
-    const row = ctx.getImageData(0, Math.floor(canvas.height / 3), canvas.width, 1);
-    return new Set(new Uint32Array(row.data.buffer)).size > 2;
+    // A single row may land on the divider or in the legend of a stacked indicator.
+    return [1 / 3, 0.08, 0.19, 0.61, 0.84].some(fraction => {
+      const row = ctx.getImageData(0, Math.floor(canvas.height * fraction), canvas.width, 1);
+      return new Set(new Uint32Array(row.data.buffer)).size > 2;
+    });
   }, density, { timeout: 10000 }).catch(async (cause) => {
     const info = await page.locator(".technical-native-chart canvas").first().evaluate(canvas => {
       const box = canvas.getBoundingClientRect();
@@ -71,6 +74,24 @@ export async function checkWebKit(browser, desktop, { origin, symbol, routeFixtu
     await page.locator('button[type="submit"]').click();
     await page.locator(".app-frame").waitFor();
     await waitForChartPixels(page, phoneProfile.deviceScaleFactor);
+    const indicators = page.locator(".technical-indicator-bar").getByRole("group", { name: "副图", exact: true }).getByRole("button");
+    const chart = page.locator(".technical-native-chart canvas");
+    const baseHeight = await chart.evaluate(el => el.clientHeight);
+    for (const toggle of await indicators.all()) await toggle.tap();
+    await waitForChartPixels(page, phoneProfile.deviceScaleFactor);
+    assert.ok(await chart.evaluate(el => el.clientHeight) >= baseHeight + 140 * await indicators.count());
+    const main = page.locator("#main-content");
+    await main.evaluate(el => {
+      const chartBottom = el.querySelector(".technical-native-chart").getBoundingClientRect().bottom;
+      el.scrollTop += chartBottom - innerHeight + 42;
+    });
+    assert.ok(await chart.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      const point = document.elementFromPoint(box.x + box.width / 2, box.bottom - 52);
+      const chips = document.querySelector(".technical-chip-panel").getBoundingClientRect();
+      return box.bottom <= innerHeight && chips.top >= box.bottom - 1 && point === el;
+    }), "The company page must scroll to the last indicator above the chip distribution");
+    for (const toggle of await indicators.all()) await toggle.tap();
     await page.setViewportSize({ width: 844, height: 390 });
     await page.evaluate(() => {
       document.documentElement.style.setProperty("--safe-left", "47px");
@@ -93,10 +114,13 @@ export async function checkWebKit(browser, desktop, { origin, symbol, routeFixtu
     await panel.locator('a[href="/watchlist"]').tap();
     await page.locator(".watchlist-analysis-shell canvas").waitFor();
     await waitForChartPixels(page, phoneProfile.deviceScaleFactor);
-    assert.ok(await page.locator(".watchlist-analysis-shell canvas").evaluate(el => {
+    const frame = await page.locator(".watchlist-analysis-shell canvas").evaluate(el => {
       const box = el.getBoundingClientRect();
-      return box.left >= 47 && box.right <= innerWidth - 47 && box.bottom <= innerHeight - 21;
-    }));
+      const port = el.closest(".technical-chart-viewport");
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: innerWidth, height: innerHeight,
+        canvasHeight: box.height, portHeight: port.clientHeight, scrollTop: port.scrollTop };
+    });
+    assert.ok(frame.left >= 47 && frame.right <= frame.width - 47 && frame.bottom <= frame.height - 21, JSON.stringify(frame));
     assert.deepEqual(errors, []);
   } finally {
     await phone.close();

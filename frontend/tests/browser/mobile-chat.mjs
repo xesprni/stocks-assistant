@@ -56,7 +56,9 @@ export async function checkMobileChat(page, { origin, session }) {
       assert.ok(await dialog.isVisible(), "Escape from the input collapses it without dismissing the chat");
       await dialog.getByRole("button", { name: "历史", exact: true }).click();
       await visibleBounds(dialog.locator(".chat-history-menu"), viewport);
-      await dialog.getByRole("button", { name: "历史", exact: true }).click();
+      await page.keyboard.press("Escape");
+      await dialog.locator(".chat-history-menu").waitFor({ state: "hidden" });
+      assert.ok(await dialog.getByRole("button", { name: "历史", exact: true }).evaluate(el => document.activeElement === el));
       await page.screenshot({ path: `/tmp/stocks-chat-${viewport.width}.png` });
       await dialog.getByRole("button", { name: "关闭 AI 抽屉", exact: true }).click();
       await dialog.waitFor({ state: "hidden" });

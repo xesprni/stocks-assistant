@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { build } from "esbuild";
 import { waitForChartPixels } from "./retina.mjs";
+import { checkStackedIndicators } from "./stacked-indicators.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
 const assets = new URL("../../dist/assets/", import.meta.url);
 const cssName = (await readdir(assets)).find((name) => /^index-.*\.css$/.test(name));
@@ -233,6 +234,7 @@ async function checkMobileMAs(mobile) {
     }
   } finally { await cdp.detach(); }
 }
+
 try {
   page = await context.newPage(); page.on("pageerror", (error) => errors.push(error.message)); page.setDefaultTimeout(8000);
   await page.goto(origin); await waitRows(4);
@@ -516,6 +518,7 @@ try {
   await page.goto(origin);
   await page.getByRole("slider", { name: "查看筹码价位", exact: true }).waitFor();
   await checkMobileMAs(mobile);
+  await checkStackedIndicators(page);
   const touchCanvas = page.locator(".technical-native-chart canvas");
   await touchCanvas.tap({ position: { x: 50, y: 42 } });
   await touchCanvas.tap({ position: { x: 50, y: 42 } });
@@ -583,7 +586,7 @@ try {
   await sessionPicker.selectOption("intraday");
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
   await page.setViewportSize({ width: 844, height: 390 });
-  await page.getByRole("button", { name: "资金", exact: true }).click();
+  await page.getByRole("button", { name: "资金", exact: true }).tap();
   await page.locator(".capital-flow-canvas canvas").waitFor();
   await page.waitForFunction(() => document.querySelector(".capital-flow-canvas canvas")?.curveSegments === 99);
   for (const [width, height] of [[844, 390], [667, 375], [568, 320]]) {

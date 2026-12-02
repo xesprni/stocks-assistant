@@ -146,7 +146,7 @@ export function buildKLineChartModel(
   const volumes = bars.map(bar => bar.volume);
   const panes: NativeChartPane[] = [
     { id: "price", label: "PRICE", heightWeight: 3 },
-    { id: "volume", label: "VOL", heightWeight: 0.72 },
+    { id: "volume", label: "VOL", heightWeight: 0.72, zeroBased: true },
   ];
   const series: NativeChartSeries[] = [{
     id: "candles", paneId: "price", title: "OHLC", type: "candlestick",

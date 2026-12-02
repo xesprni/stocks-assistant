@@ -1,6 +1,7 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ToastProvider } from "@/components/common/Toast";
+import { ScreenWakeLockProvider } from "@/components/shell/ScreenWakeLock";
 import { WatchlistPage } from "@/pages/WatchlistPage";
 import { ColorSchemeProvider } from "@/lib/color-scheme";
 function Fixture() {
@@ -9,4 +10,8 @@ function Fixture() {
     <WatchlistPage language="zh" canViewPriceAlerts canEditPriceAlerts selectedSymbol={symbol} onSelectedSymbolChange={setSymbol} onOpenFinancials={() => {}} />
   </main>;
 }
-createRoot(document.getElementById("root")!).render(<StrictMode><ColorSchemeProvider><ToastProvider><Fixture /></ToastProvider></ColorSchemeProvider></StrictMode>);
+createRoot(document.getElementById("root")!).render(
+  <StrictMode><ColorSchemeProvider><ToastProvider>
+    <ScreenWakeLockProvider userId="fixture"><Fixture /></ScreenWakeLockProvider>
+  </ToastProvider></ColorSchemeProvider></StrictMode>
+);

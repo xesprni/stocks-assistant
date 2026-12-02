@@ -4,6 +4,7 @@ import { useToast } from "@/components/common/Toast";
 import { DashboardMobileChatDock } from "@/components/shell/DashboardMobileChatDock";
 import { Header } from "@/components/shell/Header";
 import { PageFallback } from "@/components/shell/PageFallback";
+import { ScreenWakeLockProvider } from "@/components/shell/ScreenWakeLock";
 import { Button } from "@/components/ui/button";
 import { getNavigationGroups } from "@/components/shell/navigation";
 import { useChatRunController } from "@/hooks/useChatRunController";
@@ -563,6 +564,7 @@ function ConsoleApp({ userId }: { userId: string }) {
 
   return (
     <I18nProvider language={language}>
+      <ScreenWakeLockProvider userId={userId}>
       <div className={cn("console-shell h-[100dvh] overflow-hidden", activePage === "watchlist" && "console-shell-watchlist")}>
         <a className="skip-link" href="#main-content">{getMessages(language).shell.skipToContent}</a>
         {confirmDialog.dialog}
@@ -756,6 +758,7 @@ function ConsoleApp({ userId }: { userId: string }) {
           ) : null}
         </div>
       </div>
+      </ScreenWakeLockProvider>
     </I18nProvider>
   );
 }

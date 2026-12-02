@@ -110,6 +110,7 @@ export function ChatPage({
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const composerTriggerRef = useRef<HTMLButtonElement | null>(null);
   const historyMenuRef = useRef<HTMLDivElement | null>(null);
+  const historyTriggerRef = useRef<HTMLButtonElement>(null);
   const openComposerLabel = getMessages(language).chat.openComposerLabel;
   const closeComposerLabel = getMessages(language).chat.closeComposerLabel;
   const expandLabel = expanded
@@ -184,7 +185,8 @@ export function ChatPage({
   }, [conversations, language]);
 
   useEffect(() => {
-    function closeFloatingPanels(event: globalThis.MouseEvent) {
+    if (!historyOpen) return;
+    function closeFloatingPanels(event: PointerEvent) {
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (historyMenuRef.current && !historyMenuRef.current.contains(target)) {
@@ -192,9 +194,9 @@ export function ChatPage({
       }
     }
 
-    document.addEventListener("mousedown", closeFloatingPanels);
-    return () => document.removeEventListener("mousedown", closeFloatingPanels);
-  }, []);
+    document.addEventListener("pointerdown", closeFloatingPanels);
+    return () => document.removeEventListener("pointerdown", closeFloatingPanels);
+  }, [historyOpen]);
 
   useEffect(() => {
     if (prompt.trim()) {
@@ -460,13 +462,23 @@ export function ChatPage({
               >
                 {isCreatingConversation ? <Loader2 className="size-5 animate-spin" /> : <PencilLine className="size-5" />}
               </Button>
-              <div className="relative" ref={historyMenuRef}>
+              <div className="relative" ref={historyMenuRef} onKeyDown={(event) => {
+                if (!historyOpen || event.key !== "Escape" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setHistoryOpen(false);
+                historyTriggerRef.current?.focus({ preventScroll: true });
+              }}>
                 <Button
                   aria-expanded={historyOpen}
                   aria-haspopup="menu"
                   aria-label={common.history}
                   className="h-11 w-11 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground sm:h-12 sm:w-12"
-                  onClick={() => setHistoryOpen((current) => !current)}
+                  onClick={(event) => {
+                    event.currentTarget.focus({ preventScroll: true });
+                    setHistoryOpen((current) => !current);
+                  }}
+                  ref={historyTriggerRef}
                   size="icon"
                   title={common.history}
                   type="button"

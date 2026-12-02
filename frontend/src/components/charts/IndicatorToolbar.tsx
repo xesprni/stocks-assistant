@@ -16,7 +16,7 @@ export function IndicatorToolbar({ active, copy, onToggle }: {
     { label: copy.overlays, indicators: OVERLAY_INDICATORS },
   ];
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border bg-background px-3 py-1">
+    <div className="technical-indicator-toolbar flex shrink-0 items-center gap-2 border-b border-border bg-background px-3 py-1">
       <IndicatorSettings active={active} />
       <div className="technical-indicator-bar flex min-w-0 flex-1 items-center gap-x-2 gap-y-1 overflow-x-auto sm:flex-wrap">
         {groups.map(({ label, indicators }) => (

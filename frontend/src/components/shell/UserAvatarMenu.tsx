@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ScreenWakeLockButton } from "@/components/shell/ScreenWakeLock";
 import { useHeaderPopover } from "@/hooks/useHeaderPopover";
 import type { AppLanguage } from "@/i18n";
 import { getMessages, localeFor } from "@/i18n";
@@ -168,6 +169,7 @@ export function UserAvatarMenu({
         </div>
 
         <div className="border-t border-border/65 pt-2">
+          <ScreenWakeLockButton />
           <Button className="h-8 w-full justify-start text-destructive hover:text-destructive" onClick={onLogout} size="sm" type="button" variant="ghost">
             <LogOut />
             {copy.logout}

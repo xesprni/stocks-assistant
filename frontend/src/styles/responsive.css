@@ -259,17 +259,19 @@
 }
 
 @media (hover: none) and (pointer: coarse) and (orientation: landscape) and (max-height: 560px) {
-  .console-shell-watchlist .app-top-edge-trigger {
+  .console-shell-watchlist:has([data-landscape-view="chart"]) :is(.app-top-edge-trigger, .app-header) {
+    visibility: hidden;
+  }
+
+  .watchlist-back-to-list {
+    display: inline-flex;
+  }
+
+  .watchlist-page-shell[data-landscape-view="list"] .watchlist-analysis-shell {
     display: none;
-    pointer-events: none;
   }
 
-  .console-shell-watchlist .panel.app-header {
-    pointer-events: none;
-    z-index: 40;
-  }
-
-  .watchlist-page-shell {
+  .watchlist-page-shell[data-landscape-view="chart"] {
     background: hsl(var(--background)) !important;
     border: 0 !important;
     border-radius: 0 !important;
@@ -283,13 +285,12 @@
     z-index: 70;
   }
 
-  .watchlist-page-shell > .panel-header,
-  .watchlist-page-shell > .page-toolbar,
-  .watchlist-list-shell {
+  .watchlist-page-shell[data-landscape-view="chart"] > .page-toolbar,
+  .watchlist-page-shell[data-landscape-view="chart"] .watchlist-list-shell {
     display: none !important;
   }
 
-  .watchlist-page-grid {
+  .watchlist-page-shell[data-landscape-view="chart"] .watchlist-page-grid {
     display: flex !important;
     flex: 1 1 auto;
     flex-direction: column;
@@ -318,6 +319,10 @@
     height: 100%;
     min-height: 0 !important;
     overflow: hidden;
+  }
+
+  .watchlist-analysis-shell .technical-indicator-toolbar {
+    padding-block: 0;
   }
 
   .watchlist-analysis-shell .technical-indicator-bar {
@@ -357,10 +362,11 @@
     padding-bottom: 4px;
   }
 
-  .watchlist-analysis-shell .technical-native-chart {
-    flex: 1 1 auto;
-    height: 100%;
-    min-height: 0 !important;
+  .watchlist-analysis-shell .technical-chart-viewport {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
 
   /* 横屏高度由外层分配，资金图不能继续保留竖屏的最小高度。 */

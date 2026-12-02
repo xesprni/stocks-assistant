@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drawLinePath, drawPaneLegend } from "../src/components/charts/native/drawing";
-import { buildPaneLayouts, cacheSeries, createXMapper, valueToY, visiblePaneRange } from "../src/components/charts/native/geometry";
+import { buildPaneLayouts, cacheSeries, createXMapper, paddedRange, valueToY, visiblePaneRange } from "../src/components/charts/native/geometry";
 import { buildIntradayChartModel } from "../src/components/charts/intraday-model";
 import { buildKLineChartModel } from "../src/components/charts/kline-model";
 import { MA_PERIODS } from "../src/components/charts/technical-settings";
@@ -15,6 +15,16 @@ const theme: NativeChartTheme = {
 const bars = Array.from({ length: 500 }, (_, i) => ({ time: i, open: 100 + i, high: 103 + i, low: 98 + i, close: 101 + i, volume: 1000 }));
 const model = buildKLineChartModel(bars, new Set(["MA"]), new Set(MA_PERIODS), theme);
 const series = cacheSeries(bars.map((bar) => bar.time), model.series);
+
+test("roundoff in a flat indicator stays level while genuine small movements retain their scale", () => {
+  const layout = buildPaneLayouts(360, 152, [{ id: "atr", heightWeight: 1 }])[0];
+  const almostFlat = { min: 5.99999999999999, max: 6.00000000000001 };
+  const range = paddedRange(almostFlat);
+  assert.ok(valueToY(almostFlat.min, range, layout) - valueToY(almostFlat.max, range, layout) < 1);
+  const moving = { min: 0.000001, max: 0.0000011 };
+  const small = paddedRange(moving);
+  assert.ok(valueToY(moving.min, small, layout) - valueToY(moving.max, small, layout) > 80);
+});
 
 function canvasProbe() {
   const text: { value: string; x: number; y: number; width: number }[] = [];

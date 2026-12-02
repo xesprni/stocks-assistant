@@ -1,4 +1,5 @@
 import { useToast } from "@/components/common/Toast";
+import { Button } from "@/components/ui/button";
 import { ChartIndicatorContext } from "@/lib/chart-indicator-context";
 import { useI18n } from "@/i18n/react";
 import { CapitalFlowChart } from "@/components/CapitalFlowChart";
@@ -6,12 +7,13 @@ import { IntradayCharts } from "@/components/charts/IntradayCharts";
 import { IndicatorToolbar } from "@/components/charts/IndicatorToolbar";
 import { KLineChart } from "@/components/charts/KLineChart";
 import { SymbolSideNav } from "@/components/charts/SymbolSideNav";
+import { ScreenWakeLockButton } from "@/components/shell/ScreenWakeLock";
 import { TECHNICAL_ACTIVE_TAB_STORAGE_KEY } from "@/components/charts/technical-data";
 import { readMAPeriods, MA_PERIODS, MA_SELECTION_STORAGE_KEY, OVERLAY_INDICATORS, SUB_INDICATORS, technicalCopy, type IndicatorKey, type MAPeriod, type Props } from "@/components/charts/technical-settings";
 import { useIsDark } from "@/components/charts/useNativeChartTheme";
 import { readStoredValue, writeStoredValue } from "@/lib/local-storage";
 import type { ChartSession } from "@/types/market";
-import { BarChart2 } from "lucide-react";
+import { ArrowLeft, BarChart2 } from "lucide-react";
 import {
   useContext,
   useEffect,
@@ -132,7 +134,12 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
         {/* Main content */}
         <div className="technical-main-content flex min-h-0 flex-1 flex-col lg:overflow-hidden">
           {/* Tab switch: 分时 / K线 */}
-          <div className="technical-tab-bar flex shrink-0 items-center gap-2 border-b border-border bg-background px-3">
+          <div className="technical-tab-bar flex shrink-0 flex-wrap items-center gap-x-1 border-b border-border bg-background px-2 sm:gap-x-2 sm:px-3">
+            {embedded && onBack && (
+              <Button className="watchlist-back-to-list hidden h-9 px-2" variant="ghost" size="sm" type="button" onClick={onBack}>
+                <ArrowLeft />{messages.ui.watchlist.companies}
+              </Button>
+            )}
             <div className="flex h-9 items-center gap-1 border-b border-border/70">
               <button
                 onClick={() => { setActiveTab("kline"); setSelectedSession("intraday"); }}
@@ -162,21 +169,24 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
                 {copy.capitalFlow}
               </button>
             </div>
-            {showSessionPicker && supportsExtended && activeTab !== "capital" && (
-              <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span className="hidden sm:inline">{copy.sessionLabel}</span>
-                <select aria-label={copy.sessionLabel} value={chartSession}
-                  className="h-8 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground focus-visible:outline-ring"
-                  onChange={(event) => {
-                    setSelectedSession(event.currentTarget.value as ChartSession);
-                    setActiveTab("intraday");
-                  }}>
-                  {(["intraday", "pre", "post", "overnight", "all"] as const).map((session) => (
-                    <option key={session} value={session}>{copy.sessions[session]}</option>
-                  ))}
-                </select>
-              </label>
-            )}
+            <div className="ms-auto flex items-center gap-1">
+              {showSessionPicker && supportsExtended && activeTab !== "capital" && (
+                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className="hidden sm:inline">{copy.sessionLabel}</span>
+                  <select aria-label={copy.sessionLabel} value={chartSession}
+                    className="h-8 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground focus-visible:outline-ring"
+                    onChange={(event) => {
+                      setSelectedSession(event.currentTarget.value as ChartSession);
+                      setActiveTab("intraday");
+                    }}>
+                    {(["intraday", "pre", "post", "overnight", "all"] as const).map((session) => (
+                      <option key={session} value={session}>{copy.sessions[session]}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <ScreenWakeLockButton compact />
+            </div>
           </div>
 
           {activeTab === "kline" ? (

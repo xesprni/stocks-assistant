@@ -54,7 +54,7 @@ export function DashboardMobileChatDock({
   return (
     <>
       {!drawerPresent ? (
-        <div className="dashboard-chat-searchbar fixed inset-x-0 bottom-0 z-[920] px-3 pb-[calc(0.85rem+env(safe-area-inset-bottom))] pt-3 xl:hidden">
+        <div className="dashboard-chat-searchbar fixed inset-x-0 bottom-0 z-50 px-3 pb-[calc(0.85rem+env(safe-area-inset-bottom))] pt-3 xl:hidden">
           <button
             aria-label={mobileChatLabel}
             className="flex h-14 w-full items-center gap-3 rounded-[2rem] border border-border/75 bg-card px-4 text-left text-base font-semibold text-muted-foreground shadow-[0_-10px_30px_hsl(var(--background)_/_0.75),0_14px_34px_hsl(var(--foreground)_/_0.13)] transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"

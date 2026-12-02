@@ -21,8 +21,10 @@ export function NativeStockChart({
   formatCrosshairValueLabel,
   renderTooltip,
   enableTouchCrosshairHaptics = false,
+  stackedHeight,
   className,
 }: NativeStockChartProps) {
+  const stacked = stackedHeight != null;
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sizeRef = useRef({ width: 0, height: 0 });
@@ -385,6 +387,7 @@ export function NativeStockChart({
   const handleWheel = (event: WheelEvent) => {
     const current = dataRef.current;
     if (current.times.length === 0 || layoutsRef.current.length === 0) return;
+    if (stacked && !event.ctrlKey && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) return;
     event.preventDefault();
     event.stopPropagation();
     const point = pointFromEvent(event);
@@ -424,6 +427,17 @@ export function NativeStockChart({
     return () => canvas.removeEventListener("wheel", listener);
   }, []);
 
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!stacked || !canvas) return;
+    // 单指纵向滑动交给原生滚动，双指缩放和长按读数仍由图表处理。
+    const onTouchMove = (event: TouchEvent) => {
+      if (event.cancelable && (event.touches.length > 1 || inspectPointerIdRef.current != null)) event.preventDefault();
+    };
+    canvas.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => canvas.removeEventListener("touchmove", onTouchMove);
+  }, [stacked]);
+
   const finishPointer = (event: PointerEvent<HTMLCanvasElement>) => {
     clearLongPressTimer();
     if (inspectPointerIdRef.current === event.pointerId) inspectPointerIdRef.current = null;
@@ -439,27 +453,42 @@ export function NativeStockChart({
   };
 
   const tooltipContent = tooltipState && renderTooltip ? renderTooltip(tooltipState) : null;
-  const tooltipStyle: CSSProperties | undefined = tooltipState
-    ? {
-      left: tooltipState.x > sizeRef.current.width - 220 ? tooltipState.x - 12 : tooltipState.x + 12,
-      maxWidth: "min(14rem, calc(100% - 1rem))",
-      top: tooltipState.y > sizeRef.current.height - 150 ? tooltipState.y - 12 : tooltipState.y + 12,
-      transform: [
-        tooltipState.x > sizeRef.current.width - 220 ? "translateX(-100%)" : "",
-        tooltipState.y > sizeRef.current.height - 150 ? "translateY(-100%)" : "",
-      ].filter(Boolean).join(" ") || undefined,
+  let tooltipStyle: CSSProperties | undefined;
+  if (tooltipState && tooltipContent) {
+    const { width, height } = sizeRef.current;
+    const { x, y } = tooltipState;
+    let above = y;
+    let below = height - y;
+    const container = containerRef.current;
+    if (stacked && container?.parentElement) {
+      const top = container.getBoundingClientRect().top;
+      const frame = container.parentElement.getBoundingClientRect();
+      above = y + top - Math.max(0, frame.top, top);
+      below = Math.min(window.innerHeight, frame.bottom, top + height) - (top + y);
     }
-    : undefined;
+    const flipX = x > width - 220 && x > width / 2;
+    const flipY = below < 150 && above > below;
+    tooltipStyle = {
+      left: flipX ? x - 12 : x + 12,
+      maxWidth: "min(14rem, calc(100% - 1rem))",
+      top: flipY ? y - 12 : y + 12,
+      transform: `translate(${flipX ? "-100%" : "0"}, ${flipY ? "-100%" : "0"})`,
+    };
+  }
 
   return (
-    <div ref={containerRef} className={["native-stock-chart", className].filter(Boolean).join(" ")} style={{ minWidth: 0, position: "relative" }}>
+    <div ref={containerRef} className={["native-stock-chart", className].filter(Boolean).join(" ")}
+      style={{
+        minWidth: 0, position: "relative", height: stackedHeight,
+        flex: stacked ? "none" : undefined, touchAction: stacked ? "pan-y" : undefined,
+      }}>
       <canvas
         ref={canvasRef}
         title={interactionHint}
         aria-label={interactionHint}
         tabIndex={onCandleDoubleClick ? -1 : undefined}
         className="native-stock-chart-canvas absolute inset-0 block h-full w-full"
-        style={{ cursor: dragRef.current ? "grabbing" : "crosshair", touchAction: "none" }}
+        style={{ cursor: dragRef.current ? "grabbing" : "crosshair" }}
         onContextMenu={(event) => event.preventDefault()}
         onDoubleClick={(event) => {
           if (!onCandleDoubleClick || event.button !== 0) return;
@@ -470,7 +499,7 @@ export function NativeStockChart({
           }
         }}
         onPointerDown={(event) => {
-          event.preventDefault();
+          if (!stacked || event.pointerType !== "touch") event.preventDefault();
           if (dataRef.current.times.length === 0) return;
           event.currentTarget.setPointerCapture(event.pointerId);
           const point = pointFromEvent(event);
@@ -499,7 +528,7 @@ export function NativeStockChart({
           scheduleDraw();
         }}
         onPointerMove={(event) => {
-          event.preventDefault();
+          if (!stacked || event.pointerType !== "touch") event.preventDefault();
           const point = pointFromEvent(event);
           if (activePointersRef.current.has(event.pointerId)) {
             activePointersRef.current.set(event.pointerId, point);
@@ -516,22 +545,29 @@ export function NativeStockChart({
             scheduleDraw();
             return;
           }
+          const drag = dragRef.current;
+          if (stacked && event.pointerType === "touch" && !drag) return;
+          if (drag?.pointerType === "touch" && longPressTimerRef.current != null) {
+            const dx = point.x - drag.startX;
+            const dy = point.y - drag.startY;
+            if (Math.hypot(dx, dy) <= TOUCH_PAN_THRESHOLD_PX) return;
+            clearLongPressTimer();
+            if (stacked && Math.abs(dy) > Math.abs(dx)) {
+              dragRef.current = null;
+              crosshairRef.current = null;
+              setTooltipState(null);
+              scheduleDraw();
+              return;
+            }
+          }
           updateCrosshair(point.x, point.y);
           const current = dataRef.current;
-          if (dragRef.current && layoutsRef.current.length > 0 && current.times.length > 0) {
-            if (dragRef.current.pointerType === "touch" && longPressTimerRef.current != null) {
-              const movement = Math.hypot(point.x - dragRef.current.startX, point.y - dragRef.current.startY);
-              if (movement <= TOUCH_PAN_THRESHOLD_PX) {
-                scheduleDraw();
-                return;
-              }
-              clearLongPressTimer();
-            }
-            const mapper = createXMapper(layoutsRef.current[0], normalizeViewport(dragRef.current.startViewport, current.times.length));
-            const deltaBars = panDeltaBars(point.x - dragRef.current.startX, mapper.spacing, dragRef.current.panMode);
+          if (drag && layoutsRef.current.length > 0 && current.times.length > 0) {
+            const mapper = createXMapper(layoutsRef.current[0], normalizeViewport(drag.startViewport, current.times.length));
+            const deltaBars = panDeltaBars(point.x - drag.startX, mapper.spacing, drag.panMode);
             setViewport({
-              from: dragRef.current.startViewport.from + deltaBars,
-              to: dragRef.current.startViewport.to + deltaBars,
+              from: drag.startViewport.from + deltaBars,
+              to: drag.startViewport.to + deltaBars,
             });
           } else {
             scheduleDraw();
@@ -542,6 +578,10 @@ export function NativeStockChart({
         }}
         onPointerCancel={(event) => {
           finishPointer(event);
+          if (stacked) {
+            crosshairRef.current = null;
+            setTooltipState(null);
+          }
         }}
         onLostPointerCapture={(event) => {
           clearLongPressTimer();

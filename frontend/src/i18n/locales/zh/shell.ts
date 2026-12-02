@@ -16,6 +16,17 @@ export default {
   "configuration": "配置",
   "skipToContent": "跳到主要内容",
   "showHeader": "显示顶部栏",
+  "screenAwake": {
+    "label": "屏幕常亮",
+    "short": "常亮",
+    "pausedShort": "已暂停",
+    "off": "开启后，查看工作台时屏幕会保持常亮。",
+    "requesting": "正在开启屏幕常亮…",
+    "active": "屏幕常亮已开启，点击可关闭。",
+    "paused": "屏幕常亮已暂停，回到页面时会尝试恢复。",
+    "denied": "系统未允许屏幕常亮。请检查省电设置后重试。",
+    "unsupported": "屏幕常亮需要 HTTPS 或 localhost，以及支持此功能的浏览器。"
+  },
   "mobileChatLabel": "搜索或提问",
   "closeMobileChatLabel": "关闭 AI 抽屉",
   "themeLabels": {

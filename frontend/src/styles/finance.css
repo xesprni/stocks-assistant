@@ -305,7 +305,7 @@
   }
 
   .native-stock-chart-canvas {
-    touch-action: none;
+    touch-action: inherit;
   }
 
   .portfolio-table-row {

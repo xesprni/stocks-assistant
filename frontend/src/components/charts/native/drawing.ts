@@ -47,7 +47,8 @@ export function drawLinePath(
   ctx.rect(layout.x, layout.y + layout.legendHeight, layout.width, layout.height - layout.legendHeight);
   ctx.clip();
   ctx.strokeStyle = series.color ?? "#2962ff";
-  ctx.lineWidth = series.lineWidth ?? 1.4;
+  ctx.lineWidth = layout.reserveLegendSpace ? Math.max(1.8, series.lineWidth ?? 0) : series.lineWidth ?? 1.4;
+  if (layout.reserveLegendSpace) ctx.lineJoin = "round";
   if (series.smooth) ctx.lineCap = "round";
   ctx.setLineDash(series.dashed ? [5, 4] : []);
   ctx.beginPath();
@@ -237,28 +238,30 @@ export function drawPaneLegend(
     return !layout.intraday?.priceSeriesIds?.includes(item.id) ||
       (index == null ? item.id === layout.intraday.priceSeriesId : !!item.points[index]);
   });
-  if (!layout.label && paneSeries.length === 0) return;
+  if (!layout.label && paneSeries.length === 0) return 0;
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(layout.x + 4, layout.y + 4, Math.max(1, layout.width - 8), Math.max(1, layout.height - 8));
   ctx.clip();
-  ctx.font = "11px Inter, ui-sans-serif, system-ui, sans-serif";
+  ctx.font = `${layout.reserveLegendSpace ? 12 : 11}px Inter, ui-sans-serif, system-ui, sans-serif`;
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
 
   const startX = layout.x + 8;
-  const startY = layout.y + (layout.legendHeight ? 10 : 14);
+  const startY = layout.y + (layout.reserveLegendSpace ? 12 : layout.legendHeight ? 10 : 14);
   const maxX = layout.x + layout.width - 8;
-  const maxY = layout.y + (layout.legendHeight ? layout.legendHeight - 4 : layout.height - 8);
+  const maxY = layout.y + (layout.reserveLegendSpace ? layout.height / 2 : layout.legendHeight ? layout.legendHeight - 4 : layout.height - 8);
 
   function layoutEntries(valueIndex: number | null) {
     let x = startX + (layout.label ? ctx.measureText(layout.label).width + 12 : 0);
     let y = startY;
     const entries: { item: CachedSeries; text: string; x: number; y: number; marker: boolean }[] = [];
     for (const item of paneSeries) {
-      const text = legendTextForSeries(item, valueIndex, layout.intraday ? formatIntradayPrice : formatNumber);
       const point = valueIndex == null ? null : item.points[valueIndex];
+      const text = layout.reserveLegendSpace && item.title === layout.label && point && "value" in point
+        ? formatNumber(point.value)
+        : legendTextForSeries(item, valueIndex, layout.intraday ? formatIntradayPrice : formatNumber);
       // 窄屏将 OHLC 按完整的字段和值换行，不能把整段文本裁掉或挤掉后面的长周期均线。
       const parts = item.type === "candlestick" && point && "open" in point && ctx.measureText(text).width + 30 > maxX - startX
         ? [item.title ?? item.id, `O ${formatNumber(point.open)}`, `H ${formatNumber(point.high)}`, `L ${formatNumber(point.low)}`, `C ${formatNumber(point.close)}`]
@@ -268,7 +271,7 @@ export function drawPaneLegend(
         const entryWidth = (marker ? 18 : 0) + ctx.measureText(part).width + 12;
         if (x + entryWidth > maxX && x > startX) {
           x = startX;
-          y += 15;
+          y += layout.reserveLegendSpace ? 17 : 15;
         }
         entries.push({ item, text: part, x, y, marker });
         x += entryWidth;
@@ -282,13 +285,18 @@ export function drawPaneLegend(
   if (entries.some((entry) => entry.y > maxY)) entries = layoutEntries(null);
 
   if (layout.label) {
-    ctx.fillStyle = theme.mutedText;
+    ctx.fillStyle = layout.reserveLegendSpace ? theme.text : theme.mutedText;
+    ctx.save();
+    if (layout.reserveLegendSpace) ctx.font = "600 12px Inter, ui-sans-serif, system-ui, sans-serif";
     ctx.fillText(layout.label, startX, startY);
+    ctx.restore();
   }
 
+  let lastRowY = startY;
   for (const { item, text, x, y, marker } of entries) {
     const color = legendColorForSeries(item, index, theme);
     if (y > maxY) break;
+    lastRowY = y;
 
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
@@ -307,6 +315,7 @@ export function drawPaneLegend(
     ctx.fillText(text, x + (marker ? 16 : 0), y);
   }
   ctx.restore();
+  return lastRowY - layout.y + 10;
 }
 
 function drawLastPrice(
@@ -370,6 +379,7 @@ export function drawChart(
   const { a: scaleX, d: scaleY } = ctx.getTransform();
   const verticalStroke = Math.max(1, Math.round(scaleX)) / scaleX;
   const horizontalStroke = Math.max(1, Math.round(scaleY)) / scaleY;
+  const legendIndex = crosshair && crosshair.index >= 0 && crosshair.index < times.length ? crosshair.index : null;
 
   ctx.font = "11px Inter, ui-sans-serif, system-ui, sans-serif";
   ctx.textBaseline = "middle";
@@ -381,6 +391,10 @@ export function drawChart(
 
     ctx.fillStyle = theme.background;
     ctx.fillRect(0, layout.y, width, layout.height);
+    if (layout.reserveLegendSpace) {
+      // 副图先排图例，再按实际行数给曲线和刻度留出独立空间。
+      layout.legendHeight = drawPaneLegend(ctx, layout, series, legendIndex ?? Math.floor(normalized.to), theme);
+    }
     ctx.strokeStyle = theme.border;
     ctx.lineWidth = horizontalStroke;
     const dividerY = alignedStroke(layout.y + layout.height - horizontalStroke / 2, scaleY, horizontalStroke);
@@ -391,7 +405,8 @@ export function drawChart(
 
     ctx.strokeStyle = theme.grid;
     const bounds = paddedBounds(layout);
-    const tickCount = layout.intraday ? 2 : layout.legendHeight ? clamp(Math.floor(bounds.height / 18), 1, 4) : 4;
+    const tickSpacing = layout.reserveLegendSpace ? 26 : 18;
+    const tickCount = layout.intraday ? 2 : layout.legendHeight ? clamp(Math.floor(bounds.height / tickSpacing), 1, 4) : 4;
     const step = (range.max - range.min) / tickCount;
     for (let tick = 0; tick <= tickCount; tick++) {
       const value = range.max - step * tick;
@@ -484,10 +499,11 @@ export function drawChart(
     ctx.strokeStyle = theme.crosshair;
     ctx.lineWidth = verticalStroke;
     ctx.setLineDash([4, 4]);
-    const chartBottom = Math.max(...layouts.map((layout) => layout.y + layout.height));
     ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, chartBottom);
+    for (const layout of layouts) {
+      ctx.moveTo(x, layout.y + layout.legendHeight);
+      ctx.lineTo(x, layout.y + layout.height);
+    }
     ctx.stroke();
     ctx.setLineDash([]);
 
@@ -528,9 +544,10 @@ export function drawChart(
     drawTextPill(ctx, timeLabel, x + 6, height - TIME_AXIS_HEIGHT / 2, theme, "left", width);
   }
 
-  const legendIndex = crosshair && crosshair.index >= 0 && crosshair.index < times.length ? crosshair.index : null;
   for (const layout of layouts) {
-    drawPaneLegend(ctx, layout, series, legendIndex ?? (layout.legendHeight ? lastPriceIndex : null), theme);
+    if (!layout.reserveLegendSpace) {
+      drawPaneLegend(ctx, layout, series, legendIndex ?? (layout.legendHeight ? lastPriceIndex : null), theme);
+    }
   }
 
   return layouts;

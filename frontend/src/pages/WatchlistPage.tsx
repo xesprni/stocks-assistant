@@ -258,6 +258,7 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
   const [category, setCategory] = usePageViewState<WatchlistMarket>("watchlistMarket", () =>
     inferCategoryFromSymbol(selectedSymbol) ?? readStoredValue(WATCHLIST_CATEGORY_STORAGE_KEY, ["all", "US", "A", "H"], "all"));
   const [activeSymbol, setActiveSymbol] = usePageViewState<string>("watchlistSymbol", selectedSymbol);
+  const [showLandscapeList, setShowLandscapeList] = usePageViewState<boolean>("watchlistLandscapeList", false);
   const previousSymbol = useRef(selectedSymbol);
   const { controller, items, loading: isLoading, refreshing, error, editing, savingOrder, mutating, draftOrder, sort, orderError } = useWatchlistController("all", loadStoredWatchlistRefreshSeconds());
   const groupState = useWatchlistGroups();
@@ -344,7 +345,8 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
   const handleSelect = useCallback((value: WatchlistItem | string) => {
     const symbol = typeof value === "string" ? value : value.symbol;
     setActiveSymbol(symbol); onSelectedSymbolChange?.(symbol);
-  }, [onSelectedSymbolChange]);
+    if (!editing) setShowLandscapeList(false);
+  }, [editing, onSelectedSymbolChange, setShowLandscapeList]);
   async function handleAdd(result: WatchlistSearchResult) {
     if (adding) return;
     setAdding(true);
@@ -381,7 +383,8 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
   }
   const resetFilters = () => { setCategory("all"); setGroup("all"); setLocalQuery(""); };
   return (
-    <section className="watchlist-page-shell panel motion-panel page-enter finance-flat-page flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full">
+    <section className="watchlist-page-shell panel motion-panel page-enter finance-flat-page flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full"
+      data-landscape-view={activeSymbol && !showLandscapeList && !editing ? "chart" : "list"}>
       <div className="page-toolbar watchlist-compact-toolbar flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2"><h2 className="text-sm font-semibold">{copy.companies}</h2>
           <Badge className="gap-1" variant="outline">{refreshing && <Loader2 className="size-3 animate-spin" />}{items.length}</Badge>
@@ -442,7 +445,8 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
           </Tabs>
         </aside>
         <div className="watchlist-analysis-shell finance-module flex min-h-[560px] min-w-0 flex-col overflow-hidden overscroll-x-contain rounded-md border border-border/80 bg-card/45 sm:min-h-[640px] lg:min-h-0">
-          {activeSymbol ? <TechnicalAnalysis embedded showSessionPicker language={language} symbol={activeSymbol} onSymbolChange={handleSelect} /> :
+          {activeSymbol ? <TechnicalAnalysis embedded showSessionPicker language={language} symbol={activeSymbol}
+            onBack={() => setShowLandscapeList(true)} onSymbolChange={handleSelect} /> :
             <SoftState icon={<Star className="size-8" />}><span className="block font-medium">{copy.emptyTitle}</span><span className="mt-1 block text-xs">{copy.emptyHint}</span></SoftState>}
         </div>
       </div>

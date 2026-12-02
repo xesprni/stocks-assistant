@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Check, ChevronDown } from "lucide-react";
 
+import { DropdownPanel } from "@/components/ui/dropdown-panel";
 import { cn } from "@/lib/utils";
 
 export type SelectOption = {
@@ -60,6 +61,17 @@ function optionsFromChildren(children: React.ReactNode): SelectOption[] {
   return values;
 }
 
+function focusOption(option: HTMLButtonElement | null | undefined) {
+  const list = option?.parentElement;
+  if (!option || !list) return;
+  option.focus({ preventScroll: true });
+  // 只滚动选项列表，避免选中末项时把背后的页面或抽屉带离原位。
+  if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
+  else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) {
+    list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
+  }
+}
+
 const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
   ({ "aria-describedby": ariaDescribedBy, "aria-invalid": ariaInvalid, "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy, children, className, disabled, id, onValueChange, options: providedOptions, placeholder, value }, ref) => {
     const options = React.useMemo(
@@ -69,7 +81,6 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
     const [open, setOpen] = React.useState(false);
     const [present, setPresent] = React.useState(false);
     const [activeIndex, setActiveIndex] = React.useState(-1);
-    const rootRef = React.useRef<HTMLDivElement>(null);
     const triggerRef = React.useRef<HTMLButtonElement | null>(null);
     const optionRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
     const typeaheadRef = React.useRef({ text: "", timer: 0 });
@@ -78,6 +89,8 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
     const triggerId = id ?? generatedTriggerId;
     const selected = options.find((option) => option.value === value);
     const label = selected?.label || placeholder || "";
+    const selectedIndex = options.findIndex((option) => option.value === value && !option.disabled);
+    const initialIndex = selectedIndex >= 0 ? selectedIndex : options.findIndex((option) => !option.disabled);
 
     React.useEffect(() => {
       if (open) {
@@ -92,33 +105,11 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
     React.useEffect(() => {
       if (!open) return undefined;
 
-      const selectedIndex = options.findIndex((option) => option.value === value && !option.disabled);
-      const firstEnabledIndex = options.findIndex((option) => !option.disabled);
-      const nextIndex = selectedIndex >= 0 ? selectedIndex : firstEnabledIndex;
-      setActiveIndex(nextIndex);
-      const focusFrame = window.requestAnimationFrame(() => optionRefs.current[nextIndex]?.focus({ preventScroll: true }));
+      setActiveIndex(initialIndex);
+      const focusFrame = window.requestAnimationFrame(() => focusOption(optionRefs.current[initialIndex]));
 
-      function closeOnOutside(event: PointerEvent) {
-        const path = event.composedPath();
-        if (!rootRef.current || !path.includes(rootRef.current)) setOpen(false);
-      }
-
-      function closeOnEscape(event: KeyboardEvent) {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          setOpen(false);
-          triggerRef.current?.focus({ preventScroll: true });
-        }
-      }
-
-      document.addEventListener("pointerdown", closeOnOutside);
-      document.addEventListener("keydown", closeOnEscape);
-      return () => {
-        window.cancelAnimationFrame(focusFrame);
-        document.removeEventListener("pointerdown", closeOnOutside);
-        document.removeEventListener("keydown", closeOnEscape);
-      };
-    }, [open, options, value]);
+      return () => window.cancelAnimationFrame(focusFrame);
+    }, [open, initialIndex]);
 
     React.useEffect(() => () => window.clearTimeout(typeaheadRef.current.timer), []);
 
@@ -139,8 +130,7 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
           ? enabled[enabled.length - 1]
           : enabled[(Math.max(current, 0) + direction + enabled.length) % enabled.length];
       setActiveIndex(next.index);
-      optionRefs.current[next.index]?.focus({ preventScroll: true });
-      optionRefs.current[next.index]?.scrollIntoView({ block: "nearest" });
+      focusOption(optionRefs.current[next.index]);
     }
 
     function handleTypeahead(key: string) {
@@ -154,7 +144,7 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
       const match = options.findIndex((option) => !option.disabled && option.label.toLocaleLowerCase().startsWith(text));
       if (match < 0) return false;
       setActiveIndex(match);
-      optionRefs.current[match]?.focus({ preventScroll: true });
+      focusOption(optionRefs.current[match]);
       return true;
     }
 
@@ -182,13 +172,7 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
     }
 
     return (
-      <div
-        className={cn("relative min-w-0", className)}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-        }}
-        ref={rootRef}
-      >
+      <div className={cn("relative min-w-0", className)}>
         <button
           aria-controls={listboxId}
           aria-describedby={ariaDescribedBy}
@@ -223,17 +207,20 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
           <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180 text-primary")} />
         </button>
 
-        {present ? (
-          <div
+        {open || present ? (
+          <DropdownPanel
+            anchorRef={triggerRef}
+            onDismiss={() => setOpen(false)}
             aria-hidden={!open || undefined}
             aria-label={ariaLabel}
             aria-labelledby={ariaLabel ? undefined : (ariaLabelledBy ?? triggerId)}
-            className="apple-popover apple-select-popover apple-material-popover absolute left-0 right-0 top-full z-50 mt-1.5 max-h-64 overflow-y-auto rounded-[0.875rem] border border-border/60 p-1.5 text-popover-foreground shadow-2xl"
+            className="apple-popover apple-select-popover apple-material-popover rounded-[0.875rem] border border-border/60 p-1.5 text-popover-foreground shadow-2xl"
             data-state={open ? "open" : "closed"}
             id={listboxId}
+            inert={!open}
             role="listbox"
           >
-            {options.map((option) => {
+            {options.map((option, index) => {
               const active = option.value === value;
               return (
                 <button
@@ -241,19 +228,19 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
                   className={cn(
                     "apple-pressable flex min-h-9 w-full min-w-0 items-start gap-2 rounded-[0.625rem] px-2.5 py-2 text-left text-xs transition-[background-color,color,transform]",
                     active ? "bg-primary/10 text-primary" : "hover:bg-muted/70",
-                    activeIndex === options.indexOf(option) && "ring-2 ring-primary/20",
+                    activeIndex === index && "ring-2 ring-primary/20",
                     option.disabled && "cursor-not-allowed opacity-50 hover:bg-transparent",
                   )}
                   disabled={option.disabled}
                   key={option.value}
                   onClick={() => selectOption(option)}
-                  onFocus={() => setActiveIndex(options.indexOf(option))}
-                  onKeyDown={(event) => handleOptionKeyDown(event, options.indexOf(option))}
+                  onFocus={() => setActiveIndex(index)}
+                  onKeyDown={(event) => handleOptionKeyDown(event, index)}
                   ref={(node) => {
-                    optionRefs.current[options.indexOf(option)] = node;
+                    optionRefs.current[index] = node;
                   }}
                   role="option"
-                  tabIndex={open && activeIndex === options.indexOf(option) ? 0 : -1}
+                  tabIndex={open && activeIndex === index ? 0 : -1}
                   type="button"
                 >
                   <Check className={cn("mt-0.5 size-3.5 shrink-0", active ? "opacity-100" : "opacity-0")} />
@@ -264,7 +251,7 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
                 </button>
               );
             })}
-          </div>
+          </DropdownPanel>
         ) : null}
       </div>
     );

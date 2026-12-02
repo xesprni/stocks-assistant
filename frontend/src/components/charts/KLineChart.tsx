@@ -3,6 +3,7 @@ import { ChartHoverCard } from "@/components/charts/ChartHoverCard";
 import { ChipDistributionPanel } from "@/components/charts/ChipDistributionPanel";
 import { HistoricalIntradayDialog } from "@/components/charts/HistoricalIntradayDialog";
 import { buildKLineChartModel } from "@/components/charts/kline-model";
+import { useMobileKLineLayout } from "@/components/charts/mobile-kline-layout";
 import {
   NativeStockChart,
   type NativeChartTooltipState,
@@ -75,6 +76,7 @@ export function KLineChart({
     () => buildKLineChartModel(bars, activeIndicators, activeMAPeriods, theme, preferences),
     [activeIndicators, activeMAPeriods, bars, theme, preferences],
   );
+  const layout = useMobileKLineLayout(chartModel.panes);
   const missingLines = activeIndicators.has("MA")
     ? maLines.filter(line => line.visible && bars.length < line.period).map(line => line.title) : [];
   for (const series of chartModel.series) {
@@ -170,23 +172,26 @@ export function KLineChart({
             {formatTemplate(i18n[language].chart.maInsufficient, { lines: missingLines.join(" / ") })}
           </p>
         )}
-        <NativeStockChart
-          times={times}
-          panes={chartModel.panes}
-          series={chartModel.series}
-          theme={theme}
-          fitKey={`${symbol}:${period}`}
-          primaryRangeSeriesId="candles"
-          formatCrosshairValueLabel={formatCrosshairValueLabel}
-          onVisibleRangeChange={handleVisibleRangeChange}
-          onNearStart={controller.loadMore}
-          onNearEnd={controller.refresh}
-          onCandleDoubleClick={period === "1D" ? openIntraday : undefined}
-          interactionHint={period === "1D" ? copy.dailyIntradayHint : undefined}
-          renderTooltip={renderTooltip}
-          enableTouchCrosshairHaptics
-          className="technical-native-chart min-h-[440px] flex-1 lg:min-h-0"
-        />
+        <div ref={layout.viewportRef} className="technical-chart-viewport flex min-h-[440px] flex-1 flex-col lg:min-h-0 lg:overflow-y-auto">
+          <NativeStockChart
+            times={times}
+            panes={layout.panes}
+            stackedHeight={layout.height}
+            series={chartModel.series}
+            theme={theme}
+            fitKey={`${symbol}:${period}`}
+            primaryRangeSeriesId="candles"
+            formatCrosshairValueLabel={formatCrosshairValueLabel}
+            onVisibleRangeChange={handleVisibleRangeChange}
+            onNearStart={controller.loadMore}
+            onNearEnd={controller.refresh}
+            onCandleDoubleClick={period === "1D" ? openIntraday : undefined}
+            interactionHint={period === "1D" ? copy.dailyIntradayHint : undefined}
+            renderTooltip={renderTooltip}
+            enableTouchCrosshairHaptics
+            className="technical-native-chart min-h-0 flex-1"
+          />
+        </div>
       </div>
       <ChipDistributionPanel bars={bars} period={period} language={language} loading={loading} visibleRange={visiblePriceRange} />
       {historicalDate && matches && period === "1D" && (

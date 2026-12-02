@@ -4,11 +4,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { checkImageModels } from "./image-models.mjs";
 import { checkIndicatorSettings } from "./indicator-settings.mjs";
+import { checkLandscapeControls } from "./landscape-controls.mjs";
 import { checkMarketTemperature } from "./market-temperature.mjs";
 import { checkMarketTurnover, marketTurnoverFixture } from "./market-turnover.mjs";
 import { checkMobileChat } from "./mobile-chat.mjs";
 import { checkMobileScroll } from "./mobile-scroll.mjs";
 import { checkWebKit } from "./retina.mjs";
+import { checkScreenWakeLock } from "./screen-wake-lock.mjs";
 import { checkWatchlistDetail } from "./watchlist-detail.mjs";
 const { chromium, webkit, devices } = await import(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
 const useWebKit = process.argv.includes("--webkit");
@@ -565,6 +567,8 @@ async function checkWorkspace() {
   console.log("PASS: backend closing snapshots, quote failures and legacy browser isolation; market autosave, tab/page navigation and reload persistence, ninth index, manual/automatic save toasts; company chart/position/news/financials, navigation, knowledge, scheduler, settings and general AI chat; theme colors, contrast, keyboard selection, persistence, mobile layout and fallback; locale switching and persistence; no retired feature requests or page errors.");
 }
 try {
+  await checkLandscapeControls(browser, { origin, routeFixture, phoneProfile: devices["iPhone 13"] });
+  await checkScreenWakeLock(context, origin);
   await checkStartupRecovery();
   await checkMarketTurnover(browser, { origin, routeFixture });
   await checkWatchlistDetail(browser, { origin, routeFixture });

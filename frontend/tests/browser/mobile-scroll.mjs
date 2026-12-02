@@ -14,7 +14,7 @@ async function visibleAtEnd(container, target) {
   });
 }
 
-async function swipe(cdp, x, y, dx, dy) {
+export async function swipe(cdp, x, y, dx, dy) {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
   for (let step = 1; step <= 12; step++) {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * step / 12, y: y + dy * step / 12 }] });

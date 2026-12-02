@@ -11,11 +11,12 @@ import {
   Settings2,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { IndicatorSettings } from "@/components/charts/IndicatorSettings";
 import { Button } from "@/components/ui/button";
+import { DropdownPanel } from "@/components/ui/dropdown-panel";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -82,7 +83,7 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
   const [newName, setNewName] = useState("");
   const [addSearch, setAddSearch] = useState("");
   const [showAddDropdown, setShowAddDropdown] = useState(false);
-  const addDropdownRef = useRef<HTMLDivElement>(null);
+  const addSearchRef = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredIndices = useMemo(() => {
@@ -110,17 +111,6 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
       );
     });
   }, [addSearch, existingSymbols]);
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (addDropdownRef.current && !addDropdownRef.current.contains(e.target as Node)) {
-        setShowAddDropdown(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, []);
 
   function patchConfig(patch: Partial<MarketDashboardConfig>) {
     if (!readOnly) onPatch(patch);
@@ -277,12 +267,13 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
 
             {/* Add new index — search catalog */}
             {!readOnly ? (
-              <div ref={addDropdownRef} className="rounded-lg border border-dashed border-border/70 bg-muted/10 p-3">
+              <div className="rounded-lg border border-dashed border-border/70 bg-muted/10 p-3">
                 <p className="mb-2 text-xs font-medium text-muted-foreground">{copy.addIndex}</p>
                 <div className="relative">
                   <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     className="pl-8"
+                    ref={addSearchRef}
                     placeholder={copy.addSearch}
                     value={addSearch}
                     onChange={(e) => {
@@ -290,9 +281,11 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
                       setShowAddDropdown(true);
                     }}
                     onFocus={() => setShowAddDropdown(true)}
+                    onClick={() => setShowAddDropdown(true)}
                   />
                   {showAddDropdown && (
-                    <div className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-md border border-border bg-background shadow-lg">
+                    <DropdownPanel anchorRef={addSearchRef} maxHeight="14rem" onDismiss={() => setShowAddDropdown(false)}
+                      className="rounded-md border border-border bg-background p-0 text-foreground shadow-lg">
                       {addSearchResults.length === 0 ? (
                         <div className="px-3 py-2 text-xs text-muted-foreground">
                           {addSearch.trim() ? copy.noMatchedIndex : copy.allKnownAdded}
@@ -315,7 +308,7 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
                           </button>
                         ))
                       )}
-                    </div>
+                    </DropdownPanel>
                   )}
                 </div>
                 {/* Manual fallback */}

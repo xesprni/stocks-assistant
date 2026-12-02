@@ -22,6 +22,7 @@ export interface NativeChartPane {
   id: string;
   label?: string;
   heightWeight: number;
+  reserveLegendSpace?: boolean;
   centerValue?: number;
   intraday?: { previousClose: number | null; priceSeriesId: string; priceSeriesIds?: string[] };
   zeroBased?: boolean;
@@ -132,7 +133,7 @@ export type CachedSeries =
     baseline: number;
   });
 
-export interface PaneLayout extends Pick<NativeChartPane, "id" | "label" | "centerValue" | "intraday" | "valueAxis" | "zeroBased"> {
+export interface PaneLayout extends Pick<NativeChartPane, "id" | "label" | "centerValue" | "intraday" | "valueAxis" | "zeroBased" | "reserveLegendSpace"> {
   x: number;
   y: number;
   width: number;
@@ -174,5 +175,6 @@ export interface NativeStockChartProps {
   formatCrosshairValueLabel?: (state: NativeCrosshairValueState) => string | null | undefined;
   renderTooltip?: (state: NativeChartTooltipState) => ReactNode;
   enableTouchCrosshairHaptics?: boolean;
+  stackedHeight?: number;
   className?: string;
 }

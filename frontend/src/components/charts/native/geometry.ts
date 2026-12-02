@@ -82,6 +82,7 @@ export function buildPaneLayouts(width: number, height: number, panes: NativeCha
       y,
       width: plotWidth,
       height: Math.max(1, h),
+      reserveLegendSpace: pane.reserveLegendSpace,
       legendHeight: leftAxisWidth ? Math.min(plotWidth < 230 ? 34 : 20, h * 0.4) : 0,
       axisX: leftAxisWidth + plotWidth,
       axisWidth,
@@ -172,7 +173,9 @@ export function flatRangeHalfSpan(value: number) {
 }
 
 export function paddedRange(range: { min: number; max: number }): { min: number; max: number } {
-  if (range.min === range.max) {
+  // 递推指标的常值可能相差几个浮点尾数，不能把舍入误差放大成整幅波动。
+  const roundingNoise = Math.max(Math.abs(range.min), Math.abs(range.max)) * Number.EPSILON * 64;
+  if (range.max - range.min <= roundingNoise) {
     const pad = flatRangeHalfSpan(range.min);
     return { min: range.min - pad, max: range.max + pad };
   }
