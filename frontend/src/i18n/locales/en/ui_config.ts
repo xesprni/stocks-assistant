@@ -81,7 +81,7 @@ export default {
     "checkFailed": "Could not load authorization status. Please retry.",
     "systemScope": "This connection is saved in the shared system settings.",
     "personalScope": "This connection is saved in your personal settings only.",
-    "localHint": "Open a local workspace using localhost or 127.0.0.1. For remote deployments, forward the displayed SDK callback port to your computer.",
+    "localHint": "Open the workspace over HTTPS or on localhost. Longbridge will return you to this site after authorization.",
     "callbackProcessing": "Completing Longbridge authorization…",
     "callbackSuccess": "Your Longbridge account is connected. You can close this tab and return to the workspace.",
     "callbackFailed": "Authorization did not complete. Return to Longbridge settings and reconnect.",

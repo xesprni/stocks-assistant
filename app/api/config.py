@@ -28,7 +28,11 @@ from app.constants.security import Permission
 from app.core.app_store import get_app_store
 from app.core.configuration.runtime import invalidate_runtime
 from app.core.configuration.service import ConfigPermissionError, persist_config_update
-from app.core.market.longbridge_oauth import longbridge_oauth_service, oauth_connected
+from app.core.market.longbridge_oauth import (
+    LongbridgeOAuthOriginError,
+    longbridge_oauth_service,
+    oauth_connected,
+)
 from app.core.notifications.telegram import TelegramConfigError, TelegramSender
 from app.core.security import CurrentUser, require_permissions, user_workspace_dir
 from app.schemas.common import StatusResponse
@@ -286,12 +290,15 @@ async def start_longbridge_oauth(
     options: LongbridgeOAuthStart | None = None,
     current: CurrentUser = Depends(require_permissions(Permission.CONFIG_READ)),
 ) -> LongbridgeOAuthStatus:
-    origin = (
-        options.browser_origin
-        if options and options.browser_origin
-        else request.headers.get("origin")
-    )
-    return await longbridge_oauth_service.start(current, origin)
+    origin = request.headers.get("origin")
+    if not origin or origin == "null":
+        origin = options.browser_origin if options else None
+    try:
+        return await longbridge_oauth_service.start(
+            current, origin, request_host=request.headers.get("host")
+        )
+    except LongbridgeOAuthOriginError as exc:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
 
 
 @router.post("/longbridge/oauth/callback", response_model=StatusResponse)

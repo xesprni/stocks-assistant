@@ -81,7 +81,7 @@ export default {
     "checkFailed": "无法读取授权状态，请重试。",
     "systemScope": "此连接将用于系统共享配置。",
     "personalScope": "此连接仅保存到你的个人配置。",
-    "localHint": "本机部署请从 localhost 或 127.0.0.1 打开工作台。远程部署请将显示的 SDK 回调端口转发到本机。",
+    "localHint": "从 HTTPS 域名或本机回环地址打开工作台，长桥授权后会自动返回当前站点。",
     "callbackProcessing": "正在确认长桥授权…",
     "callbackSuccess": "长桥账户已连接，可以关闭此标签页，返回工作台。",
     "callbackFailed": "授权未完成。请返回工作台的长桥设置重新连接。",

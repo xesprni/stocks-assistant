@@ -588,7 +588,7 @@ class LongbridgeOAuthServiceTest(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertFalse(oauth_module._token_path(session.client_id).exists())
 
-    def test_browser_redirect_origin_must_be_loopback(self):
+    def test_browser_redirect_without_request_host_must_be_loopback(self):
         for origin in (
             "https://localhost.evil.test",
             "http://localhost@evil.test",
@@ -600,6 +600,65 @@ class LongbridgeOAuthServiceTest(unittest.IsolatedAsyncioTestCase):
             "file://localhost",
         ):
             self.assertIsNone(oauth_module._browser_callback(origin))
+
+    async def test_https_workspace_behind_proxy_uses_its_public_callback(self):
+        import app.api.config as config_api
+
+        self.runtime.restore_mode = True
+        app = FastAPI()
+        app.include_router(config_api.router, prefix="/config")
+        app.dependency_overrides[get_current_user] = lambda: self.alice
+        endpoint = "/config/longbridge/oauth"
+        origin = "https://stocks.example.test:8443"
+        redirect = origin + "/callback"
+        with patch.object(config_api, "longbridge_oauth_service", self.service):
+            async with ASGIClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://stocks.example.test:8443"
+            ) as client:
+                rejected = await client.post(
+                    endpoint + "/start",
+                    json={"browser_origin": "https://other.example.test"},
+                    headers={"X-Forwarded-Host": "other.example.test"},
+                )
+                self.assertEqual(rejected.status_code, 400)
+                self.assertEqual(self.runtime.registrations, [])
+                started = await client.post(
+                    endpoint + "/start",
+                    headers={"Origin": origin},
+                    json={"browser_origin": "https://other.example.test"},
+                )
+                self.assertEqual(started.status_code, 200)
+                self.assertEqual(started.json()["callback_url"], redirect)
+                params = parse_qs(urlparse(started.json()["authorization_url"]).query)
+                self.assertEqual(self.runtime.registrations[0][1]["redirect_uris"], [redirect])
+                self.assertEqual(params["redirect_uri"], [redirect])
+                self.assertEqual(params["code_challenge_method"], ["S256"])
+                completed = await client.post(
+                    endpoint + "/callback",
+                    json={"state": params["state"][0], "code": "issued-code"},
+                )
+                self.assertEqual(completed.status_code, 200)
+                self.assertEqual(self.runtime.exchanges[0]["redirect_uri"], redirect)
+                self.assertEqual(self.service.status(self.alice).status, "connected")
+
+    def test_public_callback_matches_https_host_and_port(self):
+        self.assertEqual(
+            oauth_module._browser_callback(
+                "https://stocks.example.test", "STOCKS.EXAMPLE.TEST:443"
+            ),
+            "https://stocks.example.test/callback",
+        )
+        for origin in (
+            "http://stocks.example.test",
+            "https://stocks.example.test:8443",
+            "https://stocks.example.test.other.test",
+            "https://user@stocks.example.test",
+            "https://stocks.example.test/path",
+            "https://stocks.example.test?query",
+            "https://stocks.example.test#fragment",
+        ):
+            with self.subTest(origin=origin):
+                self.assertIsNone(oauth_module._browser_callback(origin, "stocks.example.test"))
 
     async def test_authorization_is_isolated_between_system_and_personal_scopes(self):
         for user in (self.admin, self.alice, self.bob):

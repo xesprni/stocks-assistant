@@ -361,8 +361,8 @@ openapi-trade.longbridge.com
 其个人配置；已有个人 API Key 配置仍使用原认证方式。
 
 - 启动、查询、断开分别通过 `POST /api/v1/config/longbridge/oauth/start`、`GET /api/v1/config/longbridge/oauth/status`、`DELETE /api/v1/config/longbridge/oauth/disconnect`。三者均要求登录及 `config:read`，系统配置写入还需管理员权限。
-- 从 localhost、127.0.0.1 或 [::1] 打开工作台时，注册、授权和换取 Token 使用同一个工作台源下的 `/callback`。例如从 `http://127.0.0.1:5175` 进入的 Safari 会回到同一端口。Vite 和 Docker 均沿用已有 Web 端口。回调页立即清除地址栏参数，通过 `POST /api/v1/config/longbridge/oauth/callback` 交回一次性授权码和 state。后端核对有效会话、使用原 PKCE S256 verifier 换取 Token，并在提交前再次验证发起者权限。浏览器只收到完成状态。
-- 远程工作台或无本机浏览器源的 API 客户端沿用 SDK 原生回调，监听后端的 IPv4 回环地址。SSH 部署可在授权页显示端口后使用
+- 通过 HTTPS 域名或 localhost、127.0.0.1、[::1] 打开工作台时，注册、授权和换取 Token 都使用当前工作台的 `/callback`。例如访问 `https://stocks.example.com/dashboard` 会回到 `https://stocks.example.com/callback`。反向代理应保留浏览器请求的 `Host`（含非默认端口），并将 `/callback` 转给前端。回调页立即清除地址栏参数，通过 `POST /api/v1/config/longbridge/oauth/callback` 交回一次性授权码和 state。后端使用本次会话的 PKCE S256 verifier 换取 Token，并在保存前再次验证发起者权限。
+- 使用远程明文 HTTP 或没有浏览器源的 API 客户端时，SDK 原生回调监听后端的 IPv4 回环地址。原生宿主机部署可在授权页显示端口后使用
   `ssh -N -L <回调端口>:127.0.0.1:<回调端口> user@server`，保持转发后再打开授权
   链接；两端端口需相同，且应在授权超时前完成。
 - SDK 自动刷新并将 Token 缓存在
@@ -370,7 +370,7 @@ openapi-trade.longbridge.com
   自定义 TokenStorage，这是应用 SQLite 加密配置以外的 **SDK 文件缓存例外**。
   应用创建目录为 `0700`、Token 文件为 `0600`，验证客户端绑定并拒绝符号链接；
   SDK 覆写刷新时保留权限。SQLite 仅保存认证方式和客户端 ID，不保存 Token。
-  重启后按配置中的 ID 恢复该缓存；失效且无法刷新时，普通行情请求不会隐式
+  容器部署需要持久化运行用户的 `~/.longbridge` 和工作台数据目录。重启后按配置中的 ID 恢复该缓存；失效且无法刷新时，普通行情请求不会隐式
   发起浏览器授权，而会提示回配置页重新连接。
 - 断开会清理本地凭据和运行缓存，并保持 OAuth 模式未连接状态；原 API Key 值
   保留，可手工切回。此操作不等同于长桥服务端撤销授权，如需撤销，应在长桥账户

@@ -225,22 +225,36 @@ def get_oauth(settings: Any):
     return oauth
 
 
-def _browser_callback(origin: str | None) -> str | None:
-    """只使用浏览器实际访问的本机源，回调可穿过 Vite 和 Docker 的已有端口。"""
+class LongbridgeOAuthOriginError(ValueError):
+    """工作台的 HTTPS 来源无法与本次请求的域名对应。"""
+
+
+def _browser_callback(origin: str | None, request_host: str | None = None) -> str | None:
+    """使用已发布的工作台端口；远程回调只接受当前请求域名的 HTTPS 源。"""
+    if not origin or "\\" in origin or any(char.isspace() for char in origin):
+        return None
     try:
-        parts = urlsplit(origin or "")
+        parts = urlsplit(origin)
         host = parts.hostname
         if (
             parts.scheme not in {"http", "https"}
-            or host not in LOOPBACK_HOSTS
+            or not host
             or parts.username is not None
             or parts.password is not None
             or parts.path
-            or parts.query
-            or parts.fragment
+            or "?" in origin
+            or "#" in origin
         ):
             return None
-        authority = "[::1]" if host == "::1" else host
+        if host not in LOOPBACK_HOSTS:
+            # TLS 可在反向代理终止。浏览器提供协议，Host 约束目标，不采信转发域名。
+            if parts.scheme != "https" or not request_host:
+                return None
+            if parts.netloc.lower().removesuffix(":443") != request_host.lower().removesuffix(
+                ":443"
+            ):
+                return None
+        authority = f"[{host}]" if ":" in host else host
         port = f":{parts.port}" if parts.port is not None else ""
         return f"{parts.scheme}://{authority}{port}{WEB_CALLBACK_PATH}"
     except ValueError:
@@ -392,14 +406,20 @@ class LongbridgeOAuthService:
             scope="system" if current.can(Permission.CONFIG_WRITE) else "personal",
         )
 
-    async def start(self, current: CurrentUser, origin: str | None = None) -> LongbridgeOAuthStatus:
+    async def start(
+        self, current: CurrentUser, origin: str | None = None, *, request_host: str | None = None
+    ) -> LongbridgeOAuthStatus:
+        redirect_uri = _browser_callback(origin, request_host)
+        if request_host and origin and origin.lower().startswith("https://") and not redirect_uri:
+            raise LongbridgeOAuthOriginError(
+                "无法确认工作台的 HTTPS 回调地址，请检查代理是否保留了 Host"
+            )
         key = self._key(current)
         previous = self._sessions.get(key)
         if previous and previous.task and not previous.task.done():
             await asyncio.wait_for(previous.ready.wait(), timeout=25)
             return self.status(current)
         # 先写入会话再开始网络请求，重复点击只能创建一个客户端/回调监听器。
-        redirect_uri = _browser_callback(origin)
         session = _Authorization(
             actor=current,
             store=get_app_store(),
