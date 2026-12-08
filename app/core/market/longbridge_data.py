@@ -46,11 +46,10 @@ from app.core.market.intraday import (
     us_trading_date,
 )
 from app.core.market.longbridge_context import content_language, create_http_client
+from app.core.market.quote_adapter import serialize_quote
 from app.core.market.technical_indicators import calculate_technical_indicators
 from app.core.market.utils import (
     canonical_symbol,
-    change_rate,
-    change_value,
     date_iso,
     enum_name,
     market_time_zone,
@@ -77,9 +76,7 @@ from app.schemas.market_data import (
     MarketStatus,
     MarketTime,
     QuoteIndicators,
-    RealtimeQuote,
     RealtimeQuotes,
-    SessionQuote,
     TechnicalIndicators,
     Trade,
     Trades,
@@ -116,7 +113,7 @@ class LongbridgeMarketDataMixin:
             raw_quotes = list(ctx.quote(normalized_symbols))
         except Exception as exc:
             raise LongbridgeUnavailableError(str(exc)) from exc
-        quotes = [self._serialize_quote(item) for item in raw_quotes]
+        quotes = [serialize_quote(item) for item in raw_quotes]
         return RealtimeQuotes(
             source="Longbridge QuoteContext.quote",
             symbols=normalized_symbols,
@@ -1016,46 +1013,6 @@ class LongbridgeMarketDataMixin:
         except ValueError as exc:
             raise ValueError("date must use YYYY-MM-DD") from exc
 
-    def _serialize_quote(self, item: Any) -> RealtimeQuote:
-        last_done = getattr(item, "last_done", None)
-        prev_close = getattr(item, "prev_close", None)
-        return RealtimeQuote(
-            symbol=canonical_symbol(getattr(item, "symbol", "")),
-            timestamp=timestamp(getattr(item, "timestamp", None)),
-            last_done=stringify(last_done),
-            prev_close=stringify(prev_close),
-            open=stringify(getattr(item, "open", None)),
-            high=stringify(getattr(item, "high", None)),
-            low=stringify(getattr(item, "low", None)),
-            volume=stringify(getattr(item, "volume", None)),
-            turnover=stringify(getattr(item, "turnover", None)),
-            trade_status=enum_name(getattr(item, "trade_status", None)),
-            change_value=change_value(last_done, prev_close),
-            change_rate=change_rate(last_done, prev_close),
-            pre_market_quote=self._serialize_prepost_quote(getattr(item, "pre_market_quote", None)),
-            post_market_quote=self._serialize_prepost_quote(
-                getattr(item, "post_market_quote", None)
-            ),
-            overnight_quote=self._serialize_prepost_quote(getattr(item, "overnight_quote", None)),
-        )
-
-    def _serialize_prepost_quote(self, item: Any) -> SessionQuote | None:
-        if item is None:
-            return None
-        last_done = getattr(item, "last_done", None)
-        prev_close = getattr(item, "prev_close", None)
-        return SessionQuote(
-            timestamp=timestamp(getattr(item, "timestamp", None)),
-            last_done=stringify(last_done),
-            prev_close=stringify(prev_close),
-            high=stringify(getattr(item, "high", None)),
-            low=stringify(getattr(item, "low", None)),
-            volume=stringify(getattr(item, "volume", None)),
-            turnover=stringify(getattr(item, "turnover", None)),
-            change_value=change_value(last_done, prev_close),
-            change_rate=change_rate(last_done, prev_close),
-        )
-
     def _serialize_candlestick(self, item: Any) -> Candle:
         return Candle(
             timestamp=timestamp(getattr(item, "timestamp", None)) or 0,
@@ -1072,7 +1029,7 @@ class LongbridgeMarketDataMixin:
         try:
             quotes = list(ctx.quote([symbol]))
             if quotes:
-                return QuoteItem.model_validate(self._serialize_quote(quotes[0]))
+                return QuoteItem.model_validate(serialize_quote(quotes[0]))
         except Exception:
             pass
         return None

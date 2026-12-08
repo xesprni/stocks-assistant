@@ -27,7 +27,11 @@ from app.constants.dashboard import (
 )
 from app.constants.security import Permission
 from app.core.market.utils import canonical_symbol, normalize_symbol_map, normalize_symbols
-from app.core.portfolio.valuation import HistoricalDisplayValuation, value_portfolio
+from app.core.portfolio.valuation import (
+    HistoricalDisplayValuation,
+    portfolio_quote,
+    value_portfolio,
+)
 from app.core.portfolio.valuation import money as _money
 from app.core.portfolio.valuation import ratio as _ratio
 from app.schemas.dashboard import (
@@ -761,7 +765,11 @@ class DashboardService:
         cash_value = _decimal(payload.total_capital) or Decimal("0")
         valuation = value_portfolio(
             [item.model_dump() for item in payload.items],
-            {symbol: quote.model_dump() for symbol, quote in quotes.items()},
+            {
+                row.symbol: portfolio_quote(quotes[row.symbol]).model_dump()
+                for row in payload.items
+                if row.symbol in quotes
+            },
             cash_value,
             HistoricalDisplayValuation(),
         )
@@ -770,8 +778,9 @@ class DashboardService:
             row = PortfolioItem.model_validate(item.row)
             row.symbol = item.symbol
             row.current_price = str(item.current_price) if item.current_price is not None else None
-            row.change_value = item.quote.get("change_value") or row.change_value
-            row.change_rate = item.quote.get("change_rate") or row.change_rate
+            if item.source == "live":
+                row.change_value = item.quote.get("change_value")
+                row.change_rate = item.quote.get("change_rate")
             row.stock_value = _money(item.stock_value)
             row.pnl_ratio = _ratio(item.pnl)
             row.position_ratio = _ratio(item.position)

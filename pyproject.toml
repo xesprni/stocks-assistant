@@ -74,6 +74,7 @@ files = [
     "app/core/market/volume.py",
     "app/core/market/intraday.py",
     "app/core/market/quote_client.py",
+    "app/core/market/quote_adapter.py",
     "app/core/watchlist/directory.py",
     "app/core/memory/search_filters.py",
     "app/core/portfolio/valuation.py",

@@ -9,9 +9,10 @@ from typing import Any
 
 from app.constants.portfolio import DEFAULT_TRANSACTION_LIMIT, MAX_TRANSACTION_LIMIT
 from app.core.market.errors import LongbridgeUnavailableError
+from app.core.market.quote_adapter import serialize_quote
 from app.core.orm.repositories.portfolio import PortfolioRepository
 from app.core.portfolio.symbols import canonical_portfolio_symbol
-from app.core.portfolio.valuation import CostBasisValuation, value_portfolio
+from app.core.portfolio.valuation import CostBasisValuation, portfolio_quote, value_portfolio
 from app.core.portfolio.valuation import money as _money
 from app.core.portfolio.valuation import ratio as _ratio
 from app.core.watchlist.service import LongbridgeSearchClient
@@ -57,22 +58,6 @@ def _decimal_text(value: Any) -> str | None:
 def _non_negative_decimal(value: Any) -> Decimal | None:
     number = _decimal(value)
     return number if number is not None and number >= 0 else None
-
-
-def _change_value(last_done: Any, prev_close: Any) -> str | None:
-    last = _decimal(last_done)
-    prev = _decimal(prev_close)
-    if last is None or prev is None:
-        return None
-    return _money(last - prev)
-
-
-def _change_rate(last_done: Any, prev_close: Any) -> str | None:
-    last = _decimal(last_done)
-    prev = _decimal(prev_close)
-    if last is None or prev in (None, Decimal("0")):
-        return None
-    return _ratio((last - prev) / prev * Decimal("100"))
 
 
 def _canonical_symbol(symbol: str, market: PortfolioMarket | None = None) -> str:
@@ -408,17 +393,19 @@ class PortfolioService:
 
         quotes: dict[str, dict[str, Any]] = {}
         for quote in raw_quotes:
-            symbol = str(getattr(quote, "symbol", "") or "").upper()
+            regular = serialize_quote(quote)
+            symbol = regular.symbol
             if not symbol:
                 continue
-            last_done = getattr(quote, "last_done", None)
-            prev_close = getattr(quote, "prev_close", None)
+            snapshot = portfolio_quote(regular)
             currency = str(getattr(quote, "currency", "") or "")
             quotes[symbol] = {
-                "last_done": _decimal_text(last_done),
+                "last_done": _decimal_text(snapshot.last_done),
                 "currency": currency.rsplit(".", 1)[-1].upper(),
-                "change_value": _change_value(last_done, prev_close),
-                "change_rate": _change_rate(last_done, prev_close),
+                "change_value": _money(_decimal(snapshot.change_value))
+                if snapshot is regular
+                else snapshot.change_value,
+                "change_rate": snapshot.change_rate,
             }
 
         calc_indexes: dict[str, dict[str, Any]] = {}

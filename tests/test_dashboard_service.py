@@ -305,6 +305,37 @@ class DashboardServiceTest(unittest.TestCase):
         self.assertEqual(us["day_change_rate"], "13.01%")
         self.assertEqual(us["top_positions"][0]["symbol"], "MSFT.US")
 
+    def test_post_market_trade_updates_portfolio_without_changing_watchlist_quote(self):
+        quote = {
+            "symbol": "SYM1.US",
+            "last_done": "110",
+            "prev_close": "100",
+            "change_value": "10",
+            "timestamp": 1,
+            "post_market_quote": {"last_done": "112", "prev_close": "110", "timestamp": 2},
+        }
+        service = DashboardService(
+            FakeMarketService([quote]),
+            FakeWatchlistService([watchlist_item(1)]),
+            FakePortfolioService(
+                {
+                    "US": {
+                        "market": "US",
+                        "total_capital": "50",
+                        "total": 1,
+                        "items": [portfolio_item("SYM1.US", "10", "80", None, None, None, None)],
+                    }
+                }
+            ),
+        )
+        result = service.build(user=FakeUser(), settings=None)
+        us = result.portfolio.markets[0]
+        self.assertEqual(us.top_positions[0].current_price, "112")
+        self.assertEqual(us.total_assets, "1170.00")
+        self.assertEqual(us.day_change_value, "120.00")
+        self.assertEqual(us.day_change_rate, "12.00%")
+        self.assertEqual(result.watchlist.items[0].last_done, "110")
+
     def test_missing_module_permission_marks_module_unavailable(self):
         service = DashboardService(
             FakeMarketService(), FakeWatchlistService([]), FakePortfolioService()

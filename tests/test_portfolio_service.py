@@ -1,11 +1,15 @@
 import tempfile
 import unittest
+from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
 from pydantic import ValidationError
 
 from app.core.portfolio.service import PortfolioService
+from app.core.portfolio.valuation import portfolio_quote
 from app.core.serialization import to_payload
+from app.schemas.market import QuoteItem, SessionQuote
 from app.schemas.portfolio import PortfolioItemCreate, PortfolioItemUpdate, PortfolioSellRequest
 
 
@@ -32,6 +36,90 @@ class FakeQuoteContext:
     def calc_indexes(self, symbols, indexes):
         self.calc_symbols = symbols
         return [SimpleNamespace(symbol="MSFT.US", pe_ttm_ratio="31.5")]
+
+
+@pytest.mark.parametrize(
+    ("latest", "expected_price", "expected_change", "expected_rate"),
+    [
+        ("post_market_quote", "112.123", "12.123", "12.12%"),
+        ("overnight_quote", "108", "-2", "-1.82%"),
+        ("pre_market_quote", "113", "3", "2.73%"),
+        ("regular", "110", "10.00", "10.00%"),
+    ],
+)
+def test_us_holdings_use_latest_trade_and_daily_baseline(
+    tmp_path, latest, expected_price, expected_change, expected_rate
+):
+    quotes = {
+        "post_market_quote": SimpleNamespace(last_done="112.123", prev_close="110", timestamp=3),
+        "overnight_quote": SimpleNamespace(last_done="108", prev_close="112.123", timestamp=2),
+        "pre_market_quote": SimpleNamespace(last_done="113", prev_close="108", timestamp=1),
+    }
+    if latest != "regular":
+        quotes[latest].timestamp = 5
+    ctx = FakeQuoteContext()
+    ctx.quote = lambda _: [
+        SimpleNamespace(symbol="MSFT.US", last_done="110", prev_close="100", timestamp=4, **quotes)
+    ]
+    service = PortfolioService(str(tmp_path))
+    service.longbridge = FakeLongbridge(ctx)
+    service.add_item(
+        PortfolioItemCreate(market="US", symbol="MSFT.US", shares="10", cost_price="80")
+    )
+    result = service.list_items("US")
+    row = result.items[0]
+    assert (row.current_price, row.change_value, row.change_rate) == (
+        expected_price,
+        expected_change,
+        expected_rate,
+    )
+    assert result.valuation_complete
+    assert row.stock_value == result.total_assets == f"{Decimal(expected_price) * 10:.2f}"
+
+
+@pytest.mark.parametrize(
+    ("price", "stamp"),
+    [
+        (None, 5),
+        ("NaN", 5),
+        ("0", 5),
+        ("-2", 5),
+        ("111", None),
+        ("111", 3),
+        ("111", 4),
+        ("111", 10**12),
+    ],
+)
+def test_invalid_or_older_extended_trade_keeps_regular_quote(price, stamp):
+    regular = QuoteItem(
+        symbol="MSFT.US",
+        timestamp=4,
+        last_done="110",
+        overnight_quote=SessionQuote(last_done=price, timestamp=stamp),
+    )
+    assert portfolio_quote(regular) is regular
+
+
+@pytest.mark.parametrize("symbol", ["700.HK", "600000.SH"])
+def test_non_us_holdings_keep_regular_quote(symbol):
+    regular = QuoteItem(
+        symbol=symbol,
+        timestamp=4,
+        last_done="110",
+        post_market_quote=SessionQuote(last_done="112", timestamp=5),
+    )
+    assert portfolio_quote(regular) is regular
+
+
+def test_extended_trade_can_value_shares_without_a_daily_reference():
+    quote = QuoteItem(
+        symbol="MSFT.US",
+        post_market_quote=SessionQuote(last_done="112", prev_close="110", timestamp=5),
+    )
+    selected = portfolio_quote(quote)
+    assert selected.last_done == "112"
+    assert selected.change_value is None
+    assert selected.change_rate is None
 
 
 class PortfolioServiceTest(unittest.TestCase):

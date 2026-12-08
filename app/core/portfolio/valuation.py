@@ -2,9 +2,12 @@
 
 from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
+from time import time
 from typing import Any, Protocol
 
-from app.core.market.utils import canonical_symbol
+from app.core.market.utils import canonical_symbol, change_rate, change_value
+from app.schemas.market import QuoteItem, SessionQuote
+from app.schemas.market_data import RealtimeQuote
 
 
 def money(value: Decimal | None) -> str | None:
@@ -47,6 +50,41 @@ def decimal_value(value: Any, *, percentage: bool = False) -> Decimal | None:
 def non_negative_value(value: Any) -> Decimal | None:
     parsed = decimal_value(value)
     return parsed if parsed is not None and parsed >= 0 else None
+
+
+def portfolio_quote(quote: QuoteItem | RealtimeQuote) -> SessionQuote:
+    """选取最新有效成交，并根据所属交易日计算每股当日变动。"""
+    if not quote.symbol.endswith(".US"):
+        return quote
+    regular_price = non_negative_value(quote.last_done)
+    latest = quote.timestamp if regular_price is not None else None
+    selected: SessionQuote | None = None
+    now = time()
+    for candidate in (quote.pre_market_quote, quote.post_market_quote, quote.overnight_quote):
+        if candidate is None or candidate.timestamp is None:
+            continue
+        # 长桥可能同时返回多天的各时段快照；旧成交或缺价占位不能覆盖较新的成交。
+        price = non_negative_value(candidate.last_done)
+        if price is not None and price > 0 and (latest or 0) < candidate.timestamp <= now:
+            selected = candidate
+            latest = candidate.timestamp
+    if selected is None:
+        return quote
+
+    # 盘后仍属于本交易日，延续盘中相对昨收的变动。夜盘和盘前已进入下一交易日。
+    if selected is quote.post_market_quote:
+        baseline = non_negative_value(quote.prev_close)
+    else:
+        baseline = (
+            regular_price if regular_price is not None else non_negative_value(selected.prev_close)
+        )
+    return SessionQuote(
+        timestamp=selected.timestamp,
+        last_done=selected.last_done,
+        prev_close=str(baseline) if baseline is not None else None,
+        change_value=change_value(selected.last_done, baseline),
+        change_rate=change_rate(selected.last_done, baseline),
+    )
 
 
 @dataclass(frozen=True)
