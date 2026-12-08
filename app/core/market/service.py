@@ -13,14 +13,13 @@ from app.constants.market import (
 )
 from app.constants.market import RETIRED_DASHBOARD_INDEX_SYMBOLS
 from app.core.market.config_repository import MarketConfigRepository
-from app.core.market.errors import LongbridgeUnavailableError
+from app.core.market.errors import LongbridgeUnavailableError as LongbridgeUnavailableError
 from app.core.market.longbridge_data import LongbridgeMarketDataMixin
+from app.core.market.quote_adapter import fetch_static_info
 from app.core.market.utils import (
     canonical_symbol,
-    enum_name,
     normalize_symbol_map,
     normalize_symbols,
-    stringify,
 )
 from app.schemas.market import IndexConfig, MarketDashboardConfig, QuoteItem
 from app.schemas.market_data import SecurityStaticInfo
@@ -129,13 +128,7 @@ class MarketService(LongbridgeMarketDataMixin):
         if not normalized_symbols:
             return []
 
-        ctx = self._quote_context(settings=settings)
-        try:
-            raw_infos = list(ctx.static_info(normalized_symbols))
-        except Exception as exc:
-            raise LongbridgeUnavailableError(str(exc)) from exc
-
-        return [self._serialize_static_info(item) for item in raw_infos]
+        return fetch_static_info(self._quote_context(settings=settings), normalized_symbols)
 
     def _fetch_quotes(
         self,
@@ -157,27 +150,3 @@ class MarketService(LongbridgeMarketDataMixin):
             results.append(row)
         self._mark_active_quotes(results, settings)
         return results
-
-    def _serialize_static_info(self, item: Any) -> SecurityStaticInfo:
-        def value(attr: str) -> str:
-            raw = getattr(item, attr, None)
-            if raw in (None, ""):
-                return ""
-            return enum_name(raw) or stringify(raw) or str(raw)
-
-        symbol = canonical_symbol(getattr(item, "symbol", ""))
-        name_cn = value("name_cn")
-        name_hk = value("name_hk")
-        name_en = value("name_en")
-        return SecurityStaticInfo(
-            symbol=symbol,
-            name=name_cn or name_hk or name_en or symbol,
-            name_cn=name_cn,
-            name_en=name_en,
-            name_hk=name_hk,
-            exchange=value("exchange"),
-            currency=value("currency"),
-            lot_size=value("lot_size"),
-            board=value("board"),
-            security_type=value("security_type"),
-        )

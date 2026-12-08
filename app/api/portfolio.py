@@ -104,7 +104,12 @@ def list_portfolio_transactions(
     """List local portfolio transaction history."""
     service = get_portfolio_service()
     return PortfolioTransactionListResponse.model_validate(
-        service.list_transactions(market, user_id=current_user.id, limit=limit)
+        service.list_transactions(
+            market,
+            user_id=current_user.id,
+            limit=limit,
+            settings=get_effective_settings(current_user.id),
+        )
     )
 
 

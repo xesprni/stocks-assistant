@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -9,8 +10,10 @@ from typing import Any
 
 from app.constants.portfolio import DEFAULT_TRANSACTION_LIMIT, MAX_TRANSACTION_LIMIT
 from app.core.market.errors import LongbridgeUnavailableError
-from app.core.market.quote_adapter import serialize_quote
+from app.core.market.longbridge_context import content_language, credential_signature
+from app.core.market.quote_adapter import fetch_static_info, serialize_quote
 from app.core.orm.repositories.portfolio import PortfolioRepository
+from app.core.portfolio.names import PortfolioNames
 from app.core.portfolio.symbols import canonical_portfolio_symbol
 from app.core.portfolio.valuation import CostBasisValuation, portfolio_quote, value_portfolio
 from app.core.portfolio.valuation import money as _money
@@ -27,6 +30,7 @@ from app.schemas.portfolio import (
     PortfolioSellRequest,
     PortfolioSellResponse,
     PortfolioSettings,
+    PortfolioTransaction,
     PortfolioTransactionListResponse,
 )
 
@@ -78,6 +82,7 @@ class PortfolioService:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.repository = repository or PortfolioRepository(self.db_path)
         self.longbridge = LongbridgeSearchClient()
+        self.names = PortfolioNames()
 
     def list_items(
         self, market: PortfolioMarket, user_id: str | None = None, settings: Any = None
@@ -101,6 +106,7 @@ class PortfolioService:
             unpriced_symbols = [row["symbol"] for row in rows]
             items, total_assets, cash_ratio = self._build_enriched_items(rows, cash_amount, {}, {})
 
+        self._fill_names(items, settings)
         return PortfolioListResponse(
             market=market,
             total_capital=cash_amount,
@@ -153,14 +159,30 @@ class PortfolioService:
         market: PortfolioMarket,
         user_id: str | None = None,
         limit: int = DEFAULT_TRANSACTION_LIMIT,
+        settings: Any = None,
     ) -> PortfolioTransactionListResponse:
         normalized_limit = min(max(int(limit), 1), MAX_TRANSACTION_LIMIT)
         transactions = self.repository.list_transactions(
             market, user_id=user_id, limit=normalized_limit
         )
-        return PortfolioTransactionListResponse(
+        result = PortfolioTransactionListResponse(
             market=market, transactions=transactions, total=len(transactions)
         )
+        self._fill_names(result.transactions, settings)
+        return result
+
+    def _fill_names(
+        self, items: Sequence[PortfolioItem | PortfolioTransaction], settings: Any
+    ) -> None:
+        if items:
+            self.names.fill(
+                items,
+                credential_signature(settings),
+                content_language(settings),
+                lambda symbols: fetch_static_info(
+                    self.longbridge._quote_context(settings=settings), symbols
+                ),
+            )
 
     def add_item(self, item: PortfolioItemCreate, user_id: str | None = None) -> PortfolioItem:
         now = _now()

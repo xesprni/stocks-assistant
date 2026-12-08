@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
+from app.constants.portfolio import SECURITY_NAME_RETRY_SECONDS
 from app.core.portfolio.service import PortfolioService
 from app.core.portfolio.valuation import portfolio_quote
 from app.core.serialization import to_payload
@@ -240,6 +241,82 @@ class PortfolioServiceTest(unittest.TestCase):
         self.assertEqual(transactions[0]["amount"], "480.00")
         self.assertEqual(transactions[0]["realized_pnl"], "160.00")
         self.assertEqual(transactions[0]["note"], "trim")
+
+
+def test_list_resolves_legacy_names_without_changing_holdings(tmp_path):
+    ctx = FakeQuoteContext()
+    calls = []
+
+    def static_info(symbols):
+        calls.append(symbols)
+        records = [
+            ("601899.SH", "紫金矿业", "Zijin Mining"),
+            ("588290.SH", "华安上证科创板芯片ETF", "Chip ETF"),
+            ("MSFT.US", "微软", "Microsoft Corp."),
+            ("HSBC.US", "汇丰控股", "HSBC"),
+        ]
+        return [
+            SimpleNamespace(symbol=symbol, name_cn=cn, name_en=en)
+            for symbol, cn, en in reversed(records)
+            if symbol in symbols
+        ]
+
+    ctx.static_info = static_info
+    service = PortfolioService(str(tmp_path))
+    service.longbridge = FakeLongbridge(ctx)
+    for market, symbol, name in [
+        ("A", "601899.SH", "601899"),
+        ("A", "588290.SH", "588290.SH"),
+        ("A", "513300.SH", "我的ETF"),
+        ("US", "MSFT.US", ""),
+        ("US", "HSBC.US", "HSBC"),
+    ]:
+        service.add_item(
+            PortfolioItemCreate(market=market, symbol=symbol, name=name, shares="1"), "demo"
+        )
+    settings = SimpleNamespace(app_language="en", longbridge_app_key="demo")
+
+    def names(market):
+        return {
+            item.symbol: item.name for item in service.list_items(market, "demo", settings).items
+        }
+
+    assert names("A") == {
+        "601899.SH": "紫金矿业",
+        "588290.SH": "华安上证科创板芯片ETF",
+        "513300.SH": "我的ETF",
+    }
+    assert names("US") == {"MSFT.US": "Microsoft Corp.", "HSBC.US": "HSBC"}
+    settings.app_language = "zh"
+    assert names("US") == {"MSFT.US": "微软", "HSBC.US": "汇丰控股"}
+    assert names("A")["601899.SH"] == "紫金矿业"
+    assert calls == [["601899.SH", "588290.SH"], ["MSFT.US", "HSBC.US"]]
+    assert service.get_local_snapshot("US", "demo").items[0].name == ""
+
+
+def test_unavailable_names_do_not_affect_quotes_and_retry_after_short_cache(tmp_path, monkeypatch):
+    ctx = FakeQuoteContext()
+    now = [100]
+    calls = []
+    monkeypatch.setattr("app.core.portfolio.names.monotonic", lambda: now[0])
+
+    def static_info(symbols):
+        calls.append(symbols)
+        if len(calls) == 1:
+            raise RuntimeError("static info unavailable")
+        return [SimpleNamespace(symbol="MSFT.US", name_en="Microsoft")]
+
+    ctx.static_info = static_info
+    service = PortfolioService(str(tmp_path))
+    service.longbridge = FakeLongbridge(ctx)
+    service.add_item(PortfolioItemCreate(market="US", symbol="MSFT.US", shares="2"))
+    for _ in range(2):
+        result = service.list_items("US")
+        assert result.valuation_complete and result.total_assets == "240.00"
+        assert result.items[0].name == ""
+    assert len(calls) == 1
+    now[0] += SECURITY_NAME_RETRY_SECONDS + 1
+    assert service.list_items("US").items[0].name == "Microsoft"
 
 
 if __name__ == "__main__":

@@ -1,7 +1,10 @@
 """将长桥同一条行情的常规及延长时段成交转换为统一报价。"""
 
-from typing import Any
+from itertools import batched
+from typing import TYPE_CHECKING, Any
 
+from app.constants.longbridge import MAX_STATIC_INFO_SYMBOLS
+from app.core.market.errors import LongbridgeUnavailableError
 from app.core.market.utils import (
     canonical_symbol,
     change_rate,
@@ -10,7 +13,10 @@ from app.core.market.utils import (
     stringify,
     timestamp,
 )
-from app.schemas.market_data import RealtimeQuote, SessionQuote
+from app.schemas.market_data import RealtimeQuote, SecurityStaticInfo, SessionQuote
+
+if TYPE_CHECKING:
+    from app.core.market.quote_client import LongbridgeQuoteClient
 
 
 def serialize_quote(item: Any) -> RealtimeQuote:
@@ -50,4 +56,39 @@ def _serialize_prepost_quote(item: Any) -> SessionQuote | None:
         turnover=stringify(getattr(item, "turnover", None)),
         change_value=change_value(last_done, prev_close),
         change_rate=change_rate(last_done, prev_close),
+    )
+
+
+def fetch_static_info(ctx: "LongbridgeQuoteClient", symbols: list[str]) -> list[SecurityStaticInfo]:
+    results: list[SecurityStaticInfo] = []
+    try:
+        for batch in batched(symbols, MAX_STATIC_INFO_SYMBOLS):
+            results.extend(_serialize_static_info(item) for item in ctx.static_info(list(batch)))
+    except Exception as exc:
+        raise LongbridgeUnavailableError(str(exc)) from exc
+    return results
+
+
+def _serialize_static_info(item: Any) -> SecurityStaticInfo:
+    def value(attr: str) -> str:
+        raw = getattr(item, attr, None)
+        if raw in (None, ""):
+            return ""
+        return enum_name(raw) or stringify(raw) or str(raw)
+
+    symbol = canonical_symbol(getattr(item, "symbol", ""))
+    name_cn = str(getattr(item, "name_cn", "") or "").strip()
+    name_hk = str(getattr(item, "name_hk", "") or "").strip()
+    name_en = str(getattr(item, "name_en", "") or "").strip()
+    return SecurityStaticInfo(
+        symbol=symbol,
+        name=name_cn or name_hk or name_en or symbol,
+        name_cn=name_cn,
+        name_en=name_en,
+        name_hk=name_hk,
+        exchange=value("exchange"),
+        currency=value("currency"),
+        lot_size=value("lot_size"),
+        board=value("board"),
+        security_type=value("security_type"),
     )
