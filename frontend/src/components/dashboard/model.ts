@@ -8,7 +8,6 @@ import type {
   DashboardResponse,
   DashboardWatchlistModule,
   DashboardWatchlistRow,
-  DashboardWatchlistView,
   PortfolioMarket,
   QuoteItem,
   WatchlistCategory,
@@ -16,8 +15,6 @@ import type {
 import { type ReactNode } from "react";
 
 export const WATCHLIST_FILTERS: WatchlistCategory[] = ["US", "A", "H"];
-
-export const WATCHLIST_VIEWS: DashboardWatchlistView[] = ["movers", "gainers", "losers", "active"];
 
 export const DASHBOARD_SNAPSHOT_KEY = "stocks_assistant_dashboard_snapshot_v1";
 
@@ -179,23 +176,6 @@ export function categoryLabel(category: WatchlistCategory, language: AppLanguage
   if (category === "US") return getMessages(language).dashboard.us;
   if (category === "A") return getMessages(language).dashboard.aShare;
   return getMessages(language).dashboard.hk;
-}
-
-export function watchlistFilterLabel(filter: WatchlistCategory, language: AppLanguage) {
-  return categoryLabel(filter, language);
-}
-
-export function watchlistViewLabel(view: DashboardWatchlistView, language: AppLanguage) {
-  const labels = getMessages(language).dashboard.movers;
-  return labels[view];
-}
-
-export function chunkRows<T>(rows: T[], size: number): T[][] {
-  const pages: T[][] = [];
-  for (let index = 0; index < rows.length; index += size) {
-    pages.push(rows.slice(index, index + size));
-  }
-  return pages;
 }
 
 export function readDashboardSnapshot(userId: string): DashboardResponse | null {

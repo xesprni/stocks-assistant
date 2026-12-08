@@ -2,7 +2,6 @@ export default {
   "previousIndices": "Previous indices",
   "nextIndices": "Next indices",
   "tracked": "{count} tracked",
-  "sortOrder": { "movers": "Largest absolute moves first", "gainers": "Highest returns first", "losers": "Lowest returns first", "active": "Most active first" },
   "intradayRange": "Intraday low to high",
   "breadth": { "title": "Listed index breadth", "up": "Up", "flat": "Flat", "down": "Down" },
   "pulse": {
@@ -13,12 +12,6 @@ export default {
   "us": "US",
   "aShare": "A-share",
   "hk": "HK",
-  "movers": {
-    "movers": "Movers",
-    "gainers": "Gainers",
-    "losers": "Losers",
-    "active": "Active"
-  },
   "sourceLabels": {
     "local": "local",
     "cache": "cached",
@@ -27,7 +20,7 @@ export default {
   "refreshing": "refreshing",
   "stale": "stale",
   "chartLabel": "Open chart {row_symbol}",
-  "backToMovers": "Back to watchlist movers",
+  "backToWatchlist": "Back to watchlist quotes",
   "shortcuts": {
     "label": "Stock details",
     "chart": "Technical chart",
@@ -75,8 +68,6 @@ export default {
     "loading": "Loading chart",
     "empty": "No chart data"
   },
-  "previousLabel": "Previous watchlist page",
-  "nextLabel": "Next watchlist page",
   "portfolio": {
     "marketValue": "Market value",
     "cost": "Cost",

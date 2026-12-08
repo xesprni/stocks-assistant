@@ -34,7 +34,7 @@ export function CompanyWorkspacePage({
         {onReturnToMovers && (
           <Button asChild className="ml-auto" size="sm" variant="ghost">
             <a href={pathForPage("overview")} onClick={(event) => followInternalLink(event, onReturnToMovers)}>
-              <ArrowLeft />{getMessages(language).dashboard.backToMovers}
+              <ArrowLeft />{getMessages(language).dashboard.backToWatchlist}
             </a>
           </Button>
         )}

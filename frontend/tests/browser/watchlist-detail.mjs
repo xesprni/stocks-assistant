@@ -114,7 +114,7 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
         await nav.getByRole("link", { name: "我的持仓" }).click();
         await page.getByRole("heading", { name: "700.HK · 持仓" }).waitFor();
         assert.equal(await page.getByRole("button", { name: "图表", exact: true }).count(), 0);
-        await page.getByRole("link", { name: "返回自选异动" }).click();
+        await page.getByRole("link", { name: "返回自选行情" }).click();
         await nav.waitFor();
         await page.getByText("当前账号无权限查看公司基本面").waitFor();
         assert.deepEqual(detailRequests, []);
@@ -174,7 +174,7 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
           assert.equal(new URL(page.url()).pathname, "/security/700.HK/" + tab);
           if (tab === "position") {
             await page.reload();
-            await page.getByRole("link", { name: "返回自选异动" }).click();
+            await page.getByRole("link", { name: "返回自选行情" }).click();
           } else {
             await page.goBack();
           }
@@ -214,11 +214,11 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
       await context.close();
     }
   }
-  for (const width of [1440, 390]) await checkMoversHistory(browser, { origin, routeFixture, width });
+  for (const width of [1440, 390]) await checkWatchlistHistory(browser, { origin, routeFixture, width });
   console.log("PASS watchlist stock details, disclosures, scoped routes, desktop/mobile history restoration and mobile permissions");
 }
 
-async function checkMoversHistory(browser, { origin, routeFixture, width }) {
+async function checkWatchlistHistory(browser, { origin, routeFixture, width }) {
   const context = await browser.newContext({ viewport: { width, height: 760 }, reducedMotion: "reduce" });
   const stocks = [
     ...Array.from({ length: 10 }, (_, index) => ({ ...rows[0], symbol: `FIX${index}.HK` })),
@@ -228,8 +228,9 @@ async function checkMoversHistory(browser, { origin, routeFixture, width }) {
     await context.addInitScript(() => localStorage.setItem("stocks_assistant_access_token", "fixture"));
     await context.route("**/*", routeFixture);
     const page = await context.newPage();
+    let items = stocks;
     await page.route(/\/api\/v1\/dashboard(?:\?|$)/, route => route.fulfill({ json: {
-      watchlist: { available: true, items: stocks, views: { movers: stocks, gainers: stocks }, total: stocks.length, counts_by_category: { H: 11, US: 1 } },
+      watchlist: { available: true, items, views: { movers: [...items].reverse() }, total: items.length, counts_by_category: { H: 11, US: 1 } },
       portfolio: { available: true, markets: [] }, market: { available: true, indices: [] },
     } }));
     await page.route("**/api/v1/market/intraday?*", route => route.fulfill({ json: { bars: [], symbol: "700.HK" } }));
@@ -240,14 +241,30 @@ async function checkMoversHistory(browser, { origin, routeFixture, width }) {
     });
     await page.goto(origin + "/dashboard");
     const movers = page.locator(".dashboard-watchlist-section");
-    const gainers = movers.getByRole("button", { name: "领涨", exact: true });
     const hk = movers.getByRole("button", { name: /港股/ });
-    await gainers.click();
+    await hk.waitFor();
+    const symbols = movers.locator(".dashboard-quote-row button[aria-pressed] p:first-child").filter({ hasText: /\.(HK|US)$/ });
+    const order = stocks.map(row => row.symbol);
+    assert.deepEqual(await symbols.allTextContents(), order);
+    items = stocks.map((row, index) => index ? row : { ...row, last_done: "780", change_rate: "30%" });
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await movers.getByText("780", { exact: true }).waitFor();
+    assert.deepEqual(await symbols.allTextContents(), order, "Quote refresh preserves watchlist order");
+    if (width === 1440) {
+      const grid = page.locator(".dashboard-wide-grid");
+      const columnShare = () => grid.evaluate(el => el.firstElementChild.clientWidth / el.clientWidth);
+      const desktopShare = await columnShare();
+      await page.setViewportSize({ width: 2560, height: 760 });
+      assert.ok(await columnShare() <= 0.25 && await columnShare() < desktopShare);
+      await page.setViewportSize({ width, height: 760 });
+    }
     await hk.click();
-    await movers.getByRole("button", { name: "2", exact: true }).click();
+    assert.deepEqual(await symbols.allTextContents(), order.filter(symbol => symbol.endsWith(".HK")));
     const selectedRow = movers.locator("button[aria-pressed]").filter({ hasText: "700.HK" });
     await selectedRow.scrollIntoViewIfNeeded();
-    const listTop = await page.locator("main").evaluate(el => el.scrollTop);
+    const listScroller = page.locator(width < 800 ? "main" : ".dashboard-primary-column");
+    const listTop = await listScroller.evaluate(el => el.scrollTop);
+    assert.ok(listTop > 0, "The last HK row is reachable by scrolling down");
     await selectedRow.click();
     await waitForCapitalFlowCurve(page, "up");
     const details = page.locator(".dashboard-secondary-column");
@@ -301,20 +318,15 @@ async function checkMoversHistory(browser, { origin, routeFixture, width }) {
     await page.getByRole("button", { name: "新闻", exact: true }).click();
     await page.waitForURL(origin + "/security/700.HK/news");
     const entries = await page.evaluate(() => history.length);
-    await page.getByRole("link", { name: "返回自选异动" }).click();
+    await page.getByRole("link", { name: "返回自选行情" }).click();
     await report.waitFor();
     await checkRestoredDetail();
     assert.equal(await page.evaluate(() => history.length), entries);
     await details.getByRole("button", { name: "返回", exact: true }).click();
-    await gainers.waitFor();
-    assert.equal(await gainers.getAttribute("aria-pressed"), "true");
+    await hk.waitFor();
     assert.equal(await hk.getAttribute("aria-pressed"), "true");
-    await page.waitForFunction(() => {
-      const track = document.querySelector(".finance-swipe-pages");
-      return track?.clientWidth > 0 && Math.abs(track.scrollLeft - track.clientWidth) <= 2;
-    });
     assert.ok(await selectedRow.evaluate(el => el === document.activeElement));
-    assert.ok(Math.abs(await page.locator("main").evaluate(el => el.scrollTop) - listTop) <= 2);
+    assert.ok(Math.abs(await listScroller.evaluate(el => el.scrollTop) - listTop) <= 2);
     await page.goForward();
     await page.waitForURL(origin + financialsPath);
     assert.equal(await search.inputValue(), "现金", "Returning to movers kept the original Forward branch");
@@ -324,12 +336,11 @@ async function checkMoversHistory(browser, { origin, routeFixture, width }) {
     const openNav = page.getByRole("button", { name: "打开导航", exact: true });
     await openNav.click();
     await page.locator('.app-navigation-popover a[href="/dashboard"]').click();
-    await movers.getByRole("button", { name: "异动", exact: true }).waitFor();
-    assert.equal(await gainers.getAttribute("aria-pressed"), "false", "A new dashboard visit has its own view");
+    await hk.waitFor();
+    assert.equal(await hk.getAttribute("aria-pressed"), "false", "A new dashboard visit starts unfiltered");
     await page.goBack();
-    await page.getByRole("link", { name: "返回自选异动" }).click();
-    await gainers.waitFor();
-    assert.equal(await gainers.getAttribute("aria-pressed"), "true");
+    await page.getByRole("link", { name: "返回自选行情" }).click();
+    await hk.waitFor();
     assert.equal(await hk.getAttribute("aria-pressed"), "true");
     assert.equal(await selectedRow.getAttribute("aria-pressed"), "false", "A direct chart shortcut returns to the list");
     if (width === 1440) {
@@ -337,8 +348,7 @@ async function checkMoversHistory(browser, { origin, routeFixture, width }) {
         id: "another-viewer", username: "viewer", roles: ["user"], permissions: ["config:read", "watchlist:read"], is_active: true,
       } }));
       await page.reload();
-      await gainers.waitFor();
-      assert.equal(await gainers.getAttribute("aria-pressed"), "false", "A new account starts with its own view");
+      await hk.waitFor();
       assert.equal(await hk.getAttribute("aria-pressed"), "false");
     }
   } finally {

@@ -5,7 +5,7 @@ import { DASHBOARD_ERROR_TOAST_INTERVAL_MS, DASHBOARD_MODULE_KEYS, dashboardHasM
 import { PortfolioSummary } from "@/components/dashboard/PortfolioSummary";
 import { PermissionHidden, SignalDeck } from "@/components/dashboard/shared";
 import { WatchlistSymbolDetail } from "@/components/dashboard/SymbolDetail";
-import { WatchlistMovers } from "@/components/dashboard/WatchlistMovers";
+import { DashboardWatchlist } from "@/components/dashboard/DashboardWatchlist";
 import { i18n } from "@/i18n";
 import {
   getDashboard
@@ -295,8 +295,7 @@ export function DashboardPage({
       >
         <div className="dashboard-primary-column dashboard-scroll-column" data-history-scroll="movers" ref={watchlistColumn}>
           {canWatchlist ? (
-            <WatchlistMovers
-              error=""
+            <DashboardWatchlist
               language={language}
               loading={moduleStatus.watchlist.loading}
               module={watchlistModule}

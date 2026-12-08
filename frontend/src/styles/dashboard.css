@@ -270,6 +270,16 @@
   .dashboard-scroll-column { overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; }
 }
 
+@media (min-width: 1920px) {
+  .dashboard-wide-grid {
+    --watchlist-column-width: min(25%, 28rem);
+    grid-template-columns: var(--watchlist-column-width) minmax(0, 1.1fr) minmax(0, 0.93fr);
+  }
+  .dashboard-wide-grid[data-chat-expanded="true"] {
+    grid-template-columns: var(--watchlist-column-width) minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 639px) {
   .market-board-header {
     display: grid;

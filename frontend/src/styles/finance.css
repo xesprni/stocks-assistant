@@ -341,12 +341,4 @@
     box-shadow: none !important;
   }
 
-  .finance-swipe-pages {
-    scrollbar-width: none;
-  }
-
-  .finance-swipe-pages::-webkit-scrollbar {
-    display: none;
-  }
-
 }

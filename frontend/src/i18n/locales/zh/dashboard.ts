@@ -2,12 +2,6 @@ export default {
   "us": "美股",
   "aShare": "A股",
   "hk": "港股",
-  "movers": {
-    "movers": "异动",
-    "gainers": "领涨",
-    "losers": "领跌",
-    "active": "活跃"
-  },
   "sourceLabels": {
     "local": "本地",
     "cache": "缓存",
@@ -16,7 +10,7 @@ export default {
   "refreshing": "刷新中",
   "stale": "可能过期",
   "chartLabel": "打开图表 {row_symbol}",
-  "backToMovers": "返回自选异动",
+  "backToWatchlist": "返回自选行情",
   "shortcuts": {
     "label": "个股详情",
     "chart": "技术图表",
@@ -64,12 +58,9 @@ export default {
     "loading": "加载图表中",
     "empty": "暂无图表数据"
   },
-  "previousLabel": "上一页自选",
-  "nextLabel": "下一页自选",
   "previousIndices": "上一组指数",
   "nextIndices": "下一组指数",
   "tracked": "共 {count} 只",
-  "sortOrder": { "movers": "按涨跌幅绝对值", "gainers": "涨幅优先", "losers": "跌幅优先", "active": "按交易活跃度" },
   "intradayRange": "日内最低价至最高价",
   "breadth": { "title": "所列指数涨跌分布", "up": "上涨", "flat": "平盘", "down": "下跌" },
   "pulse": {
