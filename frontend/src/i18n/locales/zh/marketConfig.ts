@@ -13,6 +13,8 @@ export default {
   "refreshInterval": "自动刷新间隔（秒）",
   "intervalRange": "范围：1-3600 秒",
   "indexList": "指数监控列表",
+  "moveUp": "上移 {symbol}",
+  "moveDown": "下移 {symbol}",
   "enabledCount": "{enabled} / {total} 启用",
   "searchIndex": "搜索指数名称或代码...",
   "enabledLabel": "{name} 启用",

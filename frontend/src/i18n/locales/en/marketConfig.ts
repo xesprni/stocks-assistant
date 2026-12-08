@@ -13,6 +13,8 @@ export default {
   "refreshInterval": "Auto-refresh interval (seconds)",
   "intervalRange": "Range: 1-3600 seconds",
   "indexList": "Index monitor list",
+  "moveUp": "Move {symbol} up",
+  "moveDown": "Move {symbol} down",
   "enabledCount": "{enabled} / {total} enabled",
   "searchIndex": "Search index name or symbol...",
   "enabledLabel": "{name} enabled",

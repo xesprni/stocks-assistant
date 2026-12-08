@@ -211,9 +211,26 @@ async function checkMarketConfigSaves() {
   assert.equal(await page.locator(".finance-index-item").count(), 9, "All configured indices must be rendered, including the ninth");
   await page.locator(".app-toast").filter({ hasText: "行情配置" }).getByText("已保存", { exact: true }).waitFor();
   assert.equal(marketWrites.length, 1, "One add must produce one write under StrictMode");
-  await navigate("/settings");
-  await page.getByRole("tab", { name: "行情", exact: true }).click();
-  await page.getByText("HSTECH.HK", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "设置指数" }).click();
+  const move = (direction, symbol) => page.getByRole("button", { name: direction + " " + symbol, exact: true });
+  const moveAndSave = (direction, symbol) => Promise.all([
+    page.waitForResponse(response => response.url().endsWith("/market/config") && response.request().method() === "PUT"),
+    move(direction, symbol).click(),
+  ]);
+  assert.ok(await move("上移", "FIXTURE1.US").isDisabled());
+  assert.ok(await move("下移", "HSTECH.HK").isDisabled());
+  await moveAndSave("上移", "HSTECH.HK");
+  await page.getByPlaceholder("搜索指数名称或代码...").fill("Fixture");
+  await moveAndSave("下移", "FIXTURE7.US");
+  // The filtered-out HSTECH index stays between the two moved rows.
+  const expected = [...Array.from({ length: 6 }, (_, i) => `FIXTURE${i + 1}.US`), "FIXTURE8.US", "HSTECH.HK", "FIXTURE7.US"];
+  assert.deepEqual(marketConfig.indices.map(index => index.symbol), expected);
+  await navigate("/dashboard");
+  await page.reload();
+  const strip = page.locator(".finance-index-strip .index-symbol");
+  await strip.nth(8).waitFor();
+  assert.deepEqual(await strip.allTextContents(), expected);
+  await page.getByRole("button", { name: "设置指数" }).click();
   await page.reload();
   await page.getByRole("tab", { name: "行情", exact: true }).click();
   await page.getByText("HSTECH.HK", { exact: true }).waitFor();

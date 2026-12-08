@@ -2,6 +2,8 @@ import { formatTemplate } from "@/i18n";
 import { catalogsFor, type AppLanguage } from "@/i18n";
 import {
   ArrowLeft,
+  ArrowDown,
+  ArrowUp,
   Check,
   Loader2,
   Plus,
@@ -126,6 +128,15 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
     patchConfig({ indices: config.indices.filter((idx) => idx.symbol !== symbol) });
   }
 
+  function moveIndex(index: IndexConfig, neighbor: IndexConfig | undefined) {
+    if (!config || !neighbor) return;
+    // 搜索时只交换相邻两条匹配项，未显示的指数保留原位。
+    const indices = config.indices.map((item) =>
+      item.symbol === index.symbol ? neighbor : item.symbol === neighbor.symbol ? index : item,
+    );
+    patchConfig({ indices });
+  }
+
   function addIndex(sym?: string, nm?: string) {
     if (readOnly) return;
     const symbol = (sym ?? newSymbol).trim().toUpperCase();
@@ -236,7 +247,7 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
             </div>
 
             <div className="space-y-2">
-              {filteredIndices.map((idx) => (
+              {filteredIndices.map((idx, position) => (
                 <div
                   key={idx.symbol}
                   className="flex items-center gap-3 rounded-md border border-border/80 bg-background/50 px-3 py-2.5"
@@ -248,9 +259,31 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
                     aria-label={formatTemplate(copy.enabledLabel, { name: idx.name })}
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium">{idx.name}</p>
-                    <p className="text-xs text-muted-foreground font-mono">{idx.symbol}</p>
+                    <p className="break-words text-sm font-medium">{idx.name}</p>
+                    <p className="break-all text-xs text-muted-foreground font-mono">{idx.symbol}</p>
                   </div>
+                  {!readOnly && (
+                    <div className="flex shrink-0">
+                      <Button
+                        aria-label={formatTemplate(copy.moveUp, { symbol: idx.symbol })}
+                        title={formatTemplate(copy.moveUp, { symbol: idx.symbol })}
+                        size="icon" variant="ghost" className="size-8" type="button"
+                        disabled={position === 0}
+                        onClick={() => moveIndex(idx, filteredIndices[position - 1])}
+                      >
+                        <ArrowUp />
+                      </Button>
+                      <Button
+                        aria-label={formatTemplate(copy.moveDown, { symbol: idx.symbol })}
+                        title={formatTemplate(copy.moveDown, { symbol: idx.symbol })}
+                        size="icon" variant="ghost" className="size-8" type="button"
+                        disabled={position === filteredIndices.length - 1}
+                        onClick={() => moveIndex(idx, filteredIndices[position + 1])}
+                      >
+                        <ArrowDown />
+                      </Button>
+                    </div>
+                  )}
                   <Button
                     aria-label={copy.delete}
                     size="icon"
