@@ -1,7 +1,8 @@
 import { Field } from "@/components/common/Field";
 import { SideDrawer } from "@/components/common/SideDrawer";
 import {
-  formatMoney
+  formatMoney,
+  holdingReference,
 } from "@/components/portfolio/model";
 import { formatPlain, formatSignedMoney, percentTone } from "@/components/portfolio/page-model";
 import { QuoteMetric } from "@/components/portfolio/QuoteMetric";
@@ -19,7 +20,7 @@ export function AdjustmentDrawer({
   return (<SideDrawer
     open={Boolean(sellingItem)}
     title={copy.sellHolding}
-    subtitle={sellingItem ? `${sellingItem.symbol} · ${copy.localOnly}` : copy.sellHolding}
+    subtitle={sellingItem ? `${holdingReference(sellingItem)} · ${copy.localOnly}` : copy.sellHolding}
     onClose={closeSellSheet}
     cancelText={common.cancel}
     formId="portfolio-sell-form"

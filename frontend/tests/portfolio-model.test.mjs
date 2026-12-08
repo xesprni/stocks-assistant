@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  buildAssetSegments, buildHoldingSegments, buildTrendPoints, holdingPnl,
+  buildAssetSegments, buildHoldingSegments, buildTrendPoints, holdingLabel, holdingPnl, holdingReference, holdingSubtitle,
   localDateKey, parseNumber, portfolioStats,
 } from "../src/components/portfolio/model.ts";
 
@@ -56,4 +56,17 @@ test("allocation excludes unavailable values and sorts holdings by market value"
   const assets = buildAssetSegments("3500", 6500, { cashAsset: "Cash", equityAsset: "Stocks" });
   assert.equal(assets.reduce((sum, item) => sum + item.value, 0), 10000);
   assert.deepEqual(buildAssetSegments("0", 0, { cashAsset: "Cash", equityAsset: "Stocks" }), []);
+});
+
+test("A-share labels use names while chart selection keeps a unique symbol", () => {
+  const named = holding({ market: "A", symbol: "600000.SH", name: " 浦发银行 " });
+  const duplicate = { ...named, symbol: "000001.SZ" };
+  assert.equal(holdingLabel(named), "浦发银行");
+  assert.equal(holdingSubtitle(named), "600000.SH");
+  assert.equal(holdingReference(named), "浦发银行 (600000.SH)");
+  assert.equal(holdingLabel({ ...named, name: "  " }), named.symbol);
+  assert.equal(holdingLabel(holding({ name: "Apple" })), "AAPL.US");
+  assert.equal(holdingLabel(holding({ market: "H", symbol: "700.HK", name: "腾讯控股" })), "700.HK");
+  assert.deepEqual(buildHoldingSegments([named, duplicate]).map(({ label, key }) => [label, key]),
+    [["浦发银行", named.symbol], ["浦发银行", duplicate.symbol]]);
 });

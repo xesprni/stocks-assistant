@@ -1,5 +1,6 @@
 import {
   formatMoney,
+  holdingLabel,
   parseNumber
 } from "@/components/portfolio/model";
 import { catalogsFor, localeFor, type AppLanguage } from "@/i18n";
@@ -118,7 +119,11 @@ export function percentTone(value: string | number | null | undefined): "up" | "
 }
 
 export function comparePortfolioItems(a: PortfolioItem, b: PortfolioItem, key: PortfolioSortKey, direction: "asc" | "desc") {
-  const numeric = key !== "symbol" && key !== "note";
+  if (key === "symbol") {
+    const result = holdingLabel(a).localeCompare(holdingLabel(b)) || a.symbol.localeCompare(b.symbol);
+    return direction === "asc" ? result : -result;
+  }
+  const numeric = key !== "note";
   const av = numeric ? parseNumber(a[key]) : String(a[key] ?? "").toLocaleLowerCase();
   const bv = numeric ? parseNumber(b[key]) : String(b[key] ?? "").toLocaleLowerCase();
   if (av == null) return bv == null ? 0 : 1;

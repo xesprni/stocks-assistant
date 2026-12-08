@@ -1,7 +1,9 @@
 import { Field } from "@/components/common/Field";
 import { SideDrawer } from "@/components/common/SideDrawer";
 import {
-  formatMoney
+  formatMoney,
+  holdingLabel,
+  holdingSubtitle,
 } from "@/components/portfolio/model";
 import { formatPercent, formatSignedPercent, percentTone } from "@/components/portfolio/page-model";
 import { QuoteMetric } from "@/components/portfolio/QuoteMetric";
@@ -76,8 +78,8 @@ export function SellDrawer({
               className="rounded-md bg-muted/20 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/45 hover:text-foreground"
               onClick={() => selectSearchResult(result)}
             >
-              <span className="font-semibold">{result.symbol}</span>
-              <span className="ml-2 text-muted-foreground">{result.name || "-"}</span>
+              <span className="font-semibold">{holdingLabel(result)}</span>
+              <span className="ml-2 text-muted-foreground">{holdingSubtitle(result)}</span>
               {result.last_done ? <span className="ml-2 tabular-nums">{sensitiveValue(formatMoney(result.last_done))}</span> : null}
             </button>
           ))}

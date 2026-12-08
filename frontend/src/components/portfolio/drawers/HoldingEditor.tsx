@@ -1,7 +1,8 @@
 import { Field } from "@/components/common/Field";
 import { SideDrawer } from "@/components/common/SideDrawer";
 import {
-  formatMoney
+  formatMoney,
+  holdingReference,
 } from "@/components/portfolio/model";
 import { formatDraftDecimal, formatPlain } from "@/components/portfolio/page-model";
 import { QuoteMetric } from "@/components/portfolio/QuoteMetric";
@@ -19,7 +20,7 @@ export function HoldingEditor({
   return (<SideDrawer
     open={Boolean(adjustingItem)}
     title={copy.adjustHolding}
-    subtitle={adjustingItem ? `${adjustingItem.symbol} · ${copy.adjustHint}` : copy.adjustHint}
+    subtitle={adjustingItem ? `${holdingReference(adjustingItem)} · ${copy.adjustHint}` : copy.adjustHint}
     onClose={closeAdjustmentSheet}
     cancelText={common.cancel}
     formId="portfolio-adjustment-form"

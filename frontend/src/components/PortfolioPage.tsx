@@ -7,6 +7,7 @@ import { HoldingEditor } from "@/components/portfolio/drawers/HoldingEditor";
 import { SellDrawer } from "@/components/portfolio/drawers/SellDrawer";
 import {
   formatMoney,
+  holdingLabel,
   holdingPnl,
   parseNumber
 } from "@/components/portfolio/model";
@@ -71,6 +72,8 @@ export function PortfolioPage(props: PortfolioPageProps) {
     pnlFilter, setPnlFilter, sortState, setSortState, sortedItems,
     handleDelete, toggleSort, transactions,
   } = usePortfolioPage(props);
+
+  const securityColumn = market === "A" ? copy.name : copy.stockCode;
 
   function renderMarketSwitcher() {
     return (
@@ -286,7 +289,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
                 ]}
                 value={pnlFilter}
               />
-              <div className="ml-auto flex items-center gap-1"><label className="sr-only" htmlFor="portfolio-sort">{copy.viewSorted}</label><select id="portfolio-sort" className="h-9 max-w-36 rounded-lg border border-border/70 bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary" value={sortState.key} onChange={(event) => setSortState((current) => ({ ...current, key: event.target.value as PortfolioSortKey }))}>{([["symbol", copy.stockCode], ["stock_value", copy.stockValue], ["pnl_ratio", copy.pnlRatio], ["change_rate", copy.dayChange], ["position_ratio", copy.assetRatio], ["pe_ttm_ratio", copy.pe], ["cost_price", copy.costPrice], ["current_price", copy.currentPrice], ["note", copy.note]] as const).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><Button size="icon" variant="outline" className="size-9" aria-label={sortState.direction === "asc" ? copy.sortDesc : copy.sortAsc} onClick={() => setSortState((current) => ({ ...current, direction: current.direction === "asc" ? "desc" : "asc" }))}><ArrowDownUp className="size-3.5" /></Button></div>
+              <div className="ml-auto flex items-center gap-1"><label className="sr-only" htmlFor="portfolio-sort">{copy.viewSorted}</label><select id="portfolio-sort" className="h-9 max-w-36 rounded-lg border border-border/70 bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary" value={sortState.key} onChange={(event) => setSortState((current) => ({ ...current, key: event.target.value as PortfolioSortKey }))}>{([["symbol", securityColumn], ["stock_value", copy.stockValue], ["pnl_ratio", copy.pnlRatio], ["change_rate", copy.dayChange], ["position_ratio", copy.assetRatio], ["pe_ttm_ratio", copy.pe], ["cost_price", copy.costPrice], ["current_price", copy.currentPrice], ["note", copy.note]] as const).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><Button size="icon" variant="outline" className="size-9" aria-label={sortState.direction === "asc" ? copy.sortDesc : copy.sortAsc} onClick={() => setSortState((current) => ({ ...current, direction: current.direction === "asc" ? "desc" : "asc" }))}><ArrowDownUp className="size-3.5" /></Button></div>
               <span className="text-[10px] tabular-nums text-muted-foreground">{sortedItems.length} / {items.length}</span>
             </div>
             {items.length > 0 && sortedItems.length === 0 ? <div className="grid min-h-36 shrink-0 place-content-center gap-3 rounded-xl border border-dashed border-border text-center"><p className="text-sm text-muted-foreground">{copy.noFiltered}</p><Button size="sm" variant="ghost" onClick={() => { setFilterQuery(""); setPnlFilter("all"); }}>{copy.clearFilters}</Button></div> : null}
@@ -305,8 +308,8 @@ export function PortfolioPage(props: PortfolioPageProps) {
                       )}
                     >
                       <div className="min-w-0">
-                        <button type="button" className="inline-flex max-w-full items-center gap-1 text-sm font-semibold leading-5 text-primary hover:underline" aria-label={`${item.symbol} · ${copy.openDetail}`} onClick={() => setDetailItemId(item.id)}><span className="truncate">{item.symbol}</span><ArrowUpRight className="size-3 shrink-0" /></button>
-                        <p className="truncate text-[11px] leading-4 text-muted-foreground">{item.name || item.note || "-"}</p>
+                        <button type="button" className="inline-flex max-w-full items-center gap-1 text-sm font-semibold leading-5 text-primary hover:underline" aria-label={`${holdingLabel(item)} · ${copy.openDetail}`} onClick={() => setDetailItemId(item.id)}><span className="truncate">{holdingLabel(item)}</span><ArrowUpRight className="size-3 shrink-0" /></button>
+                        {item.market !== "A" || item.note ? <p className="truncate text-[11px] leading-4 text-muted-foreground">{item.market === "A" ? item.note : item.name || item.note || "-"}</p> : null}
                       </div>
                       <div className="min-w-0 text-right">
                         <p className="truncate text-[10px] text-muted-foreground">{copy.currentPrice}</p>
@@ -352,7 +355,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
               <table className={cn("w-full border-collapse text-sm", viewMode === "manage" ? "min-w-[1160px]" : "min-w-[980px]")}>
                 <thead className="sticky top-0 z-10 bg-card">
                   <tr className="border-b border-border/80 text-left text-xs text-muted-foreground">
-                    <SortablePortfolioHeader label={copy.stockCode} sortKey="symbol" sortState={sortState} onSort={toggleSort} />
+                    <SortablePortfolioHeader label={securityColumn} sortKey="symbol" sortState={sortState} onSort={toggleSort} />
                     <SortablePortfolioHeader label={copy.pe} sortKey="pe_ttm_ratio" sortState={sortState} onSort={toggleSort} align="right" />
                     <SortablePortfolioHeader label={copy.costPrice} sortKey="cost_price" sortState={sortState} onSort={toggleSort} align="right" />
                     <SortablePortfolioHeader label={copy.currentPrice} sortKey="current_price" sortState={sortState} onSort={toggleSort} align="right" />
@@ -369,8 +372,8 @@ export function PortfolioPage(props: PortfolioPageProps) {
                     <tr key={item.id} className="portfolio-table-row border-b border-border/60">
                       <td className="px-3 py-2">
                         <div className="min-w-0">
-                          <button type="button" className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline" onClick={() => setDetailItemId(item.id)} aria-label={`${item.symbol} · ${copy.openDetail}`}>{item.symbol}<ArrowUpRight className="size-3" /></button>
-                          <p className="max-w-[180px] truncate text-xs text-muted-foreground">{item.name || "-"}</p>
+                          <button type="button" className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline" onClick={() => setDetailItemId(item.id)} aria-label={`${holdingLabel(item)} · ${copy.openDetail}`}>{holdingLabel(item)}<ArrowUpRight className="size-3" /></button>
+                          {item.market !== "A" && <p className="max-w-[180px] truncate text-xs text-muted-foreground">{item.name || "-"}</p>}
                         </div>
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">{formatPlain(item.pe_ttm_ratio)}</td>
@@ -429,7 +432,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
                       <thead className="sticky top-0 bg-card text-muted-foreground">
                         <tr className="border-b border-border/70 text-left">
                           <th className="px-3 py-2 font-medium">{copy.transactionTime}</th>
-                          <th className="px-3 py-2 font-medium">{copy.stockCode}</th>
+                          <th className="px-3 py-2 font-medium">{securityColumn}</th>
                           <th className="px-3 py-2 font-medium">{copy.transactionSide}</th>
                           <th className="px-3 py-2 text-right font-medium">{copy.shares}</th>
                           <th className="px-3 py-2 text-right font-medium">{copy.sellPrice}</th>
@@ -442,7 +445,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
                         {transactions.map((transaction) => (
                           <tr key={transaction.id} className="border-b border-border/60">
                             <td className="px-3 py-2 text-muted-foreground">{formatDateTime(transaction.created_at, language)}</td>
-                            <td className="px-3 py-2 font-medium">{transaction.symbol}</td>
+                            <td className="px-3 py-2 font-medium">{holdingLabel(transaction)}</td>
                             <td className="px-3 py-2">{transaction.side === "sell" ? copy.sell : transaction.side === "buy" ? copy.buy : copy.adjust}</td>
                             <td className="px-3 py-2 text-right font-mono tabular-nums">{sensitiveValue(formatPlain(transaction.shares))}</td>
                             <td className="px-3 py-2 text-right font-mono tabular-nums">{sensitiveValue(formatMoney(transaction.price))}</td>

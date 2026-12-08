@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import type { PortfolioItem } from "@/types/app";
 import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined } from "lucide-react";
 import { useId, useState } from "react";
-import { formatMoney, holdingPnl, type PortfolioPieSegment, type PortfolioTrendPoint } from "./model";
+import { formatMoney, holdingLabel, holdingPnl, type PortfolioPieSegment, type PortfolioTrendPoint } from "./model";
 
 type Language = AppLanguage;
 
@@ -105,25 +105,25 @@ export function PortfolioTrendChart({ hideSensitive, points, language, currency 
 }
 
 export function PortfolioPieChart({ emptyLabel, hideSensitive, segments, language, currency, onSelect }: {
-  emptyLabel: string; hideSensitive: boolean; segments: PortfolioPieSegment[]; language: Language; currency: string; onSelect?: (label: string) => void;
+  emptyLabel: string; hideSensitive: boolean; segments: PortfolioPieSegment[]; language: Language; currency: string; onSelect?: (key: string) => void;
 }) {
-  const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const total = segments.reduce((sum, segment) => sum + segment.value, 0);
-  const active = segments.find((segment) => segment.label === hoveredLabel);
+  const active = segments.find((segment) => segment.key === hoveredKey);
   let offset = 0;
   return (
     <div className="grid min-w-0 gap-5 sm:grid-cols-[minmax(140px,0.85fr)_minmax(0,1.15fr)] sm:items-center">
-      <div className="relative mx-auto flex size-44 items-center justify-center sm:size-48" onPointerLeave={() => setHoveredLabel(null)}>
+      <div className="relative mx-auto flex size-44 items-center justify-center sm:size-48" onPointerLeave={() => setHoveredKey(null)}>
         <svg className="absolute inset-0 size-full -rotate-90" viewBox="0 0 200 200" aria-hidden="true">
           <circle cx="100" cy="100" r="82" fill="none" className="stroke-muted/50" strokeWidth="18" />
           {segments.map((segment) => {
             const percent = total > 0 ? segment.value / total * 100 : 0;
             const currentOffset = -offset;
             offset += percent;
-            return <circle key={segment.label} cx="100" cy="100" r="82" fill="none" pathLength="100" stroke={segment.color} strokeWidth={hoveredLabel === segment.label ? "23" : "18"}
+            return <circle key={segment.key} cx="100" cy="100" r="82" fill="none" pathLength="100" stroke={segment.color} strokeWidth={hoveredKey === segment.key ? "23" : "18"}
               strokeDasharray={`${Math.max(0, percent - (segments.length > 1 ? Math.min(0.8, percent / 5) : 0))} 100`} strokeDashoffset={currentOffset}
-              opacity={!hoveredLabel || hoveredLabel === segment.label ? 1 : 0.25}
-              className="transition-[opacity,stroke-width] motion-reduce:transition-none" onPointerEnter={() => setHoveredLabel(segment.label)} />;
+              opacity={!hoveredKey || hoveredKey === segment.key ? 1 : 0.25}
+              className="transition-[opacity,stroke-width] motion-reduce:transition-none" onPointerEnter={() => setHoveredKey(segment.key)} />;
           })}
         </svg>
         <div className="pointer-events-none max-w-[125px] text-center">
@@ -132,11 +132,11 @@ export function PortfolioPieChart({ emptyLabel, hideSensitive, segments, languag
           <p className="mt-1 text-[10px] text-muted-foreground">{currency}</p>
         </div>
       </div>
-      <div className="max-h-64 min-w-0 space-y-1 overflow-y-auto pr-1" onPointerLeave={() => setHoveredLabel(null)}>
+      <div className="max-h-64 min-w-0 space-y-1 overflow-y-auto pr-1" onPointerLeave={() => setHoveredKey(null)}>
         {segments.length === 0 ? <p className="py-5 text-center text-xs text-muted-foreground">{emptyLabel}</p> : segments.map((segment) => <button
-          type="button" key={segment.label} onFocus={() => setHoveredLabel(segment.label)} onBlur={() => setHoveredLabel(null)} onPointerEnter={() => setHoveredLabel(segment.label)}
-          onClick={() => { setHoveredLabel(segment.label); onSelect?.(segment.label); }}
-          className={cn("w-full rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary", hoveredLabel === segment.label ? "bg-muted/65" : "hover:bg-muted/35")}
+          type="button" key={segment.key} onFocus={() => setHoveredKey(segment.key)} onBlur={() => setHoveredKey(null)} onPointerEnter={() => setHoveredKey(segment.key)}
+          onClick={() => { setHoveredKey(segment.key); onSelect?.(segment.key); }}
+          className={cn("w-full rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary", hoveredKey === segment.key ? "bg-muted/65" : "hover:bg-muted/35")}
           aria-label={`${segment.label} ${(segment.value / total * 100).toFixed(2)}%${onSelect ? (getMessages(language).portfolioCharts.openHoldingDetails) : ""}`}
         >
           <div className="flex items-center gap-2 text-xs"><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: segment.color }} /><span className="min-w-0 flex-1 truncate font-medium">{segment.label}</span><span className="shrink-0 tabular-nums">{(segment.value / total * 100).toFixed(1)}%</span></div>
@@ -175,7 +175,7 @@ export function PortfolioPnlChart({ items, hideSensitive, language, currency, on
     </div>
     {points.length ? <div className="max-h-80 space-y-1 overflow-y-auto">
       {points.map(({ item, value }) => <button key={item.id} type="button" onClick={() => onSelect(item)} className="grid w-full grid-cols-[80px_minmax(0,1fr)_80px] items-center gap-3 rounded-lg px-2 py-3 text-xs hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:grid-cols-[100px_minmax(0,1fr)_110px]">
-        <span className="truncate text-left font-medium">{item.symbol}</span>
+        <span className="truncate text-left font-medium">{holdingLabel(item)}</span>
         <div className="relative h-5"><span className="absolute inset-y-0 left-1/2 w-px bg-border" /><span className="absolute top-1 h-3 rounded-sm opacity-80" style={{ left: `${value < 0 ? 50 - Math.abs(value) / max * 48 : 50}%`, width: `${Math.abs(value) / max * 48}%`, backgroundColor: value >= 0 ? "var(--color-up)" : "var(--color-down)" }} /></div>
         <span className={cn("text-right font-medium tabular-nums", value >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>{hideSensitive && mode === "amount" ? "***" : `${value > 0 ? "+" : ""}${formatMoney(value)}${mode === "ratio" ? "%" : ""}`}</span>
       </button>)}

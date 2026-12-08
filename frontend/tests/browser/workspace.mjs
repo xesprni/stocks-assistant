@@ -300,6 +300,36 @@ async function checkClosingSnapshots() {
   assert.equal(await page.evaluate((key) => localStorage.getItem(key), legacyKey), legacy, "Page visits must not overwrite legacy snapshots");
   portfolioQuotesComplete = true;
 }
+async function checkAShareHoldingLabels() {
+  const route = /\/api\/v1\/portfolio\?market=A$/;
+  const named = { ...position, market: "A", symbol: "600000.SH", name: "浦发银行", currency: "CNY" };
+  const unnamed = { ...named, id: 2, symbol: "000001.SZ", name: "", stock_value: "880" };
+  await page.route(route, request => request.fulfill({ json: {
+    market: "A", total_capital: "0", total_assets: "2200", items: [named, unnamed], total: 2,
+    valuation_complete: true, unpriced_symbols: [], asset_snapshots: [],
+  } }));
+  const originalSize = page.viewportSize();
+  try {
+    await page.getByRole("button", { name: "A股", exact: true }).click();
+    await page.getByRole("button", { name: "总览", exact: true }).click();
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const row = page.getByRole("button", { name: "浦发银行 · 查看详情", exact: true });
+      await row.waitFor();
+      assert.equal(await row.innerText(), named.name);
+      await page.getByRole("button", { name: "000001.SZ · 查看详情", exact: true }).waitFor();
+    }
+    await page.getByRole("button", { name: "图表", exact: true }).click();
+    await page.getByRole("button", { name: /^浦发银行 60\.00%/ }).click();
+    const detail = page.getByRole("dialog", { name: "浦发银行", exact: true });
+    await detail.getByText("600000.SH", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "美股", exact: true }).click();
+  } finally {
+    await page.unroute(route);
+    await page.setViewportSize(originalSize);
+  }
+}
 async function absentRemovedUI() {
   assert.equal(await page.getByRole("button", { name: /^(AI 研究|Thesis|估值|Guardian|实验室|保存为证据|保存证据)$/i }).count(), 0);
   assert.equal(await page.locator('a[href="/labs"],a[href$="/thesis"],a[href$="/ai-research"]').count(), 0);
@@ -519,6 +549,7 @@ async function checkWorkspace() {
   await checkAgentParameterSaves();
   await checkImageModels(page, { origin, config });
   await checkClosingSnapshots();
+  await checkAShareHoldingLabels();
   await page.goto(`${origin}/security/${symbol}`);
   await page.getByRole("button", { name: "MA250", exact: true }).waitFor();
   await page.waitForFunction(() => (document.querySelector(".technical-native-chart canvas")?.width ?? 0) > 300);

@@ -3,8 +3,25 @@ import type { PortfolioAssetSnapshot, PortfolioItem } from "@/types/app";
 export type PortfolioTrendRange = "day" | "week" | "month";
 export type { PortfolioAssetSnapshot } from "@/types/app";
 export type PortfolioTrendPoint = { label: string; date: string; value: number };
-export type PortfolioPieSegment = { label: string; value: number; displayValue: string; color: string };
+export type PortfolioPieSegment = { key: string; label: string; value: number; displayValue: string; color: string };
 export const PORTFOLIO_COLORS = ["#6366f1", "#14b8a6", "#f59e0b", "#0ea5e9", "#a855f7", "#f97316", "#ec4899", "#84cc16"];
+
+type HoldingIdentity = Pick<PortfolioItem, "market" | "symbol" | "name">;
+
+export function holdingLabel(item: HoldingIdentity) {
+  return item.market === "A" ? item.name?.trim() || item.symbol : item.symbol;
+}
+
+export function holdingSubtitle(item: HoldingIdentity) {
+  const name = item.name?.trim();
+  if (!name || name === item.symbol) return "";
+  return item.market === "A" ? item.symbol : name;
+}
+
+export function holdingReference(item: HoldingIdentity) {
+  const label = holdingLabel(item);
+  return label === item.symbol ? label : `${label} (${item.symbol})`;
+}
 
 export function parseNumber(value: string | number | null | undefined) {
   if (value == null || String(value).trim() === "") return null;
@@ -83,14 +100,14 @@ export function buildTrendPoints(snapshots: PortfolioAssetSnapshot[], range: Por
 
 export function buildHoldingSegments(items: PortfolioItem[]): PortfolioPieSegment[] {
   return items.map((item, index) => ({
-    label: item.symbol, value: parseNumber(item.stock_value) ?? 0,
+    key: item.symbol, label: holdingLabel(item), value: parseNumber(item.stock_value) ?? 0,
     displayValue: formatMoney(item.stock_value), color: PORTFOLIO_COLORS[index % PORTFOLIO_COLORS.length],
   })).filter((item) => item.value > 0).sort((a, b) => b.value - a.value);
 }
 
 export function buildAssetSegments(cash: string, marketValue: number, copy: { cashAsset: string; equityAsset: string }): PortfolioPieSegment[] {
   return [
-    { label: copy.equityAsset, value: marketValue, displayValue: formatMoney(marketValue), color: "#6366f1" },
-    { label: copy.cashAsset, value: parseNumber(cash) ?? 0, displayValue: formatMoney(cash), color: "#14b8a6" },
+    { key: "equity", label: copy.equityAsset, value: marketValue, displayValue: formatMoney(marketValue), color: "#6366f1" },
+    { key: "cash", label: copy.cashAsset, value: parseNumber(cash) ?? 0, displayValue: formatMoney(cash), color: "#14b8a6" },
   ].filter((item) => item.value > 0);
 }

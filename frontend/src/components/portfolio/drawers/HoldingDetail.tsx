@@ -1,7 +1,9 @@
 import { SideDrawer } from "@/components/common/SideDrawer";
 import {
   formatMoney,
+  holdingLabel,
   holdingPnl,
+  holdingSubtitle,
   parseNumber
 } from "@/components/portfolio/model";
 import { formatPlain, formatSignedMoney, numericTone, percentTone } from "@/components/portfolio/page-model";
@@ -21,7 +23,7 @@ import {
 type Props = Pick<PortfolioPageState, "detailItem" | "copy" | "setDetailItemId" | "currentMarket" | "sensitiveValue" | "hideSensitive" | "onOpenFinancials" | "editItem" | "language" | "adjustItem" | "sellItem">;
 
 export function HoldingDetail({ detailItem, copy, setDetailItemId, currentMarket, sensitiveValue, hideSensitive, onOpenFinancials, editItem, language, adjustItem, sellItem }: Props) {
-  return (<SideDrawer open={Boolean(detailItem)} title={detailItem?.symbol ?? copy.detail} subtitle={detailItem?.name || copy.detail} onClose={() => setDetailItemId(null)} panelClassName="lg:max-w-[560px]">
+  return (<SideDrawer open={Boolean(detailItem)} title={detailItem ? holdingLabel(detailItem) : copy.detail} subtitle={(detailItem && holdingSubtitle(detailItem)) || copy.detail} onClose={() => setDetailItemId(null)} panelClassName="lg:max-w-[560px]">
     {detailItem ? <div className="space-y-5">
       <div className="rounded-xl border border-primary/15 bg-gradient-to-br from-primary/10 to-background p-4">
         <div className="flex items-start justify-between gap-3"><div><p className="text-xs text-muted-foreground">{copy.currentPrice} · {detailItem.currency || currentMarket.hint}</p><p className="mt-2 text-3xl font-semibold tabular-nums">{sensitiveValue(formatMoney(detailItem.current_price))}</p><p className={cn("mt-1 text-sm font-medium tabular-nums", numericTone(detailItem.change_rate))}>{sensitiveValue(formatSignedMoney(detailItem.change_value))} ({formatPlain(detailItem.change_rate)})</p></div><Badge variant="outline">{detailItem.valuation_price_source === "live" ? copy.liveValuation : detailItem.valuation_price_source === "cost" ? copy.costSource : copy.unavailableSource}</Badge></div>

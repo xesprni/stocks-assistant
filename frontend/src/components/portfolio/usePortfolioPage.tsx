@@ -7,6 +7,7 @@ import {
   buildTrendPoints,
   portfolioStats as computePortfolioStats,
   holdingPnl,
+  holdingReference,
   parseNumber,
   type PortfolioAssetSnapshot,
   type PortfolioTrendRange,
@@ -578,7 +579,7 @@ export function usePortfolioPage({
     const confirmed = await confirmAction({
       cancelText: common.cancel,
       confirmText: common.delete,
-      description: formatTemplate(copy.deleteConfirm, { symbol: item.symbol }),
+      description: formatTemplate(copy.deleteConfirm, { symbol: holdingReference(item) }),
       destructive: true,
       title: copy.delete,
     });
