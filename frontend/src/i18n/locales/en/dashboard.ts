@@ -1,4 +1,5 @@
 export default {
+  "allMarketsShort": "ALL",
   "previousIndices": "Previous indices",
   "nextIndices": "Next indices",
   "tracked": "{count} tracked",

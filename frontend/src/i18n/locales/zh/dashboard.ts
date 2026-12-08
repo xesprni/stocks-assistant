@@ -1,4 +1,5 @@
 export default {
+  "allMarketsShort": "ALL",
   "us": "美股",
   "aShare": "A股",
   "hk": "港股",

@@ -14,7 +14,7 @@ import type {
 } from "@/types/app";
 import { type ReactNode } from "react";
 
-export const WATCHLIST_FILTERS: WatchlistCategory[] = ["US", "A", "H"];
+export const WATCHLIST_FILTERS: readonly (WatchlistCategory | null)[] = [null, "US", "A", "H"];
 
 export const DASHBOARD_SNAPSHOT_KEY = "stocks_assistant_dashboard_snapshot_v1";
 

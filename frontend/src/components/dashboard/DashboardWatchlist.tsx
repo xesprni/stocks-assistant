@@ -27,6 +27,7 @@ export function DashboardWatchlist({
   statusLabel: string;
 }) {
   const copy = i18n[language].overview;
+  const dashboardCopy = getMessages(language).dashboard;
   const [filter, setFilter] = usePageViewState<WatchlistCategory | null>("moversMarket", null);
   const items = module?.items ?? [];
   const rows = filter === null ? items : items.filter((row) => row.category === filter);
@@ -39,7 +40,7 @@ export function DashboardWatchlist({
       icon={<Star />}
       subtitle={[copy.watchlistOrder, statusLabel].filter(Boolean).join(" · ")}
       title={copy.watchlistQuotes}
-      titleMeta={total > 0 ? formatTemplate(getMessages(language).dashboard.tracked, { count: total }) : undefined}
+      titleMeta={total > 0 ? formatTemplate(dashboardCopy.tracked, { count: total }) : undefined}
     >
       {loading && total === 0 ? (
         <InlineState icon={<Loader2 className="size-4 animate-spin" />}>{copy.loadingMarket}</InlineState>
@@ -57,13 +58,13 @@ export function DashboardWatchlist({
                     ? "border-primary/40 bg-primary/10 text-primary"
                     : "border-border/70 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                 )}
-                key={item}
+                key={item ?? "all"}
                 onClick={() => setFilter(filter === item ? null : item)}
                 type="button"
               >
-                {categoryLabel(item, language)}
+                {item === null ? dashboardCopy.allMarketsShort : categoryLabel(item, language)}
                 <span className="ml-1 text-muted-foreground">
-                  {module?.counts_by_category?.[item] ?? 0}
+                  {item === null ? total : module?.counts_by_category?.[item] ?? 0}
                 </span>
               </button>
             ))}

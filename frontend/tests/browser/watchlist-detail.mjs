@@ -221,6 +221,7 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
 async function checkWatchlistHistory(browser, { origin, routeFixture, width }) {
   const context = await browser.newContext({ viewport: { width, height: 760 }, reducedMotion: "reduce" });
   const stocks = [
+    { symbol: "600000.SH", name: "浦发银行", category: "A", currency: "CNY", last_done: "10" },
     ...Array.from({ length: 10 }, (_, index) => ({ ...rows[0], symbol: `FIX${index}.HK` })),
     ...rows,
   ];
@@ -230,7 +231,7 @@ async function checkWatchlistHistory(browser, { origin, routeFixture, width }) {
     const page = await context.newPage();
     let items = stocks;
     await page.route(/\/api\/v1\/dashboard(?:\?|$)/, route => route.fulfill({ json: {
-      watchlist: { available: true, items, views: { movers: [...items].reverse() }, total: items.length, counts_by_category: { H: 11, US: 1 } },
+      watchlist: { available: true, items, views: { movers: [...items].reverse() }, total: items.length, counts_by_category: { A: 1, H: 11, US: 1 } },
       portfolio: { available: true, markets: [] }, market: { available: true, indices: [] },
     } }));
     await page.route("**/api/v1/market/intraday?*", route => route.fulfill({ json: { bars: [], symbol: "700.HK" } }));
@@ -242,8 +243,9 @@ async function checkWatchlistHistory(browser, { origin, routeFixture, width }) {
     await page.goto(origin + "/dashboard");
     const movers = page.locator(".dashboard-watchlist-section");
     const hk = movers.getByRole("button", { name: /港股/ });
-    await hk.waitFor();
-    const symbols = movers.locator(".dashboard-quote-row button[aria-pressed] p:first-child").filter({ hasText: /\.(HK|US)$/ });
+    const all = movers.getByRole("button", { name: /^ALL\s*13$/ });
+    assert.equal(await all.getAttribute("aria-pressed"), "true");
+    const symbols = movers.locator(".dashboard-quote-row button[aria-pressed] p:first-child").filter({ hasText: /\.(HK|US|SH)$/ });
     const order = stocks.map(row => row.symbol);
     assert.deepEqual(await symbols.allTextContents(), order);
     items = stocks.map((row, index) => index ? row : { ...row, last_done: "780", change_rate: "30%" });
@@ -259,7 +261,13 @@ async function checkWatchlistHistory(browser, { origin, routeFixture, width }) {
       await page.setViewportSize({ width, height: 760 });
     }
     await hk.click();
+    assert.equal(await all.getAttribute("aria-pressed"), "false");
     assert.deepEqual(await symbols.allTextContents(), order.filter(symbol => symbol.endsWith(".HK")));
+    await all.click();
+    assert.equal(await all.getAttribute("aria-pressed"), "true");
+    assert.equal(await hk.getAttribute("aria-pressed"), "false");
+    assert.deepEqual(await symbols.allTextContents(), order);
+    await hk.click();
     const selectedRow = movers.locator("button[aria-pressed]").filter({ hasText: "700.HK" });
     await selectedRow.scrollIntoViewIfNeeded();
     const listScroller = page.locator(width < 800 ? "main" : ".dashboard-primary-column");
