@@ -17,10 +17,14 @@ CONTENT_SECURITY_POLICY = (
 
 
 INSTALL_HELP = (
-    "Local rendering requires Playwright, Pillow and Chromium. "
-    "Run: uv sync --extra rendering; uv run playwright install chromium. "
-    "On Linux install Chromium system dependencies and fonts-noto-cjk "
-    "(uv run playwright install --with-deps chromium)."
+    "Install the rendering extra in the backend Python environment "
+    "(uv sync --extra rendering or python -m pip install -e '.[rendering]'). "
+    "For a container deployment, rebuild the backend image with rendering support."
+)
+BROWSER_INSTALL_HELP = (
+    "The matching Chromium executable is missing from the backend browser cache. "
+    "Using the backend Python and service account, run python -m playwright install "
+    "--only-shell chromium. For a container deployment, rebuild the backend image."
 )
 
 

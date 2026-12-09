@@ -79,3 +79,16 @@ def test_worker_error_omits_browser_logs_and_html(monkeypatch, capsys):
         worker.main()
     assert json.loads(capsys.readouterr().out) == {"error": "Browser rendering failed"}
     assert signal.getsignal(signal.SIGTERM) == original_handler
+
+
+def test_missing_browser_reports_the_service_account_install_step(monkeypatch, capsys):
+    def fail(_path):
+        raise RuntimeError("BrowserType.launch: Executable doesn't exist at /private/cache")
+
+    monkeypatch.setattr(worker, "render", fail)
+    monkeypatch.setattr(worker.sys, "argv", ["worker", "/tmp/job.json"])
+    with pytest.raises(SystemExit):
+        worker.main()
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert "python -m playwright install --only-shell chromium" in error
+    assert "service account" in error and "/private/cache" not in error

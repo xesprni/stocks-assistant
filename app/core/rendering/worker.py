@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from app.constants.rendering import BROWSER_INSTALL_HELP, INSTALL_HELP
 from app.constants.rendering_layout import (
     _READY_JS as _READY_JS,
 )
@@ -161,9 +162,9 @@ def main() -> None:
     except Exception as exc:
         # 不向调用方回传浏览器日志或 HTML；依赖缺失提示保留可执行的修复方法。
         message = str(exc).splitlines()[0] if str(exc).splitlines() else type(exc).__name__
-        if "Executable doesn't exist" in message or isinstance(exc, ImportError):
-            from app.core.rendering.service import INSTALL_HELP
-
+        if message.startswith("BrowserType.launch: Executable doesn't exist"):
+            message = BROWSER_INSTALL_HELP
+        elif isinstance(exc, ImportError):
             message = INSTALL_HELP
         print(json.dumps({"error": message[:1500]}, ensure_ascii=False))
         raise SystemExit(1) from None

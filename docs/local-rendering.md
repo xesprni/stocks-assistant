@@ -4,12 +4,14 @@
 
 ## 安装与启用
 
+仓库 Dockerfile 的 API 镜像包含制图依赖、中文字体和无头 Chromium。浏览器位于镜像内的 `/opt/ms-playwright`，挂载用户数据卷后服务账号仍可读取。已有容器需要重新构建并切换后端镜像。源码部署使用运行 API 的 Python 环境和服务账号执行以下安装。
+
 ```bash
 uv sync --extra rendering
-uv run playwright install chromium
+uv run --extra rendering playwright install --only-shell chromium
 
 # Linux 还需浏览器运行库与中文字体
-uv run playwright install --with-deps chromium
+uv run --extra rendering playwright install --with-deps --only-shell chromium
 # Debian / Ubuntu：sudo apt-get install fonts-noto-cjk
 ```
 
@@ -49,7 +51,7 @@ HTTP 直接执行沿用 `POST /api/v1/tools/render_image/execute`，请求体为
 
 默认字号：总标题 44 px，模块标题与正文 32 px，图例、坐标/来源类 24 px。支持 `.source`、`.sources`、`.legend`、`.axis`、`.caption`；可用内联 `<style>` 定义卡片与布局。SVG 文本默认继承字号，模型仍应按最终实际大小检查轴标签。
 
-只接收 **HTML 片段**（如 `<style>...</style><h1>...</h1>`），不接收整个 `<html>` 文档。图表使用内联 SVG；现有 ECharts/其他图表应先转成静态 SVG。第一版不运行 JavaScript、Canvas、iframe、动画或交互控件，不使用 CDN；图片使用 PNG/JPEG/WebP base64 data URI，嵌入字体通过 CSS data URI。来源网址作为普通文本显示。HTML 文件内的相对图片路径不会读取，避免将本机文件作为浏览器资源暴露。
+`html` 接收 HTML 片段。`html_path` 也支持带 `<html>` 外壳的完整 UTF-8 静态报告，保留原有样式、内联 SVG 和正文属性。图表使用静态 SVG，图片和字体使用内嵌 data URI，来源网址作为普通文本显示。两种输入都限制主动内容和外部资源，完整文件中的刷新跳转也会被拒绝。
 
 ## 输出与检查
 

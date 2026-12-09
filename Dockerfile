@@ -3,15 +3,17 @@ FROM python:3.12-slim-trixie AS api
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
     PATH="/app/.venv/bin:$PATH"
 
 # Longbridge 5.6.1 的 manylinux wheel 以 glibc 2.28 为基线。
 COPY pyproject.toml uv.lock ./
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bubblewrap \
-    && rm -rf /var/lib/apt/lists/* \
+    && apt-get install -y --no-install-recommends bubblewrap fonts-noto-cjk \
     && pip install --no-cache-dir uv==0.13.9 \
-    && uv sync --locked --no-dev --no-install-project --no-cache \
+    && uv sync --locked --extra rendering --no-dev --no-install-project --no-cache \
+    && python -m playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --user-group stocks
 COPY app/ ./app/
 

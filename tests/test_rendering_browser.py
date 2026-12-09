@@ -32,6 +32,24 @@ def _issue_codes(result: dict[str, Any]) -> set[str]:
     return {issue["code"] for issue in result["layout"]["issues"]}
 
 
+def test_saved_complete_utf8_report_renders_using_its_own_styles(renderer, tmp_path):
+    from PIL import Image
+
+    report = tmp_path / "report.html"
+    report.write_text(
+        '<!doctype html><html lang="zh"><head><meta charset="utf-8">'
+        "<style>body.report { background: #24578a }</style></head>"
+        '<body class="report"><h1>中文图表</h1><svg width="80" height="40">'
+        '<rect width="80" height="40" fill="#dc3219"/></svg></body></html>',
+        encoding="utf-8-sig",
+    )
+    result = renderer.render(RenderImageRequest(html_path=report.name, scale=1))
+    with Image.open(tmp_path / result.image_path) as picture:
+        assert picture.size == (result.width, result.height)
+        colors = {color for _, color in picture.convert("RGB").getcolors(100_000)}
+        assert {(36, 87, 138), (220, 50, 25)} <= colors
+
+
 def test_long_chinese_svg_report_exports_native_png_and_exact_crops(
     renderer: RenderImageService, tmp_path: Path
 ) -> None:

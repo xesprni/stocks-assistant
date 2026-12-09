@@ -95,7 +95,7 @@ def _run_worker(request_path: Path) -> dict[str, Any]:
     try:
         psutil = importlib.import_module("psutil")
     except ImportError:
-        raise RuntimeError(INSTALL_HELP) from None
+        raise RuntimeError(f"Missing Python dependency psutil. {INSTALL_HELP}") from None
     # 独立进程隔离浏览器生命周期；超时优先触发 Node 的正常浏览器清理。
     process = subprocess.Popen(
         [sys.executable, "-m", "app.core.rendering.worker", str(request_path)],
@@ -112,7 +112,9 @@ def _run_worker(request_path: Path) -> dict[str, Any]:
     try:
         result = json.loads(stdout)
     except (ValueError, UnicodeError):
-        raise RuntimeError(f"Rendering worker failed. {INSTALL_HELP}") from None
+        raise RuntimeError(
+            f"Rendering worker returned an invalid response (exit code {process.returncode})"
+        ) from None
     if process.returncode or not isinstance(result, dict) or result.get("error"):
         detail = (
             result.get("error", "worker failed") if isinstance(result, dict) else "worker failed"
@@ -136,10 +138,17 @@ class RenderImageService:
                 raw = source.read(MAX_SOURCE_BYTES + 1)
             if len(raw) > MAX_SOURCE_BYTES:
                 raise ValueError("HTML exceeds the 2 MB limit")
-            fragment = raw.decode("utf-8")
-        document, snapshot_hash = prepare_document(fragment, request.snapshot)
-        if any(importlib.util.find_spec(name) is None for name in ("playwright", "PIL")):
-            raise RuntimeError(INSTALL_HELP)
+            fragment = raw.decode("utf-8-sig")
+        document, snapshot_hash = prepare_document(
+            fragment, request.snapshot, from_file=request.html_path is not None
+        )
+        missing = [
+            name
+            for name in ("playwright", "PIL", "psutil")
+            if importlib.util.find_spec(name) is None
+        ]
+        if missing:
+            raise RuntimeError(f"Missing Python modules {', '.join(missing)}. {INSTALL_HELP}")
         if not _RENDER_SLOTS.acquire(blocking=False):
             raise RuntimeError("Two render jobs are already running; retry after one finishes")
         try:

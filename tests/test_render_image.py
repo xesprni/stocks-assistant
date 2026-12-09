@@ -62,6 +62,40 @@ def test_snapshot_is_canonical_and_source_text_is_escaped():
         prepare_document("<p>x</p>", snapshot.model_copy(update={"data": {"value": float("nan")}}))
 
 
+def test_full_file_preserves_authored_styles_and_appends_snapshot_inside_body():
+    html = (
+        '<!doctype html>\n<html lang="zh">\n<head\n class="report">'
+        '<meta charset="UTF-8"><style>body { color: navy }</style></head>'
+        '<body class="content"><svg><linearGradient id="blue"/></svg></body>\n</html>'
+    )
+    snapshot = RenderSnapshot(as_of="2026-12-09", sources=["测试"], data={})
+    document, digest = prepare_document(html, snapshot, from_file=True)
+    assert document.count("<html") == document.count("<head") == 1
+    assert document.index("Content-Security-Policy") < document.index("color: navy")
+    assert '<body class="content"><svg><linearGradient id="blue"/></svg>' in document
+    assert document.index("数据时间") < document.index("</body>")
+    assert digest == prepare_document("<p>测试</p>", snapshot)[1]
+    without_head, _ = prepare_document("<html><body>测试</body></html>", None, from_file=True)
+    assert without_head.startswith("<html><head>") and "</head><body>测试</body>" in without_head
+
+
+@pytest.mark.parametrize(
+    "markup",
+    [
+        '<meta http-equiv="refresh" content="5">',
+        "<script>void 0</script>",
+        '<img src="remote.png">',
+    ],
+)
+def test_saved_html_keeps_static_document_restrictions(markup):
+    with pytest.raises(ValueError):
+        prepare_document(
+            f"<html><head>{markup}</head><body>报告</body></html>", None, from_file=True
+        )
+    with pytest.raises(ValueError):
+        prepare_document('<html onload="void 0"><body>报告</body></html>', None, from_file=True)
+
+
 def test_render_rejects_oversized_and_excessive_html():
     for html in ["中" * 700_000, "<span>x</span>" * 5001]:
         with pytest.raises(ValueError):
