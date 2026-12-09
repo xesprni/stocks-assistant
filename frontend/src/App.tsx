@@ -27,8 +27,9 @@ import { parseJsonObject } from "@/lib/json";
 import { readStoredText, readStoredValue, writeStoredBoolean, writeStoredValue } from "@/lib/local-storage";
 import { PageViewContext } from "@/lib/page-view";
 import { companyRouteFromPath, DEFAULT_COMPANY_ROUTE, DEFAULT_PAGE_PERMISSION, pageFromPath, pathForCompany, pathForPage, type CompanyTab } from "@/lib/routes";
-import { effectiveTheme, isCompactChatViewport, isTheme, systemTheme } from "@/lib/shell-layout";
+import { effectiveTheme, isCompactChatViewport, systemTheme } from "@/lib/shell-layout";
 import { useThemeColor } from "@/lib/theme-color";
+import { DEFAULT_GLASS_INTENSITY, useGlassAppearance, useGlassMaterial } from "@/lib/glass-appearance";
 import { cn } from "@/lib/utils";
 import type { ConfigTab } from "@/pages/ConfigPage";
 import type {
@@ -94,7 +95,30 @@ function isChatScrolledToBottom(element: HTMLDivElement): boolean {
 
 function App() {
   const auth = useAuth();
+  const { intensity } = useGlassAppearance();
+  useGlassMaterial(auth.user ? null : intensity);
   const { messages } = useI18n();
+  const [theme, setTheme] = useState<Theme>(() =>
+    readStoredValue<Theme>("stocks-assistant-theme", ["system", "dark", "light"], "system"));
+  const [systemPreference, setSystemPreference] = useState(systemTheme);
+  const resolvedTheme = effectiveTheme(theme, systemPreference);
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const handleChange = () => setSystemPreference(media.matches ? "dark" : "light");
+    handleChange();
+    media.addEventListener("change", handleChange);
+    return () => media.removeEventListener("change", handleChange);
+  }, []);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("dark", resolvedTheme === "dark");
+    root.dataset.theme = resolvedTheme;
+    root.style.colorScheme = resolvedTheme;
+    writeStoredValue("stocks-assistant-theme", theme);
+  }, [resolvedTheme, theme]);
+
   if (auth.loading || auth.startupFailed) {
     return (
       <div className="console-shell grid h-[100dvh] place-items-center">
@@ -121,10 +145,15 @@ function App() {
       </Suspense>
     );
   }
-  return <ConsoleApp key={auth.user.id} userId={auth.user.id} />;
+  return <ConsoleApp key={auth.user.id} userId={auth.user.id} theme={theme} resolvedTheme={resolvedTheme} onThemeChange={setTheme} />;
 }
 
-function ConsoleApp({ userId }: { userId: string }) {
+function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
+  userId: string;
+  theme: Theme;
+  resolvedTheme: EffectiveTheme;
+  onThemeChange: (theme: Theme) => void;
+}) {
   const auth = useAuth();
   const { showToast } = useToast();
   const mainContentRef = useRef<HTMLElement | null>(null);
@@ -132,14 +161,12 @@ function ConsoleApp({ userId }: { userId: string }) {
   const page = pageFromPath(visit.pathname);
   const companyRoute = companyRouteFromPath(visit.pathname) ?? DEFAULT_COMPANY_ROUTE;
   const [selectedSymbol, setSelectedSymbol] = useState<string>("");
-  const [theme, setTheme] = useState<Theme>(() => {
-    const stored = readStoredValue("stocks-assistant-theme", ["system", "dark", "light"], "system");
-    return isTheme(stored) ? stored : "system";
-  });
-  const [systemPreference, setSystemPreference] = useState<EffectiveTheme>(() => systemTheme());
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [draft, setDraft] = useState<ConfigDraft | null>(null);
   const [configState, setConfigState] = useState<ConfigSaveState>("idle");
+  const { intensity, acceptIntensity, publishIntensity } = useGlassAppearance();
+  const previewGlass = draft && config && draft.app_glass_intensity !== (config.app_glass_intensity ?? DEFAULT_GLASS_INTENSITY);
+  useGlassMaterial(previewGlass && configState !== "error" ? draft.app_glass_intensity : intensity);
   const [isMobileHeaderVisible, setIsMobileHeaderVisible] = useState(() => {
     const stored = readStoredText(MOBILE_HEADER_VISIBLE_KEY, "");
     if (stored === "true" || stored === "false") return stored === "true";
@@ -260,23 +287,6 @@ function ConsoleApp({ userId }: { userId: string }) {
     shouldAutoScrollChatRef.current = isChatScrolledToBottom(element);
   }
 
-  const resolvedTheme = effectiveTheme(theme, systemPreference);
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleChange = () => setSystemPreference(media.matches ? "dark" : "light");
-    handleChange();
-    media.addEventListener("change", handleChange);
-    return () => media.removeEventListener("change", handleChange);
-  }, []);
-
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
-    document.documentElement.style.colorScheme = resolvedTheme;
-    writeStoredValue("stocks-assistant-theme", theme);
-  }, [resolvedTheme, theme]);
-
   useEffect(() => {
     document.title = `${activeNavItem?.label ?? ui.shell.noPageAccessTitle} — Stocks Assistant`;
   }, [activeNavItem?.label, language, ui.shell.noPageAccessTitle]);
@@ -319,6 +329,7 @@ function ConsoleApp({ userId }: { userId: string }) {
 
       if (configResult.status === "fulfilled") {
         configAutosaveRef.current?.acceptSaved(configResult.value);
+        if (configResult.value.app_glass_intensity != null) acceptIntensity(configResult.value.app_glass_intensity);
       } else {
         const message = configResult.reason instanceof Error ? configResult.reason.message : (getMessages(language).shell.loadConfigFailed);
         showToast({ kind: "error", message, title: getMessages(language).shell.configuration });
@@ -329,7 +340,14 @@ function ConsoleApp({ userId }: { userId: string }) {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [acceptIntensity]);
+
+  const savedGlass = config?.app_glass_intensity;
+  useEffect(() => {
+    if (savedGlass != null && savedGlass !== intensity) {
+      configAutosaveRef.current?.acceptSavedPatch({ app_glass_intensity: intensity });
+    }
+  }, [intensity, savedGlass]);
 
   const enabledCount = useMemo(() => {
     if (!config) return 0;
@@ -387,6 +405,7 @@ function ConsoleApp({ userId }: { userId: string }) {
       workspace_dir: source.workspace_dir,
       app_language: source.app_language,
       app_theme_color: source.app_theme_color,
+      app_glass_intensity: source.app_glass_intensity,
       auth_max_devices_per_user: Number(source.auth_max_devices_per_user) || 5,
       agent_max_steps: Number(source.agent_max_steps),
       agent_max_context_tokens: Number(source.agent_max_context_tokens),
@@ -459,7 +478,10 @@ function ConsoleApp({ userId }: { userId: string }) {
     const changedKeys = Object.keys(patch) as Array<keyof ConfigDraft>;
     if (changedKeys.length === 0) return null;
     const payload = buildConfigPayload(source, changedKeys);
-    return Object.keys(payload).length ? saveConfig(payload) : null;
+    if (!Object.keys(payload).length) return null;
+    const saved = await saveConfig(payload);
+    if ("app_glass_intensity" in payload) publishIntensity(saved.app_glass_intensity);
+    return saved;
   }
 
   function handleSaveConfig() {
@@ -593,7 +615,7 @@ function ConsoleApp({ userId }: { userId: string }) {
             navigationGroups={navigationGroups}
             page={activePage}
             setPage={handleNavigate}
-            onThemeChange={setTheme}
+            onThemeChange={onThemeChange}
             resolvedTheme={resolvedTheme}
             theme={theme}
             user={auth.user}
@@ -610,6 +632,7 @@ function ConsoleApp({ userId }: { userId: string }) {
                 activePage === "overview" && isMobileViewport && auth.can("chat:read") && "mobile-chat-dock-space",
               )}
               id="main-content"
+              data-glisse-backdrop=""
               ref={mainContentRef}
               tabIndex={-1}
             >

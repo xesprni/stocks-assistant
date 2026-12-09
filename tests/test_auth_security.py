@@ -981,6 +981,39 @@ class AuthSecurityTest(unittest.TestCase):
         )
         self.assertEqual(denied.status_code, 403)
 
+    def test_glass_intensity_is_system_wide_and_available_before_sign_in(self):
+        status = "/api/v1/auth/setup/status"
+        self.assertEqual(self.client.get(status).json()["app_glass_intensity"], 55)
+        admin = self.setup_admin()
+        headers = {"Authorization": f"Bearer {admin['access_token']}"}
+        new_user = self.client.post(
+            "/api/v1/users",
+            json={"username": "glass-reader", "password": "Password123!", "roles": ["user"]},
+            headers=headers,
+        )
+        self.assertEqual(new_user.status_code, 200)
+        reader = self.login_device("glass-reader", "reader-device")
+        reader_headers = {"Authorization": f"Bearer {reader['access_token']}"}
+        for value in (100, 0, 65):
+            saved = self.client.patch(
+                "/api/v1/config", json={"app_glass_intensity": value}, headers=headers
+            )
+            self.assertEqual(saved.status_code, 200, saved.text)
+            self.assertNotIn("app_glass_intensity", saved.json()["personal_config_keys"])
+            self.assertEqual(self.client.get(status).json()["app_glass_intensity"], value)
+            shared = self.client.get("/api/v1/config", headers=reader_headers)
+            self.assertEqual(shared.json()["app_glass_intensity"], value)
+        for invalid in (-5, 105, 52, True):
+            rejected = self.client.patch(
+                "/api/v1/config", json={"app_glass_intensity": invalid}, headers=headers
+            )
+            self.assertEqual(rejected.status_code, 422)
+        denied = self.client.patch(
+            "/api/v1/config", json={"app_glass_intensity": 35}, headers=reader_headers
+        )
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(self.store.get_config()["app_glass_intensity"], 65)
+
     def test_theme_color_is_personal_for_admin_and_regular_user_and_survives_relogin(self):
         admin = self.setup_admin()
         admin_headers = {"Authorization": f"Bearer {admin['access_token']}"}

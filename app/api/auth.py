@@ -312,6 +312,8 @@ def setup_status(request: Request, response: Response) -> SetupStatusResponse:
     return SetupStatusResponse(
         setup_required=not get_app_store().has_users(),
         browser_session=bool(request.cookies.get(REFRESH_COOKIE)),
+        # 启动时提供这个公开的外观值，登录页和无配置权限的用户也能应用全站设置。
+        app_glass_intensity=get_settings().app_glass_intensity,
     )
 
 

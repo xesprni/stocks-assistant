@@ -300,9 +300,9 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
   }, [bars, labels.prevClose, labels.price, labels.volume, technical, prevClose, range, theme, tone, preferences]);
 
   return (
-    <div className="dashboard-symbol-chart overflow-hidden rounded-md border border-border/65 bg-card/70">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border/65 bg-background/55 px-2.5 py-1.5 text-sm tabular-nums">
+    <div className="dashboard-symbol-chart min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums">
           <span className="text-muted-foreground">{labels.price}：</span>
           <span className={cn("font-semibold", toneClass(tone))}>
             {formatNumberValue(displayPrice, language, 3)} ({formatSignedPercentValue(changePercent, language)})
@@ -344,7 +344,7 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
         )}
       </div>
 
-      <div className="dashboard-chart-ranges grid gap-1 border-t border-border/45 bg-background/30 p-2">
+      <div className="dashboard-chart-ranges grid gap-1 border-t border-border/45 py-2">
         {DETAIL_CHART_RANGES.map((item) => (
           <button
             aria-pressed={range === item}

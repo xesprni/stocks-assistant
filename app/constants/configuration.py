@@ -320,6 +320,9 @@ DEFAULT_EMBEDDING_API_BASE = "https://api.openai.com/v1"
 DEFAULT_WORKSPACE_DIR = "~/stocks-assistant"
 DEFAULT_APP_LANGUAGE = "zh"
 DEFAULT_APP_THEME_COLOR = ThemeColor.BLUE
+DEFAULT_GLASS_INTENSITY = 55
+MAX_GLASS_INTENSITY = 100
+GLASS_INTENSITY_STEP = 5
 DEFAULT_AUTH_MAX_DEVICES_PER_USER = 5
 MAX_AUTH_MAX_DEVICES_PER_USER = 50
 DEFAULT_AGENT_MAX_STEPS = 32
@@ -361,6 +364,7 @@ _PUBLIC_CONFIG_FIELDS = (
     "workspace_dir",
     "app_language",
     "app_theme_color",
+    "app_glass_intensity",
     "chart_indicators",
     "auth_max_devices_per_user",
     "agent_max_steps",

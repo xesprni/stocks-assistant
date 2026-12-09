@@ -39,6 +39,7 @@ export default {
     "lightNow": "light"
   },
   "hideMobileChromeLabel": "Hide header",
+  "mainNavigation": "Main navigation",
   "navigationLabel": "Open navigation",
   "closeNavigationLabel": "Close navigation",
   "avatarFormatError": "Use PNG, JPEG, WebP or GIF",

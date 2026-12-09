@@ -47,8 +47,11 @@
 }
 
 .auth-form .auth-submit {
+  flex-direction: row-reverse;
   justify-content: space-between;
   min-height: 2.9rem;
+  padding-inline: 1.15rem;
+  color: hsl(var(--primary-foreground));
 }
 
 .auth-form .auth-submit:disabled {
@@ -60,6 +63,8 @@
 }
 
 .market-clock {
+  position: relative;
+  isolation: isolate;
   --hk-hand: #a9f1e1;
   --ny-hand: #ffc48e;
   display: flex;
@@ -71,6 +76,13 @@
   min-height: 34rem;
   padding: clamp(1.75rem, 3.6vw, 3.2rem);
   color: var(--instrument-text);
+}
+
+.clock-grid {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
   background-color: var(--instrument-ink);
   background-image: linear-gradient(90deg, var(--instrument-grid) 1px, transparent 1px),
     linear-gradient(var(--instrument-grid) 1px, transparent 1px);
@@ -82,6 +94,8 @@
 .clock-brand .app-mark { background: var(--instrument-text); color: var(--instrument-ink); }
 
 .clock-face {
+  --lg-glass: transparent;
+  --lg-blur: 0.5px;
   position: relative;
   align-self: center;
   width: min(100%, 16.75rem);

@@ -234,6 +234,9 @@ export default {
   "colorSchemeIntl": "Green up, red down",
   "colorSchemeCn": "Red up, green down",
   "themeColor": "Theme Color",
+  "glassIntensity": "Glass intensity",
+  "globalAppearance": "Global appearance",
+  "glassIntensityHint": "Applies to the sign-in page and all accounts. At 0% refraction is off. Higher values strengthen refraction and edge highlights.",
   "themeColorHint": "Applies instantly and saves automatically to your account across devices, for both light and dark modes.",
   "themeColors": {
     "blue": "Blue",

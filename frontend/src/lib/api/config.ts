@@ -19,8 +19,8 @@ export function saveConfig(payload: Record<string, unknown>) {
   });
 }
 
-export function getConfigReadiness() {
-  return request<ConfigReadinessResponse>("/api/v1/config/readiness");
+export function getConfigReadiness(signal?: AbortSignal) {
+  return request<ConfigReadinessResponse>("/api/v1/config/readiness", { signal });
 }
 
 export function getLongbridgeOAuthStatus(init?: RequestInit) {

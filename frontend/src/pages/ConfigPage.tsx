@@ -149,7 +149,7 @@ export function ConfigPage(props: ConfigPageProps) {
 
                 <SettingsChannels copy={copy} draft={draft} patchDraft={patchDraft} telegramTestMessage={telegramTestMessage} setTelegramTestMessage={setTelegramTestMessage} setTelegramTestState={setTelegramTestState} setTelegramTestResult={setTelegramTestResult} language={language} telegramTestPhotos={telegramTestPhotos} setTelegramTestPhotos={setTelegramTestPhotos} telegramTestState={telegramTestState} handleTelegramTest={handleTelegramTest} telegramTestResult={telegramTestResult} />
 
-                <SettingsFeatures copy={copy} draft={draft} patchDraft={patchDraft} language={language} />
+                <SettingsFeatures canManageSystem={canManageSystem} copy={copy} draft={draft} patchDraft={patchDraft} language={language} />
               </div>
             </div>
           </Tabs>

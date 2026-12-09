@@ -1,0 +1,39 @@
+.glass-intensity-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(5rem, 16%, 9rem);
+  align-items: center;
+  gap: clamp(0.75rem, 3vw, 2.5rem);
+}
+
+.glass-intensity-slider { width: 100%; margin-top: 0.6rem; }
+.glass-scale-sample { position: relative; height: 3.75rem; }
+.glass-scale-marks {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: hsl(var(--card));
+}
+.glass-scale-marks i { width: 1px; height: 0.65rem; background: hsl(var(--muted-foreground)); }
+.glass-scale-marks i:nth-child(3n + 1) { height: 1.4rem; }
+.glass-scale-marks i:nth-child(6n + 1) { height: 2rem; width: 2px; background: hsl(var(--primary)); }
+.glass-scale-lens.lg-glass {
+  position: absolute;
+  width: 3.25rem;
+  height: 3.25rem;
+  inset-block-start: 0.25rem;
+  inset-inline-start: calc(50% - 1.625rem);
+  border-radius: 50%;
+  --lg-glass: hsl(var(--card) / calc(0.48 - 0.38 * var(--glass-level, 0.55)));
+  --lg-blur: 0.5px;
+}
+
+.glass-intensity-value {
+  min-width: 3ch;
+  color: hsl(var(--primary));
+  text-align: end;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}

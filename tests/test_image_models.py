@@ -20,7 +20,7 @@ from app.api import scheduler as scheduler_api
 from app.api import tools as tools_api
 from app.config import Settings
 from app.core import app_store
-from app.core.agent.factory import create_agent_tools
+from app.core.agent.factory import create_agent, create_agent_tools
 from app.core.agent.run_service import ChatRunManager
 from app.core.image_models import service
 from app.core.security import CurrentUser, get_current_user
@@ -41,6 +41,9 @@ def settings(tmp_path):
         workspace_dir=str(tmp_path),
         memory_enabled=False,
         agent_tool_allowlist=["generate_image", "ocr_image", "delegate_agent"],
+        llm_api_base="https://chat.test/v1",
+        llm_api_key="chat-secret",
+        llm_model="chat-only",
         image_generation_model="cover",
         image_generation_api_base="https://images.test/v1/",
         image_generation_api_key="cover-secret",
@@ -58,6 +61,7 @@ def serve(monkeypatch):
         client = httpx.Client(transport=httpx.MockTransport(handler))
         clients.append(client)
         monkeypatch.setattr(service.httpx, "stream", client.stream)
+        return client
 
     yield install
     for client in clients:
@@ -115,6 +119,60 @@ def test_tools_use_separate_models_and_only_publish_workspace_references(setting
     assert not create_agent_tools(settings.model_copy(update={"agent_tool_allowlist": []}), "alice")
     unconfigured = settings.model_copy(update={"ocr_model": "", "image_generation_model": ""})
     assert [tool.name for tool in create_agent_tools(unconfigured, "alice")] == ["delegate_agent"]
+
+
+@pytest.mark.usefixtures("authorized_test_users")
+@pytest.mark.parametrize("delegation_enabled", [True, False])
+@pytest.mark.parametrize(
+    "tool_name,arguments,model_url,model_name",
+    [
+        ("ocr_image", {"path": "input.png"}, "https://vision.test/v1/chat/completions", "reader"),
+        (
+            "generate_image",
+            {"prompt": "cover"},
+            "https://images.test/v1/images/generations",
+            "cover",
+        ),
+    ],
+)
+def test_chat_routes_single_image_operation_to_configured_model(
+    settings, serve, monkeypatch, delegation_enabled, tool_name, arguments, model_url, model_name
+):
+    settings = settings.model_copy(update={"multi_agent_enabled": delegation_enabled})
+    png = image_bytes()
+    encoded = base64.b64encode(png).decode()
+    chat_url = "https://chat.test/v1/chat/completions"
+    calls = []
+
+    def respond(request):
+        body = json.loads(request.content)
+        url = str(request.url)
+        calls.append((url, body["model"]))
+        if url == model_url:
+            if tool_name == "ocr_image":
+                return httpx.Response(200, json={"choices": [{"message": {"content": "135.20"}}]})
+            return httpx.Response(200, json={"data": [{"b64_json": encoded}]})
+        assert url == chat_url and request.headers["Authorization"] == "Bearer chat-secret"
+        assert encoded not in request.content.decode()
+        assert f"call {tool_name} directly" in body["messages"][0]["content"]
+        if body["messages"][-1]["role"] == "tool":
+            result = json.loads(body["messages"][-1]["content"])["data"]
+            assert result["model"] == model_name
+            delta, finish = {"content": "done"}, "stop"
+        else:
+            call = {"name": tool_name, "arguments": json.dumps(arguments)}
+            delta = {"tool_calls": [{"index": 0, "id": "image-call", "function": call}]}
+            finish = "tool_calls"
+        chunk = {"choices": [{"delta": delta, "finish_reason": finish}]}
+        return httpx.Response(200, text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n")
+
+    # 保留真实 Provider 和工具执行循环，仅在 HTTP 边界记录对话与图像请求的目的地。
+    monkeypatch.setattr(deps.create_llm_provider(settings), "client", serve(respond))
+    agent = create_agent("alice", settings)
+    (Path(agent.workspace_dir) / "input.png").write_bytes(png)
+    message = "Transcribe input.png" if tool_name == "ocr_image" else "Create a cover"
+    assert agent.run_stream(message) == "done"
+    assert calls == [(chat_url, "chat-only"), (model_url, model_name), (chat_url, "chat-only")]
 
 
 @pytest.mark.parametrize(
@@ -252,6 +310,29 @@ def test_config_masks_personal_credentials_and_protects_inherited_keys(model_api
     assert config.get_effective_settings(users[0].id).ocr_api_key == settings.ocr_api_key
 
 
+def test_direct_image_tools_require_their_own_models(model_api, settings, serve, monkeypatch):
+    client, _, _, _ = model_api
+    response = client.patch(
+        "/config",
+        json={
+            "llm_model": settings.llm_model,
+            "llm_api_base": settings.llm_api_base,
+            "llm_api_key": settings.llm_api_key,
+        },
+    )
+    assert response.is_success
+    serve(lambda request: pytest.fail("Missing image model must fail before sending a request"))
+    monkeypatch.setattr(deps, "create_llm_provider", lambda _: pytest.fail("Unexpected chat model"))
+    for name, arguments, message in (
+        ("ocr_image", {"path": "input.png"}, "Configure the OCR model"),
+        ("generate_image", {"prompt": "cover"}, "Configure the image generation model"),
+    ):
+        response = client.post(f"/tools/{name}/execute", json={"arguments": arguments})
+        assert response.is_success
+        result = response.json()
+        assert result["status"] == "error" and message in result["result"]
+
+
 class DelegatingModel:
     def call(self, request):
         raise AssertionError("Unexpected non-streaming call")
@@ -259,6 +340,7 @@ class DelegatingModel:
     def call_stream(self, request):
         tools = {tool["name"] for tool in request.tools}
         content = json.dumps(request.messages, ensure_ascii=False)
+        assert "data:image/" not in content and '"type": "image"' not in content
         if any(block.get("type") == "tool_result" for block in request.messages[-1]["content"]):
             if "delegate_agent" in tools:
                 assert "135.20" in content and "artifacts/renderings/" in content
@@ -331,7 +413,7 @@ def test_chat_and_scheduled_delegation_return_downloadable_images(
     png = image_bytes()
 
     def respond(request):
-        calls.append(request.url.path)
+        calls.append((str(request.url), json.loads(request.content)["model"]))
         if request.url.host == "images.test":
             return httpx.Response(
                 200, json={"data": [{"b64_json": base64.b64encode(png).decode()}]}
@@ -376,4 +458,8 @@ def test_chat_and_scheduled_delegation_return_downloadable_images(
     assert all(client.get(path).content == png for path in paths)
     current[0] = users[1]
     assert all(client.get(path).status_code == 404 for path in paths)
-    assert calls == ["/v1/images/generations", "/v1/chat/completions"] * 3
+    expected_calls = [
+        ("https://images.test/v1/images/generations", "cover"),
+        ("https://vision.test/v1/chat/completions", "reader"),
+    ]
+    assert calls == expected_calls * 3

@@ -203,13 +203,15 @@ export function useSettings({
   }, [canManageSystem]);
 
   useEffect(() => {
-    if (!config) return;
+    if (!config || activeTab !== "overview") return;
+    const controller = new AbortController();
     setReadinessLoading(true);
-    getConfigReadiness()
-      .then(setReadiness)
-      .catch(() => setReadiness(null))
-      .finally(() => setReadinessLoading(false));
-  }, [config]);
+    getConfigReadiness(controller.signal)
+      .then((result) => { if (!controller.signal.aborted) setReadiness(result); })
+      .catch(() => { if (!controller.signal.aborted) setReadiness(null); })
+      .finally(() => { if (!controller.signal.aborted) setReadinessLoading(false); });
+    return () => controller.abort();
+  }, [activeTab, config]);
 
   useEffect(() => {
     if (mcpToolGroups.length === 0) return;

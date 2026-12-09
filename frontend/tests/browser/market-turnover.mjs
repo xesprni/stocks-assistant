@@ -51,8 +51,8 @@ export async function checkMarketTurnover(browser, { origin, routeFixture }) {
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await preliminary.waitFor({ state: "detached" });
     assert.equal(await dailyTable.locator("tbody tr").count(), 20);
-    await section.getByRole("button", { name: "港股", exact: true }).click();
-    await section.getByRole("button", { name: "A股", exact: true }).click();
+    await section.getByRole("radio", { name: "港股", exact: true }).click();
+    await section.getByRole("radio", { name: "A股", exact: true }).click();
     await section.getByRole("link", { name: "同花顺" }).waitFor();
     releaseHK();
     await section.locator("canvas").hover();
@@ -62,7 +62,7 @@ export async function checkMarketTurnover(browser, { origin, routeFixture }) {
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await section.getByText("刷新失败，显示上次数据").waitFor();
     assert.equal(await section.locator("time").getAttribute("datetime"), "2026-06-26");
-    await section.getByRole("button", { name: "港股", exact: true }).click();
+    await section.getByRole("radio", { name: "港股", exact: true }).click();
     await section.getByRole("link", { name: "HKEX" }).waitFor();
     await section.getByText("正在加载更早的交易日").waitFor();
     assert.equal(await section.locator("tbody tr").count(), 5);

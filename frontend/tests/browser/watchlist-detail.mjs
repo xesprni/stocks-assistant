@@ -119,6 +119,13 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
         await page.getByText("当前账号无权限查看公司基本面").waitFor();
         assert.deepEqual(detailRequests, []);
       } else {
+        const chartSurfaces = await page.locator(".dashboard-symbol-chart").evaluate(chart =>
+          [chart, chart.querySelector(".tabular-nums")].map(element => {
+            const style = getComputedStyle(element);
+            return [style.borderInlineStartWidth, style.borderRadius, style.boxShadow];
+          }),
+        );
+        assert.deepEqual(chartSurfaces, [["0px", "0px", "none"], ["0px", "0px", "none"]], "The homepage inline chart and quote share the page surface");
         await flow.getByText("+40", { exact: true }).first().waitFor();
         const filings = page.getByRole("region", { name: "公告披露" });
         const annual = filings.getByRole("link", { name: /季度报告/ });

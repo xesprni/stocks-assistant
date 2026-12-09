@@ -3,6 +3,7 @@
 from pydantic import Field
 
 from app.constants.common import OperationStatus
+from app.constants.configuration import DEFAULT_GLASS_INTENSITY
 from app.constants.security import (
     DEFAULT_EXPIRES_IN,
     MAX_AVATAR_BASE64_LENGTH,
@@ -25,6 +26,7 @@ from app.schemas.common import StatusResponse
 class SetupStatusResponse(BaseModel):
     setup_required: bool
     browser_session: bool = False
+    app_glass_intensity: int = DEFAULT_GLASS_INTENSITY
 
 
 class SetupRequest(BaseModel):

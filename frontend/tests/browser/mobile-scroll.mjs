@@ -142,7 +142,7 @@ export async function checkMobileScroll(page, { origin, config, signOut }) {
     await page.getByText("Knowledge is retained", { exact: true }).waitFor();
     await visibleAtEnd(main, page.getByText("Knowledge is retained", { exact: true }));
     await page.goto(`${origin}/portfolio`);
-    await page.getByRole("button", { name: "图表", exact: true }).click();
+    await page.getByRole("radio", { name: "图表", exact: true }).click();
     await page.getByRole("group", { name: "资产快照图，左右方向键查看各日期" }).waitFor();
     await main.evaluate((element) => { element.scrollTop = element.scrollHeight; });
     assert.ok(await main.evaluate((element) => element.scrollTop > 0), "Portfolio charts must remain scrollable");

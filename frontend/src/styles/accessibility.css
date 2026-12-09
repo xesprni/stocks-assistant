@@ -1,5 +1,4 @@
 @media (hover: none) {
-  .panel-hover:hover,
   .finance-row-card:hover,
   .finance-data-card:hover,
   .nav-item:hover {
@@ -8,9 +7,6 @@
 }
 
 @media (pointer: coarse) {
-  .segmented-control > button { min-height: 2.75rem; }
-  .theme-toggle > button { min-height: 2.75rem; min-width: 2.75rem; }
-
   .apple-button,
   .apple-control,
   .apple-segment,
@@ -22,14 +18,10 @@
     min-width: 2.75rem;
   }
 
+  .app-navigation-trigger.lg-button { min-width: 44px; min-height: 44px; }
+
   .apple-control {
     font-size: 1rem;
-  }
-
-  .apple-switch::before {
-    content: "";
-    inset: -0.625rem -0.15rem;
-    position: absolute;
   }
 
   .sheet-drag-handle {
@@ -37,9 +29,11 @@
   }
 }
 
-@media (forced-colors: active) {
-  .segment-indicator { border: 1px solid Highlight; }
+:is(.lg-button, .lg-tab, .lg-switch, .lg-slider input):focus-visible {
+  outline-color: hsl(var(--ring));
+}
 
+@media (forced-colors: active) {
   .account-avatar-placeholder {
     forced-color-adjust: none;
     background: ButtonFace;
@@ -63,7 +57,11 @@
     animation: none !important;
   }
 
-  .segment-indicator { transition: none !important; }
+  .app-navigation-flyout,
+  .app-navigation-flyout[data-state="open"] {
+    transform: none !important;
+    transition: none !important;
+  }
 
   .header-popover {
     transform: none !important;
@@ -106,14 +104,10 @@
     transition: opacity 140ms ease !important;
   }
 
-  .panel.app-header,
+  .app-header,
   .app-mobile-nav {
     transform: none !important;
     transition-property: opacity !important;
-  }
-
-  .theme-toggle svg {
-    animation: none !important;
   }
 
   .apple-dialog-surface {
@@ -126,7 +120,8 @@
   }
 }
 
-@media (prefers-reduced-transparency: reduce) {
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
+  (forced-colors: active) {
   :root {
     --material-structural: hsl(240 5% 94%);
     --material-bar: hsl(0 0% 100%);
@@ -147,6 +142,8 @@
     --tile-bg: hsl(var(--muted));
   }
 
+  .clock-face.lg-glass { background: var(--instrument-ink); }
+
   .app-header,
   .app-mobile-nav,
   .account-menu-popover,
@@ -157,6 +154,10 @@
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --material-bar: hsl(var(--card)); --material-popover: hsl(var(--popover)); --material-sheet: hsl(var(--popover)); }
 }
 
 @media (prefers-contrast: more) {

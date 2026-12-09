@@ -3,16 +3,17 @@ import { ColorSchemeRow } from "@/components/config/ColorSchemeRow";
 import { ConfigField as Field } from "@/components/config/ConfigForm";
 import { ConfigSection } from "@/components/config/ConfigSection";
 import { ThemeColorPicker } from "@/components/config/ThemeColorPicker";
+import { GlassIntensityControl } from "@/components/config/GlassIntensityControl";
 import type { ConfigPageState } from "@/components/config/useSettings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TabsContent } from "@/components/ui/tabs";
 import { getMessages, supportedLanguages } from "@/i18n";
-import { BrainCircuit, Cpu, Database, RefreshCw, SlidersHorizontal, TerminalSquare, TrendingUp, WandSparkles } from "lucide-react";
+import { BrainCircuit, Cpu, Database, Droplets, RefreshCw, SlidersHorizontal, TerminalSquare, TrendingUp, WandSparkles } from "lucide-react";
 
-type Props = Pick<ConfigPageState, "copy" | "draft" | "patchDraft" | "language"> & { draft: NonNullable<ConfigPageState["draft"]> };
+type Props = Pick<ConfigPageState, "canManageSystem" | "copy" | "patchDraft" | "language"> & { draft: NonNullable<ConfigPageState["draft"]> };
 
-export function SettingsFeatures({ copy, draft, patchDraft, language }: Props) {
+export function SettingsFeatures({ canManageSystem, copy, draft, patchDraft, language }: Props) {
   return (<TabsContent value="features" className="mt-0 space-y-5">
     <ConfigSection
       description={copy.personalPreferencesHint}
@@ -36,6 +37,10 @@ export function SettingsFeatures({ copy, draft, patchDraft, language }: Props) {
       <div className="mt-5 border-t border-border/50 pt-5">
         <ThemeColorPicker language={language} themeColor={draft.app_theme_color} onChange={(color) => patchDraft({ app_theme_color: color })} />
       </div>
+    </ConfigSection>
+    <ConfigSection icon={<Droplets className="size-4 text-primary" />} title={copy.globalAppearance}>
+      <GlassIntensityControl language={language} value={draft.app_glass_intensity} disabled={!canManageSystem}
+        onChange={(app_glass_intensity) => patchDraft({ app_glass_intensity })} />
     </ConfigSection>
     <ConfigSection
       description={copy.featureSectionHint}

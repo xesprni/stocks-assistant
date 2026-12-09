@@ -327,6 +327,7 @@ export function SkillsPage({ confirmAction, language }: SkillsPageProps) {
                       <div className="flex shrink-0 items-center justify-end gap-2 self-end sm:self-auto">
                         {toggling === skill.name ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
                         <Switch
+                          aria-label={skill.name}
                           checked={skill.enabled}
                           disabled={toggling === skill.name}
                           onCheckedChange={(checked) => handleToggle(skill.name, checked)}

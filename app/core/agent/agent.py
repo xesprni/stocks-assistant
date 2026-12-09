@@ -215,7 +215,6 @@ Use memory_search proactively before answering when the request may depend on pr
         available = {tool.name for tool in self.tools} - {"delegate_agent"}
         dangerous = set(getattr(settings, "multi_agent_dangerous_tools", []) or [])
         role_lines = []
-        image_roles = []
         for name, role in roles.items():
             if not isinstance(role, dict):
                 continue
@@ -241,23 +240,12 @@ Use memory_search proactively before answering when the request may depend on pr
                 continue
             tools_text = ", ".join(tool_names) if tool_names else "(none)"
             role_lines.append(f"- {name}: {description} Tools: {tools_text}")
-            if {"generate_image", "ocr_image"}.intersection(tool_names):
-                image_roles.append(name)
 
         roles_text = "\n".join(role_lines) if role_lines else "- No sub-agent roles configured."
-        image_routing = (
-            "\nFor image generation or OCR in interactive analysis and scheduled tasks, delegate "
-            "even a single image operation to a role that lists the required tool. Image roles: "
-            + ", ".join(image_roles)
-            + ". Pass the exact workspace path or image brief. Reuse the returned artifact or "
-            "transcription in your answer without generating or transcribing it again."
-            if image_roles
-            else ""
-        )
         return f"""<multi_agent_delegation_policy>
 You can use the delegate_agent tool for complex tasks that benefit from independent research, parallel analysis, or critique.
 
-Use delegation when the request has separable workstreams, such as fundamentals vs. technicals vs. risks. Answer simple factual questions directly.{image_routing}
+Use delegation when the user asks for a specific available role or the request has separable workstreams, such as fundamentals vs. technicals vs. risks. Answer simple factual questions directly.
 Sub-agents are isolated workers: they return findings to you, and you remain responsible for the final answer. Ask sub-agents for concise, evidence-grounded briefs.
 Submit up to {getattr(settings, "multi_agent_max_tasks_per_batch", 12)} tasks per batch; up to {getattr(settings, "multi_agent_max_parallel_agents", 3)} children may run at once across all of your batches. Extra tasks queue. Each child has {getattr(settings, "multi_agent_task_timeout_seconds", 180)} seconds of execution time.
 Give tasks unique ids. Use depends_on for review/synthesis tasks that need earlier results; prerequisites may be listed in any order, and failed prerequisites skip their dependents.
@@ -270,11 +258,31 @@ Available sub-agent roles:
     def get_rendering_prompt(self) -> str:
         """按实际可用工具注入制图策略，兼容旧配置和子 Agent 的权限裁剪。"""
         available = {tool.name for tool in self.tools if tool.stage == ToolStage.PRE_PROCESS}
+        # 单次文字识别或生图由专用工具处理，主模型只需传参和使用返回结果。
+        image_instructions = []
+        if "ocr_image" in available:
+            image_instructions.append(
+                "For text, numbers or tables in a workspace image, call ocr_image directly with "
+                "the path. Only the configured OCR model needs the pixels. Use the returned "
+                "transcription and sources for analysis. If OCR fails, report the tool error."
+            )
+        elif "view_image" in available:
+            image_instructions.append(
+                "Reserve view_image for visual inspection. Built-in text transcription requires "
+                "the OCR model and its tool to be configured and enabled."
+            )
+        if "generate_image" in available:
+            image_instructions.append(
+                "For an original image, illustration or cover, call generate_image directly with "
+                "the image brief. The configured image generation model creates the image. Return "
+                "its artifact path on success and report the tool error on failure."
+            )
         if not available.intersection({"render_image", "view_image", "bash", "write_file"}):
-            return ""
+            return "\n\n".join(image_instructions)
 
         parts = [
             "<image_rendering_policy>",
+            *image_instructions,
             "For static reports, data charts, dashboards exported as images, and infographics, "
             "prefer render_image with HTML/CSS/inline SVG when available. Do not default to bash, "
             "Python, Matplotlib, Pillow, browser screenshot scripts, or other shell commands "

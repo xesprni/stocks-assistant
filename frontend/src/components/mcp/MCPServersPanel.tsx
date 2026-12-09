@@ -294,7 +294,7 @@ export function MCPServersPanel(props: MCPServersPanelProps) {
                   <div className="flex flex-wrap gap-1.5 sm:shrink-0 sm:justify-end">
                     <div className="flex h-7 items-center px-1" title={enabled ? copy.disableServer : copy.enableServer}>
                       <Switch
-                        aria-label={enabled ? copy.disableServer : copy.enableServer}
+                        aria-label={name}
                         checked={enabled}
                         onCheckedChange={(checked) => handleToggleServer(name, checked)}
                       />

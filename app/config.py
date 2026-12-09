@@ -38,6 +38,7 @@ from app.constants.configuration import (
     DEFAULT_EMBEDDING_API_BASE,
     DEFAULT_EMBEDDING_AUTH_MODE,
     DEFAULT_EMBEDDING_PROVIDER,
+    DEFAULT_GLASS_INTENSITY,
     DEFAULT_HOST,
     DEFAULT_LLM_API_BASE,
     DEFAULT_LLM_AUTH_MODE,
@@ -87,6 +88,7 @@ from app.constants.configuration import (
 )
 from app.core.llm.model_defaults import normalize_reasoning_effort
 from app.schemas.chart_indicators import ChartIndicatorPreferences
+from app.schemas.config import GlassIntensity
 
 
 class Settings(BaseSettings):
@@ -133,6 +135,7 @@ class Settings(BaseSettings):
     workspace_dir: str = DEFAULT_WORKSPACE_DIR  # 工作空间根目录
     app_language: str = DEFAULT_APP_LANGUAGE  # UI 语言：zh / en
     app_theme_color: ThemeColor = DEFAULT_APP_THEME_COLOR  # 主题色按账号保存。
+    app_glass_intensity: GlassIntensity = DEFAULT_GLASS_INTENSITY  # 整个工作台共享该外观设置。
     chart_indicators: ChartIndicatorPreferences = Field(default_factory=dict)
 
     # ---- 认证安全配置 ----

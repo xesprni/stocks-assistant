@@ -227,7 +227,7 @@ function SecuritySidebar({
         {sourceMode === "watchlist" ? (
           <div className="space-y-3">
             <SegmentedControl
-              className="segmented-control-compact"
+              size="sm"
               label={copy.sourceWatchlist}
               onValueChange={onCategoryChange}
               options={categories.map(({ id, label }) => ({ value: id, label }))}

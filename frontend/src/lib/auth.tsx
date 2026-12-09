@@ -22,6 +22,7 @@ import {
 import { retryBrowserLogout } from "@/lib/api/auth";
 import { ApiHttpError, browserLogoutPending, resumeBrowserSession } from "@/lib/api/transport";
 import { AuthExpiredError } from "@/lib/auth-session";
+import { useGlassAppearance } from "@/lib/glass-appearance";
 import type { AuthUser } from "@/types/app";
 
 type AuthState = {
@@ -48,6 +49,7 @@ const AUTH_STARTUP_TIMEOUT_MS = 12_000;
 const DEV_AUTH_ENABLED = import.meta.env.DEV && import.meta.env.VITE_DEV_AUTH_BYPASS === "true";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const { acceptIntensity } = useGlassAppearance();
   const [startup, setStartup] = useState<"loading" | "ready" | "unavailable">("loading");
   const [attempt, setAttempt] = useState(0);
   const [reauthRequired, setReauthRequired] = useState(false);
@@ -71,6 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const setup = await getSetupStatus(signal);
         if (!mounted) return;
+        if (setup.app_glass_intensity != null) acceptIntensity(setup.app_glass_intensity);
         if (browserLogoutPending()) {
           setSetupRequired(setup.setup_required);
           await retryBrowserLogout(signal);
@@ -125,7 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [attempt]);
+  }, [attempt, acceptIntensity]);
 
   useEffect(() => addAuthExpiredListener((message) => {
     if (userRef.current) {

@@ -1,15 +1,14 @@
 @layer components {
-  .console-shell {
+  .console-shell,
+  .app-frame,
+  .app-main-grid,
+  .app-main-stage {
     background: var(--app-stage-bg);
   }
 
   .auth-scroll-area {
     padding: calc(1rem + var(--safe-top)) calc(1rem + var(--safe-right))
       calc(1rem + var(--safe-bottom)) calc(1rem + var(--safe-left));
-  }
-
-  .app-frame {
-    background: var(--app-stage-bg);
   }
 
   .workspace-brand,
@@ -97,6 +96,11 @@
     .workspace-navigation a[aria-current],
     .workspace-navigation a:hover { color: hsl(var(--primary)); }
 
+    .workspace-navigation a:focus-visible {
+      outline: 2px solid hsl(var(--ring));
+      outline-offset: 2px;
+    }
+
     .workspace-navigation a[aria-current]::after {
       position: absolute;
       inset: auto 0.45rem -0.5rem;
@@ -107,24 +111,28 @@
     }
   }
 
-  .app-header {
-    background: var(--app-header-bg);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+  .workspace-bar-glass.lg-glass {
+    --lg-glass: var(--material-bar);
+    --lg-blur: var(--glass-frost, 16px);
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 0;
+    background-image: none;
+    box-shadow: none;
+    pointer-events: none;
   }
 
-  .app-main-grid {
-    background: var(--app-stage-bg);
+
+  .theme-toggle .segment-measure { width: 2rem; padding: 0; }
+  @media (pointer: coarse) {
+    .theme-toggle .segment-measure { width: 2.75rem; }
   }
 
   .app-mobile-nav {
     background: var(--app-mobile-nav-bg);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
-  }
-
-  .app-main-stage {
-    background: var(--app-stage-bg);
   }
 
   .app-main-stage > .page-enter {
@@ -140,29 +148,20 @@
 
   .panel {
     @apply rounded-xl border;
+    min-width: 0;
     border-color: hsl(var(--border) / 0.5);
     background: var(--panel-bg);
     box-shadow: var(--shadow-card);
-    transition:
-      border-color 180ms ease,
-      background-color 180ms ease,
-      box-shadow 220ms ease,
-      transform 220ms ease;
+    transition: border-color 180ms ease, background-color 180ms ease, box-shadow 220ms ease, transform 220ms ease;
   }
 
-  .panel-hover:hover {
-    border-color: hsl(var(--primary) / 0.35);
-    box-shadow: var(--shadow-card-hover);
-    transform: translateY(-2px);
-  }
-
-  .panel.app-header {
-    border-color: hsl(var(--border));
-    background: var(--app-header-bg);
-    box-shadow: none;
-    overflow: visible;
+  .app-header {
+    padding: 0.375rem 1.25rem;
     position: relative;
+    isolation: isolate;
     z-index: 90;
+    border-bottom: 1px solid hsl(var(--border));
+    border-radius: 0;
   }
 
   .panel.app-mobile-nav {
@@ -188,19 +187,9 @@
 
   .metric-tile {
     @apply rounded-lg border border-border/45 px-3 py-2;
+    min-width: 0;
     background: linear-gradient(180deg, hsl(var(--card) / 0.66), hsl(var(--muted) / 0.34));
     box-shadow: var(--shadow-card);
-    transition:
-      border-color 180ms ease,
-      background-color 180ms ease,
-      box-shadow 200ms ease,
-      transform 200ms ease;
-  }
-
-  .metric-tile:hover {
-    border-color: hsl(var(--primary) / 0.32);
-    box-shadow: var(--shadow-card-hover), 0 8px 22px hsl(var(--primary) / 0.1);
-    transform: translateY(-2px);
   }
 
   .finance-top-nav {
@@ -293,12 +282,24 @@
   }
 
   .dashboard-chat-searchbar {
-    background: linear-gradient(
-      180deg,
-      hsl(var(--background) / 0),
-      hsl(var(--background) / 0.92) 26%,
-      hsl(var(--background)) 100%
-    );
+    pointer-events: none;
+  }
+
+  .dashboard-chat-launcher.lg-button {
+    --lg-glass: var(--material-popover);
+    --lg-blur: var(--glass-frost, 16px);
+    pointer-events: auto;
+    display: flex;
+    width: 100%;
+    min-height: 3.5rem;
+    border-radius: 999px;
+    gap: 0.75rem;
+    padding-inline: 1rem 0.75rem;
+    text-align: start;
+    font-size: 1rem;
+    font-weight: 600;
+    color: hsl(var(--foreground));
+    border: 1px solid var(--glass-border);
   }
 
   .dashboard-chat-drawer {

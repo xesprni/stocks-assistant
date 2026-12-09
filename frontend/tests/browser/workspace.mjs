@@ -20,7 +20,7 @@ const origin = "http://127.0.0.1:4178";
 const failures = [], errors = [], calls = [];
 const user = { id: "fixture", username: "fixture", display_name: "Fixture", roles: ["admin"], permissions: ["*"], is_active: true };
 const config = {
-  chart_indicators: {},
+  chart_indicators: {}, app_glass_intensity: 55,
   app_language: "zh", app_theme_color: "blue", workspace_dir: "/fixture", llm_provider: "openai_compatible", llm_auth_mode: "api_key", llm_model: "fixture",
   llm_api_base: "https://example.invalid/v1", llm_temperature: 0, llm_max_output_tokens: 4096,
   llm_reasoning_effort: "medium", llm_tool_choice: "auto", agent_max_steps: 20, agent_max_context_tokens: 50000, agent_max_context_turns: 20,
@@ -66,7 +66,7 @@ const routeFixture = async (route) => {
   calls.push(path);
   // WebKit 的拦截请求在附加 Cookie 头之前进入路由，从相应浏览器上下文读取同路径的凭据。
   const refreshCookie = async () => (await request.frame().page().context().cookies(request.url())).find(item => item.name === "stocks_refresh")?.value;
-  if (path === "/api/v1/auth/setup/status") return json({ setup_required: false, browser_session: Boolean(await refreshCookie()) });
+  if (path === "/api/v1/auth/setup/status") return json({ setup_required: false, browser_session: Boolean(await refreshCookie()), app_glass_intensity: config.app_glass_intensity });
   const currentUser = request.headers().authorization === "Bearer second" ? secondUser : user;
   if (path === "/api/v1/auth/me") return json(currentUser);
   const sessionReply = (account) => route.fulfill({ contentType: "application/json",
@@ -88,7 +88,7 @@ const routeFixture = async (route) => {
       configWrites.push(request.postDataJSON());
       Object.assign(accountConfig, request.postDataJSON());
     }
-    return json(accountConfig);
+    return json({ ...accountConfig, app_glass_intensity: config.app_glass_intensity });
   }
   if (path === "/api/v1/tools") return json({ tools: [], total: 0 });
   if (path === "/api/v1/config/readiness") return json({ ready: true, checks: [] });
@@ -192,6 +192,7 @@ async function checkChatHistoryPages() {
 }
 
 async function checkMarketConfigSaves() {
+  const priorConfigWrites = configWrites.length;
   await page.goto(`${origin}/market/config`);
   const interval = page.getByRole("spinbutton", { name: "自动刷新间隔（秒）" });
   await interval.waitFor();
@@ -255,7 +256,7 @@ async function checkMarketConfigSaves() {
   await page.getByRole("button", { name: "立即保存", exact: true }).click();
   await page.locator(".app-toast").filter({ hasText: "配置管理" }).getByText("已保存", { exact: true }).waitFor();
   assert.equal(config.llm_model, "manual-model");
-  assert.equal(configWrites.length, 2);
+  assert.equal(configWrites.length - priorConfigWrites, 2);
 }
 async function checkAgentParameterSaves() {
   const tab = page.getByRole("tab", { name: "Agent", exact: true });
@@ -283,7 +284,7 @@ async function checkClosingSnapshots() {
   const legacy = JSON.stringify([{ market: "US", date: "2026-09-30", total_assets: "999999" }]);
   await page.evaluate(({ key, value }) => localStorage.setItem(key, value), { key: legacyKey, value: legacy });
   await page.goto(`${origin}/portfolio`);
-  await page.getByRole("button", { name: "图表", exact: true }).click();
+  await page.getByRole("radio", { name: "图表", exact: true }).click();
   const chart = page.getByRole("group", { name: "资产快照图，左右方向键查看各日期" });
   await chart.waitFor();
   const panel = chart.locator("../../..");
@@ -295,7 +296,7 @@ async function checkClosingSnapshots() {
   await panel.getByText("2026-09-28", { exact: true }).first().waitFor();
   portfolioQuotesComplete = false;
   await page.reload();
-  await page.getByRole("button", { name: "图表", exact: true }).click();
+  await page.getByRole("radio", { name: "图表", exact: true }).click();
   await chart.waitFor();
   assert.ok((await panel.innerText()).includes("2,000"), "Missing current quotes must not hide saved history");
   assert.equal(await page.evaluate((key) => localStorage.getItem(key), legacyKey), legacy, "Page visits must not overwrite legacy snapshots");
@@ -311,8 +312,8 @@ async function checkAShareHoldingLabels() {
   } }));
   const originalSize = page.viewportSize();
   try {
-    await page.getByRole("button", { name: "A股", exact: true }).click();
-    await page.getByRole("button", { name: "总览", exact: true }).click();
+    await page.getByRole("radio", { name: "A股", exact: true }).click();
+    await page.getByRole("radio", { name: "总览", exact: true }).click();
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       const row = page.getByRole("button", { name: "浦发银行 · 查看详情", exact: true });
@@ -320,12 +321,12 @@ async function checkAShareHoldingLabels() {
       assert.equal(await row.innerText(), named.name);
       await page.getByRole("button", { name: "000001.SZ · 查看详情", exact: true }).waitFor();
     }
-    await page.getByRole("button", { name: "图表", exact: true }).click();
+    await page.getByRole("radio", { name: "图表", exact: true }).click();
     await page.getByRole("button", { name: /^浦发银行 60\.00%/ }).click();
     const detail = page.getByRole("dialog", { name: "浦发银行", exact: true });
     await detail.getByText("600000.SH", { exact: true }).waitFor();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "美股", exact: true }).click();
+    await page.getByRole("radio", { name: "美股", exact: true }).click();
   } finally {
     await page.unroute(route);
     await page.setViewportSize(originalSize);
@@ -346,6 +347,7 @@ async function readTheme() {
     return {
       color: document.documentElement.dataset.themeColor,
       dark: document.documentElement.classList.contains("dark"),
+      materialTheme: document.documentElement.dataset.theme,
       primary: styles.getPropertyValue("--primary").trim(),
       accent: styles.getPropertyValue("--accent").trim(),
       ring: styles.getPropertyValue("--ring").trim(),
@@ -363,14 +365,61 @@ function contrast(a, b) {
   const values = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (values[0] + 0.05) / (values[1] + 0.05);
 }
+async function checkGlassIntensity(page) {
+  await page.goto(origin + "/settings");
+  const preferences = page.getByRole("tab", { name: "偏好与能力", exact: true });
+  await preferences.click();
+  const sliderName = { name: "玻璃液化程度", exact: true };
+  const setting = page.locator("main").getByRole("slider", sliderName);
+  assert.equal(await setting.inputValue(), "55");
+  const navigationButton = page.getByRole("button", { name: "打开导航", exact: true });
+  await navigationButton.press("ArrowDown");
+  const navigation = page.getByRole("navigation", { name: "主导航" });
+  assert.ok(await navigation.locator('[aria-current="page"]').evaluate(link => link === document.activeElement));
+  assert.equal(await navigation.getByRole("slider").count(), 0);
+  await page.keyboard.press("Escape");
+  assert.ok(await navigationButton.evaluate(button => button === document.activeElement));
+  await setting.press("End");
+  assert.equal(await page.locator("html").evaluate(el => getComputedStyle(el).getPropertyValue("--lg-glass-bend").trim()), "3");
+  const committed = page.waitForResponse(r => r.url().endsWith("/api/v1/config") &&
+    r.request().method() === "PATCH" && r.request().postDataJSON().app_glass_intensity === 0);
+  await setting.press("Home");
+  assert.equal(await page.locator("html").getAttribute("data-glisse-refraction"), "off");
+  await committed;
+  await page.waitForLoadState("networkidle");
+  await page.reload();
+  await preferences.click();
+  assert.equal(await setting.inputValue(), "0");
+  assert.equal(await page.locator("html").getAttribute("data-glisse-refraction"), "off");
+
+  const reader = await browser.newContext();
+  try {
+    await reader.route("**/*", routeFixture);
+    const tab = await reader.newPage();
+    await tab.goto(origin + "/settings");
+    await tab.locator('input[autocomplete="current-password"]').waitFor();
+    assert.equal(await tab.locator("html").getAttribute("data-glisse-refraction"), "off");
+    await signIn(tab, "second");
+    const shared = tab.getByRole("slider", sliderName);
+    assert.ok(await shared.isDisabled());
+    assert.equal(await shared.inputValue(), "0");
+  } finally { await reader.close(); }
+  const restored = page.waitForResponse(r => r.url().endsWith("/api/v1/config") &&
+    r.request().method() === "PATCH" && r.request().postDataJSON().app_glass_intensity === 55);
+  for (let step = 0; step < 11; step++) await setting.press("ArrowRight");
+  await restored;
+  await page.waitForLoadState("networkidle");
+}
+
 async function checkThemePreferences() {
   await page.getByRole("tab", { name: "偏好与能力", exact: true }).click();
   const colors = { blue: "蓝色", violet: "紫色", teal: "青色", green: "绿色", orange: "橙色", rose: "玫红" };
   assert.equal(await page.getByRole("group", { name: "主题色", exact: true }).getByRole("radio").count(), 6);
   for (const mode of ["亮色", "黑暗"]) {
-    await page.locator(".theme-toggle").getByRole("button", { name: `切换到 ${mode}`, exact: true }).click();
+    await page.locator(".theme-toggle").getByRole("radio", { name: `切换到 ${mode}`, exact: true }).click();
     await page.waitForFunction((dark) => document.documentElement.classList.contains("dark") === dark, mode === "黑暗");
     const baseline = await readTheme();
+    assert.equal(baseline.materialTheme, baseline.dark ? "dark" : "light");
     const backgrounds = new Set();
     for (const [color, label] of Object.entries(colors)) {
       const radio = page.getByRole("radio", { name: label, exact: true });
@@ -403,7 +452,7 @@ async function checkThemePreferences() {
   await page.getByRole("tab", { name: "偏好与能力", exact: true }).click();
   assert.ok(await violet.isChecked(), "Selected accent must survive reload");
   assert.deepEqual(await readTheme(), selected, "Accent and dark mode must both survive reload");
-  await page.locator(".theme-toggle").getByRole("button", { name: "切换到 亮色", exact: true }).click();
+  await page.locator(".theme-toggle").getByRole("radio", { name: "切换到 亮色", exact: true }).click();
   await page.waitForFunction(() => !document.documentElement.classList.contains("dark"));
   assert.equal((await readTheme()).color, "violet");
   await page.screenshot({ path: "/tmp/stocks-theme-light.png" });
@@ -605,6 +654,18 @@ async function checkWorkspace() {
   await page.waitForFunction(() => document.documentElement.lang === "zh-CN");
   assert.equal(config.app_language, "zh");
   await page.goto(`${origin}/dashboard`);
+  assert.equal(await page.locator(".app-main-stage").evaluate(el => getComputedStyle(el).backgroundImage), "none");
+  assert.equal(await page.locator(".market-board-header").evaluate(el => getComputedStyle(el).backgroundImage), "none");
+  for (const selector of [".app-header", ".market-board", ".dashboard-wide-grid"]) {
+    const surface = await page.locator(selector).evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.borderRadius, style.boxShadow, style.borderInlineStartWidth];
+    });
+    assert.deepEqual(surface, ["0px", "none", "0px"], `${selector} must keep the flat workspace layout`);
+  }
+  await page.emulateMedia({ contrast: "more" });
+  assert.equal(await page.locator(".workspace-bar-glass").evaluate(el => getComputedStyle(el).backdropFilter), "none");
+  await page.emulateMedia({ contrast: "no-preference" });
   await page.locator("textarea").first().fill("Hello fixture");
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await page.getByText("Fixture reply", { exact: true }).waitFor();
@@ -616,6 +677,10 @@ async function checkWorkspace() {
   console.log("PASS: backend closing snapshots, quote failures and legacy browser isolation; market autosave, tab/page navigation and reload persistence, ninth index, manual/automatic save toasts; company chart/position/news/financials, navigation, knowledge, scheduler, settings and general AI chat; theme colors, contrast, keyboard selection, persistence, mobile layout and fallback; locale switching and persistence; no retired feature requests or page errors.");
 }
 try {
+  const settingsPage = await context.newPage();
+  settingsPage.on("pageerror", (error) => errors.push(error.message));
+  try { await checkGlassIntensity(settingsPage); }
+  finally { await settingsPage.close(); }
   await checkLandscapeControls(browser, { origin, routeFixture, phoneProfile: devices["iPhone 13"] });
   await checkScreenWakeLock(context, origin);
   await checkStartupRecovery();

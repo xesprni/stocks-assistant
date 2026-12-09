@@ -13,7 +13,8 @@ from app.schemas.image_models import GenerateImageRequest, OCRImageRequest
 class GenerateImageTool(BaseTool):
     name = "generate_image"
     description = (
-        "Generate an original illustration, cover or creative image from a text prompt. "
+        "Generate an original illustration, cover or creative image from a text prompt "
+        "using the configured image generation model. "
         "Returns a PNG workspace path and a previewable artifact. Use render_image for "
         "charts that must reproduce exact financial data."
     )

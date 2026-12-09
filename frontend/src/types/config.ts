@@ -56,6 +56,7 @@ export interface AppConfig {
   workspace_dir: string;
   app_language: AppLanguage;
   app_theme_color: ThemeColor;
+  app_glass_intensity: number;
   chart_indicators: ChartIndicatorPreferences;
   auth_max_devices_per_user: number;
   agent_max_steps: number;

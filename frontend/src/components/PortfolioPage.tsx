@@ -1,4 +1,4 @@
-import { formatTemplate } from "@/i18n";
+import { formatTemplate, getMessages } from "@/i18n";
 import { Field } from "@/components/common/Field";
 import { AdjustmentDrawer } from "@/components/portfolio/drawers/AdjustmentDrawer";
 import { CashDrawer } from "@/components/portfolio/drawers/CashDrawer";
@@ -79,6 +79,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
     return (
       <SegmentedControl
         className="w-fit"
+        label={getMessages(language).company.market}
         onValueChange={switchMarket}
         options={portfolioMarkets.map(({ id, label }) => ({ value: id, label }))}
         value={market}
@@ -244,7 +245,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
                   {copy.assetTrend}
                 </div>
                 <SegmentedControl
-                  className="segmented-control-compact"
+                  size="sm"
                   label={copy.assetTrend}
                   onValueChange={setTrendRange}
                   options={[

@@ -12,6 +12,7 @@
         const storedThemeColor = readPreference("stocks-assistant-theme-color");
         const themeColor = ["blue", "violet", "teal", "green", "orange", "rose"].includes(storedThemeColor) ? storedThemeColor : "blue";
         document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
+        document.documentElement.dataset.theme = resolvedTheme;
         document.documentElement.style.colorScheme = resolvedTheme;
         document.documentElement.dataset.colorScheme = marketScheme;
         document.documentElement.dataset.themeColor = themeColor;

@@ -64,7 +64,8 @@ export function ChipDistributionPanel({ bars, period, language, loading, visible
             className={cn("min-h-7 shrink-0 rounded px-1.5 text-[10px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring", follow ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted")}>{copy.follow}</button>
         </div>
         <SegmentedControl
-          className="segmented-control-compact w-full"
+          className="w-full"
+          size="sm"
           label={copy.range}
           onValueChange={setLookback}
           options={LOOKBACKS.map((value) => ({ value, label: formatTemplate(copy.bars, { count: value }) }))}

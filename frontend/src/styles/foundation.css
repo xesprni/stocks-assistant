@@ -81,17 +81,17 @@
     --border: 209 22% 84%;
     --input: 209 18% 74%;
     --ring: var(--primary);
-    --segment-track: hsl(var(--muted) / 0.65);
-    --segment-fill: hsl(var(--primary) / 0.15);
+    --segment-track: hsl(var(--foreground) / 0.065);
+    --segment-fill: color-mix(in srgb, hsl(var(--card)) 91%, hsl(var(--primary)));
     --segment-ink: color-mix(in srgb, hsl(var(--primary)) 80%, hsl(var(--foreground)));
     --grid-line: hsl(240 6% 12% / 0.045);
     --grid-line-soft: hsl(240 6% 12% / 0.025);
     --shell-primary: hsl(var(--primary) / 0.1);
     --shell-secondary: hsl(156 100% 32% / 0.07);
     --material-structural: hsl(240 10% 94% / 0.82);
-    --material-bar: hsl(var(--card) / 0.96);
-    --material-popover: hsl(0 0% 100% / 0.88);
-    --material-sheet: hsl(0 0% 100% / 0.94);
+    --material-bar: hsl(var(--card) / calc(0.95 - 0.55 * var(--glass-level, 0.55)));
+    --material-popover: hsl(var(--popover) / calc(0.97 - 0.29 * var(--glass-level, 0.55)));
+    --material-sheet: hsl(var(--popover) / calc(0.98 - 0.19 * var(--glass-level, 0.55)));
     --material-edge: hsl(0 0% 100% / 0.74);
     --control-bg: hsl(0 0% 100% / 0.82);
     --control-hover-bg: hsl(0 0% 100% / 0.98);
@@ -106,7 +106,6 @@
     --app-stage-bg: hsl(var(--background));
     --panel-bg: hsl(0 0% 100% / 0.88);
     --tile-bg: hsl(0 0% 100% / 0.72);
-    --panel-shadow: 0 1px 2px hsl(240 6% 12% / 0.04), 0 10px 30px hsl(240 6% 12% / 0.055);
     --control-shadow: 0 1px 2px hsl(240 6% 12% / 0.08), inset 0 1px 0 hsl(0 0% 100% / 0.7);
     --control-shadow-hover: 0 3px 10px hsl(240 6% 12% / 0.11);
     --list-hover-bg: hsl(var(--primary) / 0.075);
@@ -124,8 +123,11 @@
     --shadow-card: 0 1px 2px hsl(240 6% 12% / 0.04), 0 8px 24px hsl(240 6% 12% / 0.06), inset 0 1px 0 hsl(0 0% 100% / 0.62);
     --shadow-card-hover: 0 2px 6px hsl(240 6% 12% / 0.07), 0 16px 40px hsl(240 6% 12% / 0.11), inset 0 1px 0 hsl(0 0% 100% / 0.72);
     --glass-bg: var(--material-popover);
-    --glass-border: hsl(240 6% 84% / 0.58);
+    --glass-border: hsl(209 30% 63% / 0.35);
     --glass-highlight: hsl(0 0% 100% / 0.6);
+    --lg-fill: hsl(var(--primary));
+    --lg-on: hsl(var(--primary));
+    --lg-foreground: hsl(var(--foreground));
   }
 
   .dark {
@@ -164,10 +166,12 @@
     --instrument-tick-major: var(--instrument-muted);
     --shell-primary: hsl(var(--primary) / 0.12);
     --shell-secondary: rgba(129, 201, 149, 0.1);
+    --segment-track: hsl(var(--foreground) / 0.09);
+    --segment-fill: color-mix(in srgb, hsl(var(--muted)) 86%, hsl(var(--primary)));
     --material-structural: hsl(var(--card) / 0.88);
-    --material-bar: hsl(var(--card) / 0.96);
-    --material-popover: hsl(var(--popover) / 0.96);
-    --material-sheet: hsl(var(--popover) / 0.98);
+    --material-bar: hsl(var(--popover) / calc(0.96 - 0.48 * var(--glass-level, 0.55)));
+    --material-popover: hsl(var(--popover) / calc(0.97 - 0.25 * var(--glass-level, 0.55)));
+    --material-sheet: hsl(var(--popover) / calc(0.98 - 0.16 * var(--glass-level, 0.55)));
     --material-edge: hsl(0 0% 100% / 0.08);
     --control-bg: hsl(var(--muted) / 0.88);
     --control-hover-bg: hsl(0 0% 20%);
@@ -179,7 +183,6 @@
     --app-stage-bg: hsl(var(--background));
     --panel-bg: hsl(var(--card));
     --tile-bg: hsl(var(--muted) / 0.78);
-    --panel-shadow: none;
     --control-shadow: none;
     --control-shadow-hover: none;
     --list-hover-bg: hsl(var(--primary) / 0.14);
@@ -194,8 +197,8 @@
     --shadow-card: 0 1px 2px hsl(0 0% 0% / 0.4), 0 10px 28px hsl(0 0% 0% / 0.5), inset 0 1px 0 hsl(0 0% 100% / 0.05);
     --shadow-card-hover: 0 2px 8px hsl(0 0% 0% / 0.45), 0 16px 38px hsl(0 0% 0% / 0.62), inset 0 1px 0 hsl(0 0% 100% / 0.07);
     --glass-bg: var(--material-popover);
-    --glass-border: hsl(var(--border) / 0.62);
-    --glass-highlight: hsl(0 0% 100% / 0.06);
+    --glass-border: hsl(208 22% 74% / 0.19);
+    --glass-highlight: hsl(0 0% 100% / 0.12);
   }
 
   .theme-color-swatch {

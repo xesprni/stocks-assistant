@@ -9,6 +9,16 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ["react", "react-dom/client"],
+          glisse: ["glisse"],
+        },
+      },
+    },
+  },
   server: {
     port: 5175,
     proxy: {

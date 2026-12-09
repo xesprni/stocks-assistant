@@ -2,6 +2,7 @@
 
 import base64
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -28,21 +29,28 @@ from app.schemas.image_models import (
 )
 
 
+@dataclass(frozen=True)
+class _ModelEndpoint:
+    model: str
+    api_base: str
+    api_key: str = field(repr=False)
+
+
 def _model_request(
-    url: str,
-    api_key: str,
+    endpoint: _ModelEndpoint,
+    path: str,
     payload: dict[str, Any],
     max_bytes: int,
     check_cancelled: Callable[[], None],
 ) -> bytearray:
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    headers = {"Authorization": f"Bearer {endpoint.api_key}"} if endpoint.api_key else {}
     check_cancelled()
     # 服务可回显原始请求；错误只返回状态，不将凭据、图片或响应正文送入追踪。
     try:
         with httpx.stream(
             "POST",
-            url,
-            json=payload,
+            f"{endpoint.api_base}/{path}",
+            json={**payload, "model": endpoint.model},
             headers=headers,
             timeout=IMAGE_MODEL_TIMEOUT_SECONDS,
             follow_redirects=False,
@@ -70,7 +78,15 @@ def _model_request(
 class ImageModelService:
     def __init__(self, workspace_dir: str, settings: Settings):
         self.workspace = Path(workspace_dir).expanduser()
-        self.settings = settings
+        # 从本次用户配置快照绑定模型、地址和密钥，工具传输层无需访问对话模型配置。
+        self._generation = _ModelEndpoint(
+            model=settings.image_generation_model,
+            api_base=settings.image_generation_api_base,
+            api_key=settings.image_generation_api_key,
+        )
+        self._ocr = _ModelEndpoint(
+            model=settings.ocr_model, api_base=settings.ocr_api_base, api_key=settings.ocr_api_key
+        )
 
     def _workspace_root(self) -> Path:
         # 用户根和 users 目录与受认证的下载接口采用同一软链接边界。
@@ -81,20 +97,18 @@ class ImageModelService:
     def generate(
         self, request: GenerateImageRequest, check_cancelled: Callable[[], None]
     ) -> GeneratedImage:
-        model = self.settings.image_generation_model
-        base = self.settings.image_generation_api_base
-        if not model or not base:
+        if not self._generation.model or not self._generation.api_base:
             raise ValueError("Configure the image generation model and API base in Settings.")
         workspace = self._workspace_root()
-        payload = {"model": model, "prompt": request.prompt}
+        payload = {"prompt": request.prompt}
         if request.size:
             payload["size"] = request.size
         # 先检查产物目录再发起计费请求；成功且仍未取消才发布可下载的 PNG。
         with new_image_artifact(workspace) as (work, final_dir):
             max_encoded = ((MAX_IMAGE_BYTES + 2) // 3) * 4
             body = _model_request(
-                f"{base}/images/generations",
-                self.settings.image_generation_api_key,
+                self._generation,
+                "images/generations",
                 payload,
                 max_encoded + IMAGE_JSON_OVERHEAD_BYTES,
                 check_cancelled,
@@ -120,7 +134,7 @@ class ImageModelService:
             (work / "image.png").write_bytes(image.data)
             check_cancelled()
         return GeneratedImage(
-            model=model,
+            model=self._generation.model,
             artifact_id=final_dir.name,
             image_path=path,
             files={"image": path},
@@ -131,9 +145,7 @@ class ImageModelService:
     def recognize(
         self, request: OCRImageRequest, check_cancelled: Callable[[], None]
     ) -> OCRImageResult:
-        model = self.settings.ocr_model
-        base = self.settings.ocr_api_base
-        if not model or not base:
+        if not self._ocr.model or not self._ocr.api_base:
             raise ValueError("Configure the OCR model and API base in Settings.")
         path, image = read_workspace_image(self._workspace_root(), request.path)
         encoded = base64.b64encode(image.data).decode("ascii")
@@ -150,9 +162,9 @@ class ImageModelService:
             {"type": "image_url", "image_url": {"url": f"data:{image.mime_type};base64,{encoded}"}},
         ]
         body = _model_request(
-            f"{base}/chat/completions",
-            self.settings.ocr_api_key,
-            {"model": model, "messages": [{"role": "user", "content": content}]},
+            self._ocr,
+            "chat/completions",
+            {"messages": [{"role": "user", "content": content}]},
             OCR_RESPONSE_MAX_BYTES,
             check_cancelled,
         )
@@ -168,4 +180,4 @@ class ImageModelService:
         text = (parts if isinstance(parts, str) else "\n".join(part.text for part in parts)).strip()
         if not text:
             raise ValueError("OCR model returned empty text")
-        return OCRImageResult(model=model, path=path, text=text)
+        return OCRImageResult(model=self._ocr.model, path=path, text=text)

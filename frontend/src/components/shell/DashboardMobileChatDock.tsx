@@ -5,12 +5,13 @@ import type { AppLanguage } from "@/i18n";
 import { getMessages } from "@/i18n";
 import { observeVisualViewport } from "@/lib/shell-layout";
 import { cn } from "@/lib/utils";
+import { Button } from "glisse";
 import {
   MessageSquareText,
   Search
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { Suspense, useLayoutEffect } from "react";
+import { Suspense, useLayoutEffect, useRef } from "react";
 
 export function DashboardMobileChatDock({
   chatPanel,
@@ -28,6 +29,8 @@ export function DashboardMobileChatDock({
   onFullscreenChange: (fullscreen: boolean) => void;
 }) {
   const mobileChatLabel = getMessages(language).shell.mobileChatLabel;
+  const launcherRef = useRef<HTMLButtonElement>(null);
+  const restoreLauncher = useRef(false);
 
   function finishClose() {
     onFullscreenChange(false);
@@ -39,6 +42,13 @@ export function DashboardMobileChatDock({
     open: isOpen,
   });
   useDialogFocus(isOpen, panelRef, requestClose);
+
+  useLayoutEffect(() => {
+    if (!drawerPresent && restoreLauncher.current) {
+      launcherRef.current?.focus({ preventScroll: true });
+      restoreLauncher.current = false;
+    }
+  }, [drawerPresent]);
 
   useLayoutEffect(() => {
     const layer = layerRef.current;
@@ -55,21 +65,23 @@ export function DashboardMobileChatDock({
     <>
       {!drawerPresent ? (
         <div className="dashboard-chat-searchbar fixed inset-x-0 bottom-0 z-50 px-3 pb-[calc(0.85rem+env(safe-area-inset-bottom))] pt-3 xl:hidden">
-          <button
+          <Button
             aria-label={mobileChatLabel}
-            className="flex h-14 w-full items-center gap-3 rounded-[2rem] border border-border/75 bg-card px-4 text-left text-base font-semibold text-muted-foreground shadow-[0_-10px_30px_hsl(var(--background)_/_0.75),0_14px_34px_hsl(var(--foreground)_/_0.13)] transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            onClick={() => onOpenChange(true)}
+            className="dashboard-chat-launcher"
+            icon={<Search />}
+            ref={launcherRef}
+            onClick={() => {
+              restoreLauncher.current = true;
+              onOpenChange(true);
+            }}
             title={mobileChatLabel}
             type="button"
           >
-            <span className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground">
-              <Search className="size-4" />
-            </span>
             <span className="min-w-0 flex-1 truncate">{mobileChatLabel}</span>
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted/55 text-muted-foreground">
+            <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
               <MessageSquareText className="size-4" />
             </span>
-          </button>
+          </Button>
         </div>
       ) : null}
       {drawerPresent ? (

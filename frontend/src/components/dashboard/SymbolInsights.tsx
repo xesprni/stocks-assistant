@@ -28,7 +28,7 @@ export function InsightField({ href, label, value }: { href?: string; label: str
     <span className="break-words">{value}</span>
   );
   return (
-    <div className="min-w-0 rounded-md bg-muted/20 px-3 py-2">
+    <div className="min-w-0 py-2">
       <p className="truncate text-[11px] text-muted-foreground">{label}</p>
       <p className="mt-1 flex min-w-0 text-sm font-semibold">{content}</p>
     </div>

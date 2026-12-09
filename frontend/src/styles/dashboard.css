@@ -165,9 +165,22 @@
 }
 
 .dashboard-scroll-column { min-width: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-page .market-board-header,
+  .dashboard-page .dashboard-section-header { animation: navigation-group-in 240ms var(--motion-settle) backwards; }
+}
 .dashboard-page .finance-section { min-width: 0; border: 0; padding: 0; }
 .dashboard-secondary-column > .finance-section + .finance-section { border-top: 1px solid hsl(var(--border)); padding-top: 1.1rem; }
 .dashboard-symbol-chart { container: symbol-chart / inline-size; }
+
+.dashboard-page .capital-flow-metrics,
+.dashboard-page .capital-flow-header { padding-inline: 0; }
+.dashboard-page .capital-flow-metrics > div,
+.dashboard-page .capital-flow-state > div {
+  border-radius: 0;
+  background: transparent;
+  padding-inline: 0;
+}
 .dashboard-chart-ranges { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @container symbol-chart (min-width: 35rem) {
   .dashboard-chart-ranges { grid-template-columns: repeat(8, minmax(0, 1fr)); }

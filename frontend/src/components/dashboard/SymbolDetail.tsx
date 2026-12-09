@@ -23,7 +23,7 @@ import { useEffect, useState, type Ref } from "react";
 
 export function SymbolDetailMetric({ label, tone, value }: { label: string; tone?: Tone; value: string }) {
   return (
-    <div className="min-w-0 rounded-md bg-muted/25 px-3 py-2">
+    <div className="min-w-0 py-2">
       <p className="truncate text-[11px] text-muted-foreground">{label}</p>
       <p className={cn("mt-1 truncate text-sm font-semibold tabular-nums", tone ? toneClass(tone) : undefined)}>{value}</p>
     </div>
@@ -131,13 +131,13 @@ export function WatchlistSymbolDetail({
           <WatchlistSymbolChart language={language} row={row} />
           <CapitalFlowChart
             chartClassName="h-[220px]"
-            className="min-h-[318px] rounded-md border border-border/65 bg-card/70"
+            className="min-h-[318px] border-t border-border/65"
             currency={row.currency}
             language={language}
             symbol={row.symbol}
           />
         </>}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-x-4 border-t border-border/65 sm:grid-cols-3">
           <SymbolDetailMetric label={labels.price} value={formatNumeric(row.last_done, language, 3)} />
           <SymbolDetailMetric label={labels.change} tone={tone} value={signedChange(row.change_value, tone, language)} />
           <SymbolDetailMetric label={labels.rate} tone={tone} value={formatPercent(row.change_rate, language)} />

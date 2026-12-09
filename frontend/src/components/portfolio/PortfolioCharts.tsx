@@ -163,7 +163,7 @@ export function PortfolioPnlChart({ items, hideSensitive, language, currency, on
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
       <div><h3 className="text-sm font-semibold">{copy.holdingPnl}</h3><p className="mt-1 text-[11px] text-muted-foreground">{copy.selectHolding}</p></div>
       <SegmentedControl
-        className="segmented-control-compact"
+        size="sm"
         label={copy.holdingPnl}
         onValueChange={setMode}
         options={[

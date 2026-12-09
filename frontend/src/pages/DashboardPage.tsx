@@ -278,7 +278,7 @@ export function DashboardPage({
   }, [detailSymbol, listScrollTop]);
 
   return (
-    <div className="dashboard-page page-enter">
+    <div className="dashboard-page">
       {(!chatExpanded || isMobileViewport) && (canMarket ? (
         <MarketSnapshot
           indices={marketModule?.indices ?? []}

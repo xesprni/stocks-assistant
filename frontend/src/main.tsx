@@ -4,6 +4,7 @@ import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { ToastProvider } from "./components/common/Toast";
 import { AuthProvider } from "./lib/auth";
 import { ColorSchemeProvider } from "./lib/color-scheme";
+import { GlassAppearanceProvider } from "./lib/glass-appearance";
 import App from "./App";
 import { i18n, normalizeLanguage } from "./i18n";
 import { completeLongbridgeOAuth } from "./lib/api/config";
@@ -38,9 +39,11 @@ if (window.location.pathname === "/callback") {
     <AppErrorBoundary>
       <ColorSchemeProvider>
         <ToastProvider>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
+          <GlassAppearanceProvider>
+            <AuthProvider>
+              <App />
+            </AuthProvider>
+          </GlassAppearanceProvider>
         </ToastProvider>
       </ColorSchemeProvider>
     </AppErrorBoundary>

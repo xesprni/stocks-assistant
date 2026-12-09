@@ -4,9 +4,9 @@ import { PasswordInput } from "@/components/security/PasswordInput";
 import { TwoFactorCodeField } from "@/components/security/TwoFactorCodeField";
 import { emptyTwoFactorInput, isCompleteTwoFactorInput, requiresTwoFactor, twoFactorError, type TwoFactorInput } from "@/components/security/two-factor-utils";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { Button } from "glisse";
 
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth";
 import { observeVisualViewport } from "@/lib/shell-layout";
@@ -142,9 +142,8 @@ export function AuthPage() {
 
             {error ? <p role="alert" className="mt-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
 
-            <Button className="auth-submit mt-6 w-full" disabled={disabled} size="lg" type="submit">
+            <Button className="auth-submit mt-6 w-full" disabled={disabled} icon={<ArrowRight />} loading={submitting} size="lg" type="submit" variant="filled">
               {submitting ? (isSetup ? copy.creating : copy.signingIn) : (isSetup ? copy.create : copy.login)}
-              {submitting ? <Loader2 className="animate-spin" /> : <ArrowRight />}
             </Button>
           </form>
         </div>

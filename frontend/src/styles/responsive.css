@@ -102,11 +102,12 @@
     padding-bottom: calc(5.75rem + env(safe-area-inset-bottom));
   }
 
-  .panel.app-header {
+  .app-header {
     position: fixed;
     inset-inline: 0;
     top: 0;
-    padding-top: calc(0.5rem + var(--safe-top));
+    padding-top: calc(0.25rem + var(--safe-top));
+    padding-bottom: 0.25rem;
     padding-left: calc(var(--header-gutter) + var(--safe-left));
     padding-right: calc(var(--header-gutter) + var(--safe-right));
     z-index: 60;
@@ -116,7 +117,6 @@
     transition:
       opacity 160ms ease,
       transform 180ms ease;
-    will-change: transform, opacity;
   }
 
   .header-popover {
@@ -138,6 +138,7 @@
   }
 
   .app-header.mobile-header-hidden {
+    visibility: hidden;
     opacity: 0;
     pointer-events: none;
     transform: translate3d(0, calc(-100% - env(safe-area-inset-top) - 0.5rem), 0);

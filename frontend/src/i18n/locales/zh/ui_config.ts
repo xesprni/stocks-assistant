@@ -234,6 +234,9 @@ export default {
   "colorSchemeIntl": "绿涨红跌",
   "colorSchemeCn": "红涨绿跌",
   "themeColor": "主题色",
+  "glassIntensity": "玻璃液化程度",
+  "globalAppearance": "全局外观",
+  "glassIntensityHint": "设置适用于登录页和所有账号。0% 关闭折射，数值越高，玻璃边缘的折射和高光越明显。",
   "themeColorHint": "即时生效并自动保存到当前账号，换设备登录后也会恢复，适用于浅色与深色模式。",
   "themeColors": {
     "blue": "蓝色",

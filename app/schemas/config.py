@@ -1,12 +1,13 @@
 """配置管理 API Schema。"""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator
 
 from app.constants.configuration import (
     DEFAULT_APP_THEME_COLOR,
     DEFAULT_AUTH_MAX_DEVICES_PER_USER,
+    DEFAULT_GLASS_INTENSITY,
     DEFAULT_LLM_API_BASE,
     DEFAULT_LLM_MAX_OUTPUT_TOKENS,
     DEFAULT_LLM_REASONING_EFFORT,
@@ -20,7 +21,9 @@ from app.constants.configuration import (
     DEFAULT_MULTI_AGENT_TASK_TIMEOUT_SECONDS,
     DEFAULT_SEARCH_API_URL,
     DEFAULT_TELEGRAM_API_BASE,
+    GLASS_INTENSITY_STEP,
     MAX_AUTH_MAX_DEVICES_PER_USER,
+    MAX_GLASS_INTENSITY,
     MAX_LLM_TEMPERATURE,
     MAX_MULTI_AGENT_DEFAULT_MAX_STEPS,
     MAX_MULTI_AGENT_MAX_PARALLEL_AGENTS,
@@ -34,6 +37,10 @@ from app.core.llm.model_defaults import normalize_reasoning_effort
 from app.schemas.base import AppModel as BaseModel
 from app.schemas.chart_indicators import ChartIndicatorPreferences
 from app.schemas.notifications import TelegramPhotos
+
+GlassIntensity = Annotated[
+    int, Field(strict=True, ge=0, le=MAX_GLASS_INTENSITY, multiple_of=GLASS_INTENSITY_STEP)
+]
 
 
 class SubAgentRoleTemplate(BaseModel):
@@ -93,6 +100,7 @@ class AppConfig(BaseModel):
     workspace_dir: str
     app_language: str = "zh"
     app_theme_color: ThemeColor = DEFAULT_APP_THEME_COLOR
+    app_glass_intensity: GlassIntensity = DEFAULT_GLASS_INTENSITY
     chart_indicators: ChartIndicatorPreferences = Field(default_factory=dict)
     auth_max_devices_per_user: int = DEFAULT_AUTH_MAX_DEVICES_PER_USER
     agent_max_steps: int
@@ -200,6 +208,7 @@ class ConfigUpdate(BaseModel):
     workspace_dir: str | None = None
     app_language: str | None = None
     app_theme_color: ThemeColor | None = None
+    app_glass_intensity: GlassIntensity | None = None
     chart_indicators: ChartIndicatorPreferences | None = None
     auth_max_devices_per_user: int | None = Field(
         default=None, ge=1, le=MAX_AUTH_MAX_DEVICES_PER_USER

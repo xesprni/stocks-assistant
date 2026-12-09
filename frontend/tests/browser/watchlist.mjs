@@ -207,6 +207,34 @@ async function contained(selector, minimumHeight = 0) {
   assert.ok(rect.x >= -1 && rect.y >= -1 && rect.x + rect.width <= page.viewportSize().width + 1 && rect.y + rect.height <= page.viewportSize().height + 1,
     `${selector} clipped: ${JSON.stringify(rect)} / ${JSON.stringify(page.viewportSize())}`);
 }
+async function checkTouchMarketFilter(mobile) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const markets = page.getByRole("radiogroup", { name: "全部市场", exact: true });
+  await markets.scrollIntoViewIfNeeded();
+  const all = markets.getByRole("radio", { name: "全部市场", exact: true });
+  const hk = markets.getByRole("radio", { name: "港股", exact: true });
+  const from = await all.boundingBox(), to = await hk.boundingBox();
+  const x = from.x + from.width / 2, y = from.y + from.height / 2;
+  const dx = to.x + to.width / 2 - x;
+  const cdp = await mobile.newCDPSession(page);
+  try {
+    for (const end of ["touchCancel", "touchEnd"]) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let step = 1; step <= 8; step++) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * step / 8, y }] });
+      }
+      assert.ok(await all.isChecked(), "Touch movement previews without changing the filter");
+      await cdp.send("Input.dispatchTouchEvent", { type: end, touchPoints: [] });
+      await waitRows(end === "touchCancel" ? 4 : 1);
+      assert.ok(await (end === "touchCancel" ? all : hk).isChecked());
+    }
+    await all.tap();
+    await waitRows(4);
+  } finally {
+    await cdp.detach();
+    await page.setViewportSize({ width: 844, height: 390 });
+  }
+}
 async function checkMobileMAs(mobile) {
   for (const period of [60, 120, 250]) {
     const toggle = page.getByRole("button", { name: `MA${period}`, exact: true });
@@ -412,9 +440,9 @@ try {
   await maLines([5, 10, 20, 60, 120, 250]);
   const chips = page.getByRole("complementary", { name: "筹码分布", exact: true });
   await chips.getByText("样本：120根日K", { exact: true }).waitFor();
-  await chips.getByRole("button", { name: "60根", exact: true }).click();
+  await chips.getByRole("radio", { name: "60根", exact: true }).click();
   await chips.getByText("样本：60根日K", { exact: true }).waitFor();
-  await chips.getByRole("button", { name: "250根", exact: true }).click();
+  await chips.getByRole("radio", { name: "250根", exact: true }).click();
   await chips.getByText("样本：250根日K", { exact: true }).waitFor();
   await chips.getByText("平均成本", { exact: true }).waitFor();
   await chips.getByText("70%成本区间", { exact: true }).waitFor();
@@ -455,16 +483,31 @@ try {
   await page.getByRole("button", { name: "日K", exact: true }).click();
   assert.match(await page.getByRole("button", { name: "MA250", exact: true }).textContent(), /年线/);
   await maLines([5, 10, 20, 120, 250]);
-  const markets = page.getByRole("group", { name: "全部市场", exact: true });
-  await markets.getByRole("button", { name: "全部市场", exact: true }).press("ArrowLeft");
+  const markets = page.getByRole("radiogroup", { name: "全部市场", exact: true });
+  const allMarkets = markets.getByRole("radio", { name: "全部市场", exact: true });
+  const hongKong = markets.getByRole("radio", { name: "港股", exact: true });
+  const from = await allMarkets.boundingBox(), to = await hongKong.boundingBox();
+  const y = from.y + from.height / 2;
+  await page.mouse.move(from.x + from.width / 2, y);
+  await page.mouse.down();
+  const thumb = markets.locator(".lg-tab-lens");
+  const before = await thumb.boundingBox();
+  await page.mouse.move(to.x + to.width / 2, y, { steps: 8 });
+  await page.waitForFunction(x => document.querySelector('.lg-segmented[data-lifted] .lg-tab-lens')?.getBoundingClientRect().left > x, before.x + from.width);
+  assert.equal(await allMarkets.getAttribute("aria-checked"), "true", "Dragging previews before committing");
+  await page.mouse.up();
   await waitRows(1);
-  const hk = markets.getByRole("button", { name: "港股", exact: true });
-  assert.equal(await hk.getAttribute("aria-pressed"), "true");
+  assert.equal(await hongKong.getAttribute("aria-checked"), "true", "Release chooses the destination once");
+  await allMarkets.click();
+  await markets.getByRole("radio", { name: "全部市场", exact: true }).press("ArrowLeft");
+  await waitRows(1);
+  const hk = markets.getByRole("radio", { name: "港股", exact: true });
+  assert.equal(await hk.getAttribute("aria-checked"), "true");
   assert.ok(await hk.evaluate((button) => button === document.activeElement));
   assert.equal(await page.locator(".watchlist-drag-handle").count(), 0);
   assert.equal(await page.getByRole("button", { name: "公司排序", exact: true }).count(), 0);
   await page.getByRole("tab", { name: "核心关注", exact: true }).click(); await waitRows(1);
-  await page.getByRole("button", { name: "全部市场", exact: true }).click(); await waitRows(2);
+  await page.getByRole("radio", { name: "全部市场", exact: true }).click(); await waitRows(2);
   await page.getByRole("textbox", { name: "筛选自选" }).fill("aapl 苹果"); await waitRows(1);
   assert.equal(calls.filter((call) => call.path.endsWith("/search")).length, 0);
   await page.getByRole("textbox", { name: "筛选自选" }).fill("");
@@ -532,7 +575,7 @@ try {
   await page.getByRole("button", { name: "VOL MA", exact: true }).click();
   await page.reload(); await waitRows(4);
   await chips.getByText("样本：250根日K", { exact: true }).waitFor();
-  assert.equal(await chips.getByRole("button", { name: "250根", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.equal(await chips.getByRole("radio", { name: "250根", exact: true }).getAttribute("aria-checked"), "true");
   for (const name of ["ATR(14)", "OBV", "ROC(12)", "VOL MA"]) assert.equal(await page.getByRole("button", { name, exact: true }).getAttribute("aria-pressed"), "true");
   await painted(".technical-native-chart canvas");
   await maLines([5, 10, 20, 120, 250]);
@@ -566,6 +609,7 @@ try {
   await mobile.addInitScript(installCanvasProbe);
   await mobile.route("**/*", route); page = await mobile.newPage(); page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin);
+  await checkTouchMarketFilter(mobile);
   await page.getByRole("slider", { name: "查看筹码价位", exact: true }).waitFor();
   await checkMobileMAs(mobile);
   await checkStackedIndicators(page);
@@ -620,11 +664,11 @@ try {
   await intraday.evaluate(el => el.scrollIntoView({ block: "center" }));
   const intradayBox = await intraday.boundingBox();
   const scrollSession = await mobile.newCDPSession(page);
-  try {
-    await swipe(scrollSession, intradayBox.x + intradayBox.width / 2, intradayBox.y + intradayBox.height / 2, 2, 90);
-    await page.waitForFunction(top => document.querySelector(".technical-intraday-panel canvas")
-      .getBoundingClientRect().top > top + 32, intradayBox.y);
-  } finally { await scrollSession.detach(); }
+  // 前面用鼠标悬停检查了读数。后面的滑动与横屏布局使用手机的触控输入。
+  await scrollSession.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  await swipe(scrollSession, intradayBox.x + intradayBox.width / 2, intradayBox.y + intradayBox.height / 2, 2, 90);
+  await page.waitForFunction(top => document.querySelector(".technical-intraday-panel canvas")
+    .getBoundingClientRect().top > top + 32, intradayBox.y);
   const sessionPicker = page.getByRole("combobox", { name: "交易时段" });
   await page.clock.setFixedTime(new Date((sessionOpen + 410 * 60) * 1000));
   assert.equal(await sessionPicker.inputValue(), "intraday");
@@ -679,7 +723,7 @@ try {
   await page.screenshot({ path: "/tmp/stocks-watchlist-editing-mobile.png" });
   await finishEdit();
   await page.screenshot({ path: "/tmp/stocks-watchlist-portrait.png", fullPage: true });
-  await page.getByRole("button", { name: "A股", exact: true }).click();
+  await page.getByRole("radio", { name: "A股", exact: true }).click();
   await page.getByRole("button", { name: "添加公司", exact: true }).click();
   const addDrawer = page.getByRole("dialog", { name: "添加公司" });
   const search = addDrawer.getByRole("textbox", { name: "搜索代码或名称" });
@@ -690,6 +734,7 @@ try {
   await addDrawer.getByText("600519.SH", { exact: true }).waitFor();
   await addDrawer.getByRole("button", { name: "添加", exact: true }).click();
   assert.ok(await addDrawer.getByRole("button", { name: "已添加", exact: true }).isDisabled());
+  await scrollSession.detach();
   assert.equal(items.find((item) => item.symbol === "600519.SH")?.name, "贵州茅台");
   assert.deepEqual(errors, []); assert.deepEqual(failures, []);
   console.log("PASS: group tabs and keyboard/mobile overflow, draft drag/sort, save on edit close, failure retry, persisted order/preferences, filtered-slot preservation; group CRUD, chart indicators, chips and capital-flow/rotation regressions.");

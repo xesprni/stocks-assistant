@@ -51,7 +51,7 @@ export function FinanceSection({
 
 export function InlineState({ children, icon }: { children: ReactNode; icon?: ReactNode }) {
   return (
-    <div className="flex min-h-12 items-center gap-2 rounded-md bg-muted/20 px-3 py-3 text-sm text-muted-foreground">
+    <div className="flex min-h-12 items-center gap-2 py-3 text-sm text-muted-foreground">
       {icon}
       <span>{children}</span>
     </div>

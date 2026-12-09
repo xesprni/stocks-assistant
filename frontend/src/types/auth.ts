@@ -82,6 +82,7 @@ export interface AuthTokenResponse {
 }
 
 export interface SetupStatusResponse {
+  app_glass_intensity?: number;
   browser_session?: boolean;
   setup_required: boolean;
 }

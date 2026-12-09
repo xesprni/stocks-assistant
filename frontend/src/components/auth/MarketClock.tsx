@@ -1,4 +1,5 @@
 import { memo, useEffect, useState } from "react";
+import { Glass } from "glisse";
 
 import { BrandMark } from "@/components/shell/BrandMark";
 import { useI18n } from "@/i18n/react";
@@ -40,9 +41,10 @@ export const MarketClock = memo(function MarketClock() {
   });
 
   return (
-    <aside aria-label={messages.auth.marketClock} className="market-clock">
+    <aside aria-label={messages.auth.marketClock} className="market-clock" data-theme="dark">
+      <div aria-hidden="true" className="clock-grid" data-glisse-backdrop="" />
       <div className="clock-brand"><BrandMark />Stocks Assistant</div>
-      <div aria-hidden="true" className="clock-face">
+      <Glass aria-hidden="true" className="clock-face">
         <div className="clock-reticle" />
         <div className="clock-ticks" />
         <span className="clock-hour clock-hour-north">00</span>
@@ -54,7 +56,7 @@ export const MarketClock = memo(function MarketClock() {
           <span className="clock-hand" data-city={key} key={key} style={{ transform: `rotate(${angle}deg)` }} />
         ))}
         <span className="clock-pin" />
-      </div>
+      </Glass>
       <dl className="clock-readings">
         {readings.map(({ key, clock, day }) => (
           <div data-city={key} key={key}>

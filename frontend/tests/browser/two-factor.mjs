@@ -75,6 +75,13 @@ await page.route("**/*", async (route) => {
 });
 
 const qrCode = page.getByRole("img", { name: "双重验证绑定二维码", exact: true });
+async function setTheme(dark) {
+  await page.evaluate((dark) => {
+    document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.documentElement.style.colorScheme = document.documentElement.dataset.theme;
+  }, dark);
+}
 async function assertSetupQrCode() {
   // 独立解码器读取渲染尺寸下的二维码像素，验证扫码结果包含完整绑定 URI。
   const pixels = await qrCode.evaluate(async (svg) => {
@@ -158,11 +165,11 @@ try {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     for (const dark of [false, true]) {
-      await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), dark);
+      await setTheme(dark);
       await page.screenshot({ path: `/tmp/stocks-2fa-login-${width}${dark ? "-dark" : ""}.png`, fullPage: true, animations: "disabled" });
     }
   }
-  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  await setTheme(false);
   // Delete a middle digit without shifting the others, then replace it. Five digits never submit.
   await otpDigits.nth(2).fill("");
   assert.deepEqual(await otpDigits.evaluateAll((inputs) => inputs.map((input) => input.value)), ["0", "0", "", "0", "0", "0"]);
@@ -223,12 +230,12 @@ try {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 900 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     for (const dark of [false, true]) {
-      await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), dark);
+      await setTheme(dark);
       await assertSetupQrCode();
       await page.screenshot({ path: `/tmp/stocks-2fa-setup-${width}${dark ? "-dark" : ""}.png`, fullPage: true, animations: "disabled" });
     }
   }
-  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  await setTheme(false);
   await otpDigits.first().fill("123456");
   await page.getByRole("button", { name: "验证并启用", exact: true }).click();
   await page.getByRole("heading", { name: "保存恢复码", exact: true }).waitFor();

@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
-import { LayoutGrid, X } from "lucide-react";
-
-import { Button } from "@/components/ui/button";
+import { Check, Menu, X } from "lucide-react";
+import { Button, Glass } from "glisse";
+import { getMessages, type AppLanguage } from "@/i18n";
 import { useHeaderPopover } from "@/hooks/useHeaderPopover";
 import { followInternalLink } from "@/lib/routes";
-import { cn } from "@/lib/utils";
 import type { Page } from "@/types/ui";
 
 export type AppNavItem = {
@@ -43,12 +42,10 @@ export function WorkspaceNavigation({ group, page, onNavigate }: {
 }
 
 function NavigationItem({
-  compact = false,
   currentPage,
   item,
   onNavigate,
 }: {
-  compact?: boolean;
   currentPage: Page | null;
   item: AppNavItem;
   onNavigate: (page: Page) => void;
@@ -57,16 +54,13 @@ function NavigationItem({
   return (
     <a
       aria-current={active ? "page" : undefined}
-      className={cn("app-navigation-item apple-pressable", compact && "app-navigation-item-compact")}
-      data-active={active ? "true" : "false"}
+      className="app-navigation-item"
       href={item.href}
       onClick={(event) => followInternalLink(event, () => onNavigate(item.id))}
     >
       <span className="app-navigation-icon" aria-hidden="true">{item.icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[0.8125rem] font-semibold leading-5">{item.label}</span>
-        {!compact ? <span className="block truncate text-[0.6875rem] leading-4 text-muted-foreground">{item.hint}</span> : null}
-      </span>
+      <span>{item.label}</span>
+      {active && <Check aria-hidden="true" className="app-navigation-check" />}
     </a>
   );
 }
@@ -76,12 +70,14 @@ export function AppNavigationPopover({
   currentPage,
   groups,
   label,
+  language,
   onNavigate,
 }: {
   closeLabel: string;
   currentPage: Page | null;
   groups: AppNavGroup[];
   label: string;
+  language: AppLanguage;
   onNavigate: (page: Page) => void;
 }) {
   const { open, rootRef, close, triggerProps, panelProps } = useHeaderPopover<HTMLElement>();
@@ -96,33 +92,30 @@ export function AppNavigationPopover({
       <Button
         {...triggerProps}
         aria-label={open ? closeLabel : label}
-        className="rounded-full"
+        className="app-navigation-trigger"
         disabled={groups.length === 0}
-        size="icon"
+        icon={<span aria-hidden="true" className="navigation-glyph"><Menu /><X /></span>}
+        size="lg"
         title={open ? closeLabel : label}
         type="button"
-        variant="ghost"
-      >
-        <span aria-hidden="true" className="navigation-glyph"><LayoutGrid /><X /></span>
-      </Button>
-      <nav
-        {...panelProps}
-        aria-label={label}
-        className="header-popover app-navigation-popover apple-material-thick absolute left-0 top-[calc(100%+0.55rem)] z-[1000] max-h-[min(74dvh,42rem)] w-[min(25rem,calc(100vw-1rem))] overflow-y-auto rounded-[1.25rem] border border-border/60 p-2 shadow-2xl"
-      >
-        <div className="space-y-3">
-          {groups.map((group) => (
-            <section aria-labelledby={`popover-nav-group-${group.id}`} key={group.id}>
-              <h2 className="app-navigation-group-label px-2" id={`popover-nav-group-${group.id}`}>{group.label}</h2>
-              <div className="mt-1 grid grid-cols-2 gap-1">
-                {group.items.map((item) => (
-                  <NavigationItem compact currentPage={currentPage} item={item} key={item.id} onNavigate={navigate} />
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-      </nav>
+      />
+      <div className="app-navigation-flyout" data-glisse-refraction={open ? undefined : "off"} data-state={panelProps["data-state"]}>
+        <Glass aria-hidden="true" className="app-navigation-material" variant="regular" />
+        <nav {...panelProps} aria-label={getMessages(language).shell.mainNavigation} className="app-navigation-popover">
+          <div className="app-navigation-groups">
+            {groups.map((group) => (
+              <section aria-labelledby={`popover-nav-group-${group.id}`} key={group.id}>
+                <h2 className="app-navigation-group-label" id={`popover-nav-group-${group.id}`}>{group.label}</h2>
+                <ul className="app-navigation-links">
+                  {group.items.map((item) => (
+                    <li key={item.id}><NavigationItem currentPage={currentPage} item={item} onNavigate={navigate} /></li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        </nav>
+      </div>
     </div>
   );
 }

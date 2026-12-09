@@ -1,5 +1,6 @@
 import type { AppConfig, ConfigDraft } from "@/types/app";
 import { normalizeThemeColor } from "@/lib/theme-color";
+import { DEFAULT_GLASS_INTENSITY } from "@/lib/glass-appearance";
 
 export const DEFAULT_LLM_MODEL = "gpt-5.4-mini";
 export const CODEX_DEFAULT_MODEL = "gpt-6.2-sol";
@@ -8,6 +9,7 @@ export function toDraft(config: AppConfig): ConfigDraft {
   return {
     ...config,
     app_theme_color: normalizeThemeColor(config.app_theme_color),
+    app_glass_intensity: config.app_glass_intensity ?? DEFAULT_GLASS_INTENSITY,
     llm_provider: config.llm_provider ?? "openai_compatible",
     llm_auth_mode: config.llm_auth_mode ?? "api_key",
     llm_codex_auth_file: config.llm_codex_auth_file ?? "",

@@ -39,6 +39,7 @@ export default {
     "lightNow": "亮色"
   },
   "hideMobileChromeLabel": "隐藏顶部栏",
+  "mainNavigation": "主导航",
   "navigationLabel": "打开导航",
   "closeNavigationLabel": "关闭导航",
   "avatarFormatError": "请使用 PNG、JPEG、WebP 或 GIF 图片",

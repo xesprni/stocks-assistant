@@ -86,6 +86,7 @@ export function SettingsAgent({
         </Field>
         <Field label={copy.toolChoice}>
           <ConfigSegmentedControl
+            label={copy.toolChoice}
             options={TOOL_CHOICE_OPTIONS.map((value) => ({ value, label: toolChoiceLabels[value] }))}
             value={draft.llm_tool_choice}
             onValueChange={(llm_tool_choice) => patchDraft({ llm_tool_choice })}

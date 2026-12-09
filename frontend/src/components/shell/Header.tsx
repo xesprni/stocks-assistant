@@ -6,6 +6,8 @@ import {
 import { BrandMark } from "@/components/shell/BrandMark";
 import { UserAvatarMenu } from "@/components/shell/UserAvatarMenu";
 import { Button } from "@/components/ui/button";
+import { Glass } from "glisse";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { AppLanguage } from "@/i18n";
 import { getMessages, i18n } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -19,7 +21,6 @@ import {
   Moon,
   Sun
 } from "lucide-react";
-import type { ReactNode } from "react";
 
 export function Header({
   isMobileVisible,
@@ -51,11 +52,8 @@ export function Header({
   user: AuthUser | null;
 }) {
   const themeLabels = getMessages(language).shell.themeLabels;
-  const themeOptions: Array<{ value: Theme; label: string; icon: ReactNode }> = [
-    { value: "system", label: themeLabels.system, icon: <Monitor /> },
-    { value: "dark", label: themeLabels.dark, icon: <Moon /> },
-    { value: "light", label: themeLabels.light, icon: <Sun /> },
-  ];
+  const themeIcons = { system: <Monitor />, dark: <Moon />, light: <Sun /> };
+  const themeOptions: Theme[] = ["system", "dark", "light"];
   const hideMobileChromeLabel = getMessages(language).shell.hideMobileChromeLabel;
   const navigationLabel = getMessages(language).shell.navigationLabel;
   const closeNavigationLabel = getMessages(language).shell.closeNavigationLabel;
@@ -64,22 +62,24 @@ export function Header({
   const primaryGroup = navigationGroups.find((group) => group.id === "primary");
   const primaryPage = primaryGroup?.items.some((item) => item.id === sectionPage);
   const nextTheme: Theme = theme === "system" ? "dark" : theme === "dark" ? "light" : "system";
-  const activeThemeIcon = theme === "system" ? <Monitor /> : theme === "dark" ? <Moon /> : <Sun />;
-  const nextThemeLabel = themeOptions.find((option) => option.value === nextTheme)?.label ?? nextTheme;
+  const activeThemeIcon = themeIcons[theme];
+  const nextThemeLabel = themeLabels[nextTheme];
 
   return (
     <header
       className={cn(
-        "panel app-header flex min-h-14 shrink-0 items-center justify-between gap-3 rounded-none border-x-0 border-t-0 px-2.5 py-2 shadow-none sm:px-4 lg:px-5",
+        "app-header flex min-h-14 shrink-0 items-center justify-between gap-2 sm:gap-3",
         !isMobileVisible && "mobile-header-hidden",
       )}
     >
+      <Glass aria-hidden="true" className="workspace-bar-glass" variant="regular" />
       <div className="flex min-w-0 items-center gap-2.5">
         <AppNavigationPopover
           closeLabel={closeNavigationLabel}
           currentPage={sectionPage}
           groups={navigationGroups}
           label={navigationLabel}
+          language={language}
           onNavigate={setPage}
         />
         <button
@@ -121,34 +121,20 @@ export function Header({
         >
           {activeThemeIcon}
         </Button>
-        <div
-          aria-label={`${themeLabels.current}${theme === "system" ? `${themeLabels.system} (${resolvedTheme === "dark" ? themeLabels.darkNow : themeLabels.lightNow})` : theme === "dark" ? themeLabels.dark : themeLabels.light}`}
-          className="theme-toggle hidden shrink-0 items-center rounded-full bg-[var(--segment-track)] p-0.5 sm:inline-flex"
-          role="group"
-        >
-          {themeOptions.map((option) => {
-            const active = theme === option.value;
-            const title =
-              option.value === "system"
-                ? `${themeLabels.system} (${resolvedTheme === "dark" ? themeLabels.darkNow : themeLabels.lightNow})`
-                : option.label;
-            return (
-              <button
-                aria-label={`${themeLabels.switchTo} ${title}`}
-                aria-pressed={active}
-                className={cn(
-                  "grid h-7 w-8 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&_svg]:size-3.5",
-                  active && "bg-[var(--segment-fill)] text-[color:var(--segment-ink)]",
-                )}
-                key={option.value}
-                onClick={() => onThemeChange(option.value)}
-                title={title}
-                type="button"
-              >
-                {option.icon}
-              </button>
-            );
-          })}
+        <div className="hidden shrink-0 sm:flex">
+          <SegmentedControl
+            label={`${themeLabels.current}${themeLabels[theme]}`}
+            className="theme-toggle"
+            options={themeOptions.map((value) => {
+              const label = themeLabels[value];
+              const title = value === "system"
+                ? `${label} (${resolvedTheme === "dark" ? themeLabels.darkNow : themeLabels.lightNow})`
+                : label;
+              return { value, label: "", icon: themeIcons[value], ariaLabel: `${themeLabels.switchTo} ${title}` };
+            })}
+            onValueChange={onThemeChange}
+            value={theme}
+          />
         </div>
         <UserAvatarMenu
           language={language}
