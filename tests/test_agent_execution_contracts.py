@@ -21,6 +21,7 @@ from app.core.agent.agent import Agent
 from app.core.agent.executor import AgentStreamExecutor
 from app.core.agent.models import LLMModel, LLMRequest
 from app.core.agent.run_resources import RunResources
+from app.core.agent.stream_state import StreamState
 from app.core.llm.client_pool import LLMClientPool
 from app.core.llm.errors import ProviderErrorKind, ProviderHTTPError, classify_provider_error
 from app.core.llm.provider import OpenAICompatibleProvider, OpenAIResponsesProvider
@@ -39,6 +40,23 @@ from app.schemas.tools import ToolExecuteRequest
 def executor_for(model, history=None, tools=None):
     agent = Agent("system", model=model, enable_skills=False, max_context_tokens=100_000)
     return AgentStreamExecutor(agent, model, "system", tools or [], messages=history)
+
+
+@pytest.mark.parametrize("arguments", ["[1]", "null", '"hello"', '{"prompt":"private text"'])
+def test_invalid_tool_arguments_emit_a_failure_without_executing_or_echoing_input(arguments):
+    state = StreamState(
+        tool_calls={0: {"name": "read_file", "id": "invalid", "arguments": arguments}}
+    )
+    tool = Mock(spec=BaseTool, name="unused")
+    tool.name = "read_file"
+    events = []
+    executor = AgentStreamExecutor(None, None, "", [tool], on_event=events.append)
+    result = executor._execute_tool(state.parsed_tool_calls()[0])
+    tool.execute_tool.assert_not_called()
+    assert result["status"] == "error" and "Failed to parse" in result["result"]
+    assert [event["type"] for event in events] == ["tool_execution_start", "tool_execution_end"]
+    assert events[-1]["data"]["result"] == result["result"]
+    assert "private text" not in str(events)
 
 
 @pytest.mark.parametrize(
@@ -453,7 +471,16 @@ def test_direct_tools_api_supplies_explicit_context_and_holds_resource_lease(mon
             assert context.memory_manager is memory
             assert context.settings is settings
             assert context.user_id == "user-1"
-            return ToolResult.success("done", ext_data={"sources": [{"id": "source"}]})
+            return ToolResult.success(
+                "done",
+                ext_data={
+                    "sources": [{"id": "source"}],
+                    "rendered_images": [
+                        {"artifact_id": "legacy"},
+                        {"artifact_id": "a" * 32, "files": {}, "height": 4, "width": 8},
+                    ],
+                },
+            )
 
     monkeypatch.setattr(tools_api, "get_effective_settings", lambda user_id: settings)
     monkeypatch.setattr(deps, "lease_memory_manager_for_user", lease)
@@ -468,4 +495,5 @@ def test_direct_tools_api_supplies_explicit_context_and_holds_resource_lease(mon
     )
     assert result.result == "done"
     assert result.sources == [{"id": "source"}]
+    assert [image.artifact_id for image in result.rendered_images] == ["a" * 32]
     assert events == ["acquire", "release"]

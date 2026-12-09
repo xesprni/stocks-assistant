@@ -33,6 +33,27 @@ test("stream projection is deterministic and never mutates its input", () => {
   assert.equal(next.trace[0].status, "running");
 });
 
+test("tool failures and cancellations remain visible even when the start frame is missing", () => {
+  const failure = { tool_name: "render_image", tool_call_id: "missing", status: "error", result: "Invalid dimensions", execution_time: 0 };
+  let state = reduce(initial(), "tool_execution_end", failure);
+  assert.equal(state.trace[0].status, "error");
+  assert.match(state.trace[0].label, /render_image failed/);
+  assert.match(state.trace[0].detail, /Invalid dimensions/);
+  state = reduce(state, "subagent_event", childEvent({ role: "reviewer", batch_id: "b", task_id: "t" }, "tool_execution_end", {
+    ...failure, status: "cancelled", result: "Tool execution cancelled",
+  }));
+  assert.equal(state.trace[1].status, "info");
+  assert.match(state.trace[1].label, /reviewer.*cancelled/);
+});
+
+test("an image-only final answer does not show the empty-answer placeholder", () => {
+  const id = "d".repeat(32);
+  const image = { artifact_id: id, width: 4, height: 4, files: { image: `artifacts/renderings/${id}/image.png` } };
+  const state = reduce(initial(), "agent_end", { rendered_images: [image], final_response: "" });
+  assert.equal(state.message.content, "");
+  assert.deepEqual(state.message.renderedImages, [image]);
+});
+
 test("messages, discarded deltas and final persistence metadata produce one completed assistant", () => {
   let state = reduce(initial(), "message_update", { delta: "Keep discard" });
   state = reduce(state, "message_reset", { discarded_content: " discard" });

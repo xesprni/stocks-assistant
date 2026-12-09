@@ -16,6 +16,8 @@ from app.core.tools.paths import resolve_workspace_path
 @contextmanager
 def new_image_artifact(workspace: Path) -> Iterator[tuple[Path, Path]]:
     """给制图和生图提供相同的私有产物路径；文件全部写完后一次发布。"""
+    if workspace.is_symlink() or workspace.parent.is_symlink():
+        raise ValueError("Invalid user workspace")
     for directory in (workspace / "artifacts", workspace / "artifacts/renderings"):
         if directory.is_symlink():
             raise ValueError(

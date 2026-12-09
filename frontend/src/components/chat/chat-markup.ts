@@ -1,0 +1,100 @@
+import type { Element, Root } from "hast";
+import { defaultUrlTransform, type UrlTransform } from "react-markdown";
+import rehypeRaw from "rehype-raw";
+import { defaultSchema, type Options as SanitizeSchema } from "rehype-sanitize";
+import type { Plugin } from "unified";
+import { SKIP, visit } from "unist-util-visit";
+import { renderedImageReference } from "@/lib/rendered-images";
+import type { RenderedImage } from "@/types/app";
+
+declare module "hast" {
+  interface ElementData {
+    chatArtifact?: RenderedImage;
+    imageAlt?: string;
+  }
+}
+
+export const chatHtmlSchema: SanitizeSchema = {
+  ...defaultSchema,
+  tagNames: [
+    ...(defaultSchema.tagNames ?? []).filter((name) => name !== "source" && name !== "picture"),
+    "article", "aside", "caption", "figcaption", "figure", "footer", "header", "main", "mark", "time",
+  ],
+  attributes: {
+    ...defaultSchema.attributes,
+    "*": ["id", "title", "lang", "dir"],
+    img: ["src", "alt"],
+    details: ["open"],
+    input: [...(defaultSchema.attributes?.input ?? []), "checked"],
+    ol: [...(defaultSchema.attributes?.ol ?? []), "start"],
+    td: ["align", "colSpan", "rowSpan"],
+    th: ["align", "colSpan", "rowSpan", "scope"],
+    time: ["dateTime"],
+  },
+  strip: ["head", "title", "style", "script", "iframe", "object", "embed", "template", "svg", "math", "form"],
+  protocols: { ...defaultSchema.protocols, src: ["http", "https", "data"] },
+};
+
+export const chatUrlTransform: UrlTransform = (url, key, node) => {
+  if (node.tagName === "img" && key === "src" && /^data:/i.test(url)) {
+    return /^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z\d+/]+={0,2}$/i.test(url) ? url : undefined;
+  }
+  return defaultUrlTransform(url) || undefined;
+};
+
+export function fencedCode(node?: Element) {
+  const code = node?.children.length === 1 ? node.children[0] : undefined;
+  if (code?.type !== "element" || code.tagName !== "code") return;
+  const classes = code.properties.className;
+  const language = Array.isArray(classes) && classes.find((item) => String(item).startsWith("language-"));
+  const text = code.children[0];
+  if (language && code.children.length === 1 && text.type === "text") {
+    return { language: String(language).slice("language-".length).toLowerCase(), source: text.value.replace(/\n$/, "") };
+  }
+}
+
+const parseHtml = rehypeRaw();
+
+export const previewHtmlFences: Plugin<[string], Root> = (sourceLabel) => (tree, file) => {
+  visit(tree, "element", (node) => {
+    if (node.tagName !== "pre") return;
+    const code = fencedCode(node);
+    if (code?.language !== "html") return;
+    // 每个示例独立解析，未闭合的标签不会吞掉源码或后续消息正文。
+    const fragment = parseHtml({ type: "root", children: [{ type: "raw", value: code.source }] }, file);
+    const source = { ...node };
+    node.tagName = "section";
+    node.children = [
+      ...fragment.children.filter((child) => child.type !== "doctype"),
+      { type: "element", tagName: "details", properties: {}, children: [
+        { type: "element", tagName: "summary", properties: {}, children: [{ type: "text", value: sourceLabel }] },
+        source,
+      ] },
+    ];
+    return SKIP;
+  });
+};
+
+export const placeImageArtifacts: Plugin<[RenderedImage[]], Root> = (images) => (tree) => {
+  if (!images.length) return;
+  const remaining = new Map(images.map((image) => [image.artifact_id, image]));
+  visit(tree, "element", (node) => {
+    const onlyChild = node.tagName === "p" && node.children.length === 1 ? node.children[0] : undefined;
+    const img = onlyChild?.type === "element" ? onlyChild : node;
+    if (img.tagName !== "img") return;
+    const reference = renderedImageReference(img.properties.src);
+    if (reference?.filename !== "image.png") return;
+    const artifact = remaining.get(reference.artifactId);
+    if (!artifact) return;
+    remaining.delete(reference.artifactId);
+    if (onlyChild === img) {
+      node.tagName = "figure";
+      node.children = [];
+      node.data = { chatArtifact: artifact, imageAlt: String(img.properties.alt || "") };
+    }
+  });
+  // 正文未引用的产物也要立即显示。标记只在过滤后的语法树上生成。
+  tree.children.unshift(...Array.from(remaining.values(), (chatArtifact): Element => ({
+    type: "element", tagName: "figure", properties: {}, data: { chatArtifact }, children: [],
+  })));
+};

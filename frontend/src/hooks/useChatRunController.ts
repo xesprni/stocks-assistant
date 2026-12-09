@@ -230,7 +230,7 @@ export function useChatRunController({ chatHistory, language, productAnalyticsEn
       if (!view.sawAgentEnd) {
         view.trace = view.trace.map((item) => (item.status === "running" ? { ...item, status: "done" } : item));
         updateAssistant({
-          content: view.streamedContent || ui.chat.empty,
+          content: view.streamedContent || (view.renderedImages.length ? "" : ui.chat.empty),
           pending: false,
           status: ui.chat.complete,
           trace: view.trace,

@@ -53,17 +53,16 @@ class StreamState:
             call = self.tool_calls[index]
             tool_id = call.get("id") or f"call_{uuid4().hex[:24]}"
             arguments_text = call.get("arguments") or ""
+            parsed: dict[str, Any] = {"id": tool_id, "name": call["name"], "arguments": {}}
             try:
                 arguments = json.loads(arguments_text) if arguments_text else {}
-            except json.JSONDecodeError:
-                result.append(
-                    {
-                        "id": tool_id,
-                        "name": call["name"],
-                        "arguments": {},
-                        "_parse_error": f"Invalid JSON in tool arguments: {arguments_text[:200]}...",
-                    }
-                )
+            except json.JSONDecodeError as exc:
+                # 错误位置足够指导模型重试，原始参数可能包含凭据或内嵌图片。
+                parsed["_parse_error"] = f"Invalid JSON at line {exc.lineno}, column {exc.colno}"
             else:
-                result.append({"id": tool_id, "name": call["name"], "arguments": arguments})
+                if isinstance(arguments, dict):
+                    parsed["arguments"] = arguments
+                else:
+                    parsed["_parse_error"] = "Tool arguments must be a JSON object"
+            result.append(parsed)
         return result

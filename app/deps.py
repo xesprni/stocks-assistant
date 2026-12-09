@@ -16,14 +16,11 @@ from threading import Event, Lock, RLock
 from typing import Any
 from weakref import finalize
 
-from pydantic import ValidationError
-
 from app.config import Settings, get_effective_settings, get_settings
 from app.constants.configuration import (
     _LLM_PROVIDER_CACHE_TTL as _LLM_PROVIDER_CACHE_TTL,
 )
 from app.core.configuration.resources import ManagedResource
-from app.schemas.image_models import ImageArtifact
 from app.schemas.scheduler import ScheduledAgentOutput
 
 
@@ -469,17 +466,13 @@ def _run_scheduled_agent(
 ) -> str | ScheduledAgentOutput:
     """通过共享工厂执行一次不携带聊天历史的调度任务。"""
     from app.core.agent.factory import create_agent
+    from app.core.tools.result_metadata import parse_image_artifacts
 
     options = {"cancel_event": cancel_event} if cancel_event is not None else {}
     agent = create_agent(user_id)
     text = agent.run_stream(user_message=prompt, clear_history=True, **options)
     # 使用执行器收集的结构化产物，长回复被截成预览或子 Agent 省略路径也可下载。
-    images = []
-    for item in getattr(agent, "last_rendered_images", []):
-        try:
-            images.append(ImageArtifact.model_validate(item))
-        except ValidationError:
-            continue
+    images = parse_image_artifacts(getattr(agent, "last_rendered_images", []))
     return ScheduledAgentOutput(text=text, rendered_images=images) if images else text
 
 

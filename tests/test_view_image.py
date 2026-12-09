@@ -197,7 +197,8 @@ def test_omitting_images_does_not_mutate_active_llm_input():
     assert "view_image again" in json.dumps(redacted)
 
 
-def test_render_artifact_references_are_persisted_and_reloaded(tmp_path, monkeypatch):
+@pytest.mark.parametrize("answer", ["done", ""])
+def test_render_artifact_references_are_persisted_and_reloaded(tmp_path, monkeypatch, answer):
     from app.api import agent as api
     from app.core.session.store import ChatSessionStore
     from app.schemas import ChatRequest
@@ -213,7 +214,7 @@ def test_render_artifact_references_are_persisted_and_reloaded(tmp_path, monkeyp
         }
     ]
     monkeypatch.setattr(api, "get_session_store", lambda: store)
-    api._persist_exchange(session["id"], "draw", "done", True, rendered_images=artifacts)
+    api._persist_exchange(session["id"], "draw", answer, True, rendered_images=artifacts)
     history = to_payload(store.get_messages(session["id"]))
     assert history[-1]["metadata"]["rendered_images"] == artifacts
     monkeypatch.setattr(api, "_build_agent", lambda user_id: SimpleNamespace(messages=[]))

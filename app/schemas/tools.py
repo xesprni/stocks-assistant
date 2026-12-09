@@ -5,6 +5,7 @@ from typing import Any
 from pydantic import Field
 
 from app.schemas.base import AppModel as BaseModel
+from app.schemas.image_models import ImageArtifact
 
 
 class ToolInfo(BaseModel):
@@ -38,4 +39,5 @@ class ToolExecuteResponse(BaseModel):
     result: Any  # 执行结果
     evidence: list[dict[str, Any]] = Field(default_factory=list)
     sources: list[dict[str, Any]] = Field(default_factory=list)
+    rendered_images: list[ImageArtifact] = Field(default_factory=list)
     execution_time: float = 0.0  # 执行耗时（秒）

@@ -28,13 +28,13 @@ class ToolResult:
         self.ext_data = ext_data
 
     @staticmethod
-    def success(result, ext_data: Any = None):
+    def success(result: Any, ext_data: Any = None) -> "ToolResult":
         return ToolResult(
             status="success", result=to_payload(result), ext_data=to_payload(ext_data)
         )
 
     @staticmethod
-    def fail(result, ext_data: Any = None):
+    def fail(result: Any, ext_data: Any = None) -> "ToolResult":
         return ToolResult(status="error", result=to_payload(result), ext_data=to_payload(ext_data))
 
 

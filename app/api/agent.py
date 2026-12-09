@@ -132,16 +132,18 @@ def _init_agent(request: ChatRequest, history_messages: list[ChatSessionMessage]
     agent = _build_agent(request.user_id)
     for msg in history_messages:
         role = msg.role
+        if role not in ("user", "assistant"):
+            continue
         content = msg.content
-        if role in ("user", "assistant") and content:
-            rendered_images = (msg.metadata or {}).get("rendered_images")
-            if rendered_images:
-                # 历史仅注入产物引用；需要再次看图时由模型显式调用 view_image。
-                content += (
-                    "\n\n[Rendered image artifacts: "
-                    + json.dumps(rendered_images, ensure_ascii=False)
-                    + "]"
-                )
+        rendered_images = (msg.metadata or {}).get("rendered_images")
+        if rendered_images:
+            # 纯图片回复也保留引用，后续对话可通过 view_image 再次检查。
+            content += (
+                "\n\n[Rendered image artifacts: "
+                + json.dumps(rendered_images, ensure_ascii=False)
+                + "]"
+            )
+        if content:
             agent.messages.append(_agent_message(role, content))
     return agent
 

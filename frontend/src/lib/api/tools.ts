@@ -8,6 +8,8 @@ export function listTools() {
   return request<ToolListResponse>("/api/v1/tools");
 }
 
-export function getRenderedImage(artifactId: string, filename: RenderedImageFile, signal?: AbortSignal) {
-  return request<Blob>(`/api/v1/tools/render-image/${encodeURIComponent(artifactId)}/${encodeURIComponent(filename)}`, { signal }, "blob");
+export async function getRenderedImage(artifactId: string, filename: RenderedImageFile, signal?: AbortSignal) {
+  const blob = await request<Blob>(`/api/v1/tools/render-image/${encodeURIComponent(artifactId)}/${encodeURIComponent(filename)}`, { signal }, "blob");
+  if (blob.type.split(";")[0] !== "image/png") throw new Error("Expected a PNG image");
+  return blob;
 }

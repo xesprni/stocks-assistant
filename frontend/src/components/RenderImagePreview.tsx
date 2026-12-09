@@ -1,45 +1,16 @@
 import { Download, ExternalLink, Loader2, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useRenderedImageUrl } from "@/hooks/useRenderedImageUrl";
 import { i18n, type AppLanguage } from "@/i18n";
-import { getRenderedImage } from "@/lib/api";
 import type { RenderedImage, RenderedImageFile } from "@/types/app";
 
-function useImageUrl(artifactId: string, filename: RenderedImageFile | null) {
-  const [attempt, setAttempt] = useState(0);
-  const key = `${artifactId}:${filename}:${attempt}`;
-  const [state, setState] = useState({ key: "", url: "", error: "" });
-  useEffect(() => {
-    if (!filename) return;
-    const controller = new AbortController();
-    let objectUrl = "";
-    void getRenderedImage(artifactId, filename, controller.signal).then((blob) => {
-      if (controller.signal.aborted) return;
-      objectUrl = URL.createObjectURL(blob);
-      setState({ key, url: objectUrl, error: "" });
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) {
-        setState({ key, url: "", error: error instanceof Error ? error.message : "Request failed" });
-      }
-    });
-    return () => {
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [artifactId, filename, key]);
-  return {
-    url: state.key === key ? state.url : "",
-    error: state.key === key ? state.error : "",
-    retry: () => setAttempt((value) => value + 1),
-  };
-}
-
-export function RenderImagePreview({ artifact, language }: { artifact: RenderedImage; language: AppLanguage }) {
+export function RenderImagePreview({ artifact, language, alt }: { artifact: RenderedImage; language: AppLanguage; alt?: string }) {
   const text = i18n[language].chat;
   const [selected, setSelected] = useState<RenderedImageFile>("image.png");
-  const original = useImageUrl(artifact.artifact_id, "image.png");
-  const inspection = useImageUrl(artifact.artifact_id, selected === "image.png" ? null : selected);
+  const original = useRenderedImageUrl(artifact.artifact_id, "image.png");
+  const inspection = useRenderedImageUrl(artifact.artifact_id, selected === "image.png" ? null : selected);
   const preview = selected === "image.png" ? original : inspection;
   const options = [
     { key: "image", file: "image.png", label: text.imageFull },
@@ -80,7 +51,7 @@ export function RenderImagePreview({ artifact, language }: { artifact: RenderedI
         </div>
       ) : preview.url ? (
         <a className="block rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={preview.url} rel="noreferrer" target="_blank" title={text.imageOpen}>
-          <img alt={`${text.renderedImage} · ${currentLabel}`} className="mx-auto max-h-[480px] max-w-full rounded-lg object-contain" src={preview.url} />
+          <img alt={`${alt || text.renderedImage} · ${currentLabel}`} className="mx-auto max-h-[480px] max-w-full rounded-lg object-contain" src={preview.url} />
           <span className="flex items-center justify-center gap-1 py-2 text-xs text-muted-foreground"><ExternalLink className="size-3" />{text.imageOpen}</span>
         </a>
       ) : (

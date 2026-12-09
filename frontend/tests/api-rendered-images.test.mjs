@@ -41,6 +41,12 @@ test("missing PNGs report the API error without trying to decode JSON as an imag
   await assert.rejects(api.getRenderedImage("b".repeat(32), "top.png"), /Rendered image not found/);
 });
 
+test("a successful HTML fallback is never opened as an image blob", async (t) => {
+  const api = await loadApi();
+  t.mock.method(globalThis, "fetch", async () => new Response("<p>Sign in</p>", { headers: { "Content-Type": "text/html" } }));
+  await assert.rejects(api.getRenderedImage("b".repeat(32), "image.png"), /PNG/);
+});
+
 test("saved conversation metadata restores image previews", async (t) => {
   const api = await loadApi();
   const id = "c".repeat(32);

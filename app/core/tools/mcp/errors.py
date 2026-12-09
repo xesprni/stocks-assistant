@@ -86,7 +86,13 @@ class MCPErrorFormatterMixin:
             if texts:
                 parts.append("\n".join(texts))
             else:
-                content = [getattr(c, "model_dump", lambda c=c: str(c))() for c in content_items]
+                # 失败响应也可能只有图片，错误摘要只记录格式，避免回显编码后的图片。
+                content = [
+                    {"type": "image", "mimeType": c.mimeType}
+                    if getattr(c, "type", None) == "image"
+                    else getattr(c, "model_dump", lambda c=c: str(c))()
+                    for c in content_items
+                ]
                 detail = self._format_error_detail(content)
                 if detail:
                     parts.append(detail)

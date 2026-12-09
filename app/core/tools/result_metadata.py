@@ -7,12 +7,26 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
+from pydantic import ValidationError
+
 from app.constants.tools import (
     ARTIFACT_FIELDS as ARTIFACT_FIELDS,
 )
 from app.constants.tools import (
     METADATA_GROUPS as METADATA_GROUPS,
 )
+from app.schemas.image_models import ImageArtifact
+
+
+def parse_image_artifacts(items: Iterable[object]) -> list[ImageArtifact]:
+    """扩展工具可返回旧版元数据；只把可预览的引用写入具名 API 模型。"""
+    images = []
+    for item in items:
+        try:
+            images.append(ImageArtifact.model_validate(item))
+        except ValidationError:
+            continue
+    return images
 
 
 def unique_metadata_items(values: Iterable[Mapping[str, Any]], group: str) -> list[dict[str, Any]]:

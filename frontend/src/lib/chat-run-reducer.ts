@@ -120,19 +120,22 @@ export function chatRunReducer(previous: ChatRunState, action: {
       addTrace(makeTrace(`${titlePrefix}${ui.chat.callTool} ${toolName}`, "running", summarizeToolArguments(toolData?.arguments), `${owner?.prefix ?? ""}${rawId || nextId()}`));
       return;
     }
-    const status = getStreamText(toolData, "status") === "success" ? "done" : "error";
+    const outcome = getStreamText(toolData, "status");
+    const status = subagentTraceStatus(outcome);
     const seconds = getStreamNumber(toolData, "execution_time");
-    const detail = seconds == null ? undefined : `${seconds.toFixed(2)}s`;
+    const reason = status === "error" ? compactStreamText(getStreamText(toolData, "result")) : "";
+    const detail = [reason, seconds == null ? "" : `${seconds.toFixed(2)}s`].filter(Boolean).join(" · ");
     collectImages(toolData?.rendered_images);
     if (!Array.isArray(toolData?.rendered_images) && toolName === "render_image" && status === "done") {
       const artifact = parseRenderedImage(toolData?.result);
       if (artifact) renderedImages = parseRenderedImages([...renderedImages, artifact]);
     }
-    const label = `${titlePrefix}${formatTemplate(ui.chat.toolDone, { tool: toolName })}`;
-    if (rawId) updateTrace(`${owner?.prefix ?? ""}${rawId}`, { label, status, detail });
-    else if (!owner) addTrace(makeTrace(label, status, detail));
+    const template = status === "done" ? ui.chat.toolDone : outcome === "cancelled" ? ui.chat.toolCancelled : ui.chat.toolFailed;
+    const label = `${titlePrefix}${formatTemplate(template, { tool: toolName })}`;
+    const id = `${owner?.prefix ?? ""}${rawId || nextId()}`;
+    trace = upsertSubagentTrace(trace, makeTrace(label, status, detail || undefined, id));
     currentStatus = owner ? `${owner.label} ${ui.chat.subToolReturned}`
-      : status === "done" ? ui.chat.toolDoneContinue : ui.chat.toolFailedContinue;
+      : outcome === "cancelled" ? label : status === "done" ? ui.chat.toolDoneContinue : ui.chat.toolFailedContinue;
     commitStreamState();
   };
   const project = () => {
@@ -322,7 +325,7 @@ export function chatRunReducer(previous: ChatRunState, action: {
       const sources = Array.isArray(data?.sources)
         ? data.sources.filter((item): item is NonNullable<ChatMessage["sources"]>[number] => Boolean(item && typeof item === "object" && "id" in item))
         : [];
-      streamedContent = finalResponse || streamedContent || ui.chat.empty;
+      streamedContent = finalResponse || streamedContent || (renderedImages.length ? "" : ui.chat.empty);
       currentStatus = ui.chat.complete;
       trace = trace.map((item) => (item.status === "running" ? { ...item, status: "done" } : item));
       updateAssistant({

@@ -2,6 +2,7 @@
 // Every request uses fixtures. No real account, backend or external service is contacted.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { checkRichChat } from "./chat-rich-content.mjs";
 import { checkImageModels } from "./image-models.mjs";
 import { checkIndicatorSettings } from "./indicator-settings.mjs";
 import { checkLandscapeControls } from "./landscape-controls.mjs";
@@ -646,6 +647,7 @@ try {
     console.log("PASS WebKit desktop and iPhone Retina charts, rotation, keyboard viewport, safe areas and navigation");
   } else {
     await checkChatHistoryPages();
+    await checkRichChat(page, { origin, session });
     await checkWorkspace();
     await checkInterruptedLogout();
   }

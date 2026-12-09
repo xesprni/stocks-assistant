@@ -15,7 +15,7 @@ from app.core.security import CurrentUser, require_permissions, user_workspace_d
 from app.core.tools.call_context import ToolCallContext
 from app.core.tools.permissions import is_tool_allowed_for_agent, mcp_server_name_from_tool
 from app.core.tools.render_artifacts import rendered_image_path
-from app.core.tools.result_metadata import normalize_tool_metadata
+from app.core.tools.result_metadata import normalize_tool_metadata, parse_image_artifacts
 from app.core.tools.tool_manager import ToolManager
 from app.deps import get_mcp_manager_for_user, get_memory_manager_for_user
 from app.schemas.tools import ToolExecuteRequest, ToolExecuteResponse, ToolListResponse
@@ -133,5 +133,6 @@ def execute_tool(
             result=result.result,
             evidence=metadata["evidence"],
             sources=metadata["sources"],
+            rendered_images=parse_image_artifacts(metadata["rendered_images"]),
             execution_time=execution_time,
         )

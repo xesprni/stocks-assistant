@@ -91,6 +91,7 @@ files = [
     "app/core/llm/message_codec.py",
     "app/core/llm/model_defaults.py",
     "app/core/tools/builtin_registry.py",
+    "app/core/tools/mcp/image_result.py",
     "app/core/tools/paths.py",
     "app/core/tools/process_sandbox.py",
     "app/core/tools/render_artifacts.py",

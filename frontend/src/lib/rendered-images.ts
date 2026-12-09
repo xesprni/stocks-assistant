@@ -1,4 +1,10 @@
-import type { RenderedImage } from "@/types/app";
+import type { RenderedImage, RenderedImageFile } from "@/types/app";
+
+export function renderedImageReference(url: unknown) {
+  if (typeof url !== "string") return null;
+  const match = /^(?:(?:\.\/|\/)?artifacts\/renderings\/|\/api\/v1\/tools\/render-image\/)([0-9a-f]{32})\/((?:image|top|middle|bottom|mobile)\.png)$/.exec(url);
+  return match ? { artifactId: match[1], filename: match[2] as RenderedImageFile } : null;
+}
 
 export function parseRenderedImage(value: unknown): RenderedImage | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;

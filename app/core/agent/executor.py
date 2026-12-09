@@ -753,24 +753,6 @@ class AgentStreamExecutor:
         tool_id = tool_call["id"]
         arguments = tool_call["arguments"]
 
-        if "_parse_error" in tool_call:
-            parse_error = tool_call["_parse_error"]
-            logger.error("Skipping tool due to parse error: %s", parse_error)
-            result = {
-                "status": "error",
-                "result": f"Failed to parse tool arguments. {parse_error}",
-                "execution_time": 0,
-            }
-            return result
-
-        should_stop, stop_reason, is_critical = self._check_consecutive_failures(
-            tool_name, arguments
-        )
-        if should_stop:
-            if is_critical:
-                return {"status": "critical_error", "result": stop_reason, "execution_time": 0}
-            return {"status": "error", "result": stop_reason, "execution_time": 0}
-
         self._emit_event(
             "tool_execution_start",
             {
@@ -779,6 +761,25 @@ class AgentStreamExecutor:
                 "arguments": arguments,
             },
         )
+
+        # 预检拒绝也发布成对事件，便于聊天和追踪解释这次调用为何跳过。
+        if "_parse_error" in tool_call:
+            stop_reason = f"Failed to parse tool arguments. {tool_call['_parse_error']}"
+            should_stop, is_critical = True, False
+        else:
+            should_stop, stop_reason, is_critical = self._check_consecutive_failures(
+                tool_name, arguments
+            )
+        if should_stop:
+            rejected = {
+                "status": "critical_error" if is_critical else "error",
+                "result": stop_reason,
+                "execution_time": 0,
+            }
+            self._emit_event(
+                "tool_execution_end", {"tool_call_id": tool_id, "tool_name": tool_name, **rejected}
+            )
+            return rejected
 
         try:
             tool = self.tools.get(tool_name)

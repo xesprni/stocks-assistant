@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from mcp.types import CallToolResult, ImageContent
+
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.call_context import AgentCancelledError, CancellationSignal, ToolCallContext
 from app.core.tools.mcp.config import (
@@ -26,6 +28,7 @@ from app.core.tools.mcp.config import (
     normalize_transport,
 )
 from app.core.tools.mcp.errors import MCPErrorFormatterMixin
+from app.core.tools.mcp.image_result import mcp_image_result
 from app.core.tools.mcp.oauth import MCPOAuthMixin
 from app.core.tools.mcp.token_store import MCPTokenStore
 from app.core.tools.process_sandbox import sandboxed_argv
@@ -76,6 +79,11 @@ class MCPToolAdapter(BaseTool):
                 result = self._manager.call_tool_sync(
                     self.server_name, self.tool_name, params, cancel_event=context.cancel_event
                 )
+            if isinstance(result, CallToolResult):
+                # 解码在调用线程完成，避免阻塞所有 MCP 连接共用的事件循环。
+                return mcp_image_result(
+                    result, self._manager.workspace_dir, context.raise_if_cancelled
+                )
             return ToolResult.success(result)
         except AgentCancelledError:
             raise
@@ -111,7 +119,7 @@ class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
         # 持久化令牌存储（传入 workspace_dir 时启用）
         self._token_store = MCPTokenStore(workspace_dir, user_id=user_id) if workspace_dir else None
         self.user_id = user_id
-        self._workspace_dir = Path(workspace_dir).expanduser().resolve() if workspace_dir else None
+        self.workspace_dir = Path(workspace_dir).expanduser() if workspace_dir else None
         # 已发现工具映射：工具全名 -> MCPToolAdapter
         self.tools: dict[str, MCPToolAdapter] = {}
         # 已建立的客户端会话：服务器名 -> ClientSession
@@ -551,11 +559,13 @@ class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
             # 本地进程标准输入输出连接
             from mcp.client.stdio import StdioServerParameters, stdio_client
 
-            if self._workspace_dir is None:
+            if self.workspace_dir is None:
                 raise ValueError("Local MCP servers require a workspace")
             # 给每个已批准的本地服务单独的数据目录，避免挂载应用数据库、密钥或其他用户文件。
             server_dir = (
-                self._workspace_dir / ".mcp-work" / hashlib.sha256(server_name.encode()).hexdigest()
+                self.workspace_dir.resolve()
+                / ".mcp-work"
+                / hashlib.sha256(server_name.encode()).hexdigest()
             )
             server_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             if server_dir.resolve() != server_dir:
@@ -688,10 +698,16 @@ class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
                 f"MCP tool '{tool_name}' on server '{server_name}' returned an error: {detail}"
             )
         if hasattr(result, "content"):
+            if isinstance(result, CallToolResult) and any(
+                isinstance(item, ImageContent) for item in result.content
+            ):
+                return result
             # 提取所有文本内容
             texts = [c.text for c in result.content if hasattr(c, "text")]
             if texts:
                 return "\n".join(texts)
+            if not result.content and getattr(result, "structuredContent", None) is not None:
+                return result.structuredContent
             # 无文本时保留结构化内容列表。
             return [getattr(c, "model_dump", lambda c=c: str(c))() for c in result.content]
         if hasattr(result, "model_dump"):

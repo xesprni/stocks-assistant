@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.constants.agent import (
     _CHILD_POLICY as _CHILD_POLICY,
 )
+from app.constants.agent import DELEGATION_POLL_SECONDS
 from app.core.agent.agent import Agent
 from app.core.agent.delegation_graph import validate_task_graph
 from app.core.agent.delegation_results import compact_batch_results
@@ -222,6 +223,12 @@ class SubAgentRunner:
                             ),
                         )
 
+                # 没有本批在途任务时直接等待共享名额；释放通知能在排队期限内唤醒调度。
+                slot_wait = (
+                    min(DELEGATION_POLL_SECONDS, max(0.0, deadline - time.monotonic()))
+                    if not running
+                    else 0.0
+                )
                 for task in list(pending.values()):
                     failed = [
                         dependency
@@ -240,7 +247,9 @@ class SubAgentRunner:
                     # 任一前置任务失败即可跳过；无须等待同组中耗时的独立任务。
                     if not all(dependency in results for dependency in task.depends_on):
                         continue
-                    if not self.runtime.slots.acquire(blocking=False):
+                    acquired = self.runtime.slots.acquire(timeout=slot_wait)
+                    slot_wait = 0.0  # 每轮最多等待一次，及时复核父任务的取消信号。
+                    if not acquired:
                         continue
                     if self.cancel_event is not None and self.cancel_event.is_set():
                         self.runtime.slots.release()
@@ -276,13 +285,9 @@ class SubAgentRunner:
                         self.runtime.slots.release()
                         raise
 
-                if pending or running:
-                    futures = [live.future for live in running.values() if live.future is not None]
-                    if futures:
-                        wait(futures, timeout=0.025, return_when=FIRST_COMPLETED)
-                    else:
-                        # 没有可等待的本批 future 时，避免共享许可被占用导致忙轮询。
-                        threading.Event().wait(0.025)
+                futures = [live.future for live in running.values() if live.future is not None]
+                if futures:
+                    wait(futures, timeout=DELEGATION_POLL_SECONDS, return_when=FIRST_COMPLETED)
         finally:
             for live in running.values():
                 live.closed.set()
