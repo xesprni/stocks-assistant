@@ -56,6 +56,7 @@ const routeFixture = async (route) => {
   const request = route.request(), url = new URL(request.url()), path = url.pathname;
   const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
   if (url.origin !== origin) { failures.push(request.url()); return route.abort(); }
+  if (url.protocol === "blob:") return route.continue();
   if (path === "/fixture-authorize") {
     return route.fulfill({ contentType: "text/html", body: '<a href="/callback?code=fixture-code&amp;state=fixture-state">Authorize fixture account</a>' });
   }
@@ -687,6 +688,8 @@ try {
   await checkMarketTurnover(browser, { origin, routeFixture });
   await checkWatchlistDetail(browser, { origin, routeFixture });
   await checkMarketTemperature(browser, { origin, routeFixture });
+  if (!useWebKit) await checkChatHistoryPages();
+  await checkRichChat(page, { origin, session });
   if (useWebKit) {
     await page.goto(`${origin}/settings`);
     await page.getByRole("tab", { name: "数据源", exact: true }).click();
@@ -711,8 +714,6 @@ try {
     assert.deepEqual(errors, []);
     console.log("PASS WebKit desktop and iPhone Retina charts, rotation, keyboard viewport, safe areas and navigation");
   } else {
-    await checkChatHistoryPages();
-    await checkRichChat(page, { origin, session });
     await checkWorkspace();
     await checkInterruptedLogout();
   }

@@ -223,6 +223,13 @@ async function checkTouchMarketFilter(mobile) {
       for (let step = 1; step <= 8; step++) {
         await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * step / 8, y }] });
       }
+      await page.waitForFunction(target => {
+        const lens = target.closest('[role="radiogroup"]').querySelector(".lg-tab-lens").getBoundingClientRect();
+        const slot = target.getBoundingClientRect();
+        return Math.abs((lens.left + lens.width / 2) - (slot.left + slot.width / 2)) < slot.width / 2;
+      }, await hk.elementHandle());
+      assert.equal(await markets.locator('.lg-tab-labels[role="none"]').evaluate(el => getComputedStyle(el).maskImage),
+        "none", "Touch dragging must keep the original labels visible without a per-frame lens mask");
       assert.ok(await all.isChecked(), "Touch movement previews without changing the filter");
       await cdp.send("Input.dispatchTouchEvent", { type: end, touchPoints: [] });
       await waitRows(end === "touchCancel" ? 4 : 1);

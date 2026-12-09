@@ -41,6 +41,7 @@ export default {
   "imageMobile": "Mobile preview",
   "imageInspections": "Layout inspection views",
   "imageDownload": "Download original",
+  "imagePreview": "Preview image",
   "imageOpen": "Open image to inspect at full size",
   "imageLoading": "Loading image...",
   "imageLoadFailed": "Image could not be loaded",

@@ -1,4 +1,4 @@
-import type { Element, Root } from "hast";
+import type { Element, ElementContent, Root } from "hast";
 import { defaultUrlTransform, type UrlTransform } from "react-markdown";
 import rehypeRaw from "rehype-raw";
 import { defaultSchema, type Options as SanitizeSchema } from "rehype-sanitize";
@@ -40,6 +40,34 @@ export const chatUrlTransform: UrlTransform = (url, key, node) => {
     return /^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z\d+/]+={0,2}$/i.test(url) ? url : undefined;
   }
   return defaultUrlTransform(url) || undefined;
+};
+
+function containsImage(child: ElementContent): boolean {
+  return child.type === "element" && (child.tagName === "img" || child.children.some(containsImage));
+}
+
+export const separateImageLinks: Plugin<[], Root> = () => (tree) => {
+  visit(tree, "element", (node, position, parent) => {
+    if (node.tagName !== "a" || !parent || position === undefined) return;
+    const index = node.children.findIndex(containsImage);
+    const branch = node.children[index];
+    if (branch?.type !== "element") return;
+
+    // 把图片留给预览按钮，保留它前后的文字链接，包括图片外层的强调等格式。
+    const { id, ...properties } = node.properties;
+    const link = (children: ElementContent[]): Element[] =>
+      children.length ? [{ type: "element", tagName: "a", properties, children }] : [];
+    if (branch.tagName !== "img") branch.children = link(branch.children);
+    const children = [...link(node.children.slice(0, index)), branch, ...link(node.children.slice(index + 1))];
+    if (id) {
+      node.tagName = "span";
+      node.properties = { id };
+      node.children = children;
+    } else {
+      parent.children.splice(position, 1, ...children);
+      return [SKIP, position];
+    }
+  });
 };
 
 export function fencedCode(node?: Element) {

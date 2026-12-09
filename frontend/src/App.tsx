@@ -29,7 +29,9 @@ import { PageViewContext } from "@/lib/page-view";
 import { companyRouteFromPath, DEFAULT_COMPANY_ROUTE, DEFAULT_PAGE_PERMISSION, pageFromPath, pathForCompany, pathForPage, type CompanyTab } from "@/lib/routes";
 import { effectiveTheme, isCompactChatViewport, systemTheme } from "@/lib/shell-layout";
 import { useThemeColor } from "@/lib/theme-color";
-import { DEFAULT_GLASS_INTENSITY, useGlassAppearance, useGlassMaterial } from "@/lib/glass-appearance";
+import {
+  DEFAULT_GLASS_INTENSITY, useGlassAppearance, useGlassMaterial, useWorkspaceGlassBackdrop,
+} from "@/lib/glass-appearance";
 import { cn } from "@/lib/utils";
 import type { ConfigTab } from "@/pages/ConfigPage";
 import type {
@@ -165,6 +167,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
   const [draft, setDraft] = useState<ConfigDraft | null>(null);
   const [configState, setConfigState] = useState<ConfigSaveState>("idle");
   const { intensity, acceptIntensity, publishIntensity } = useGlassAppearance();
+  const refractWorkspace = useWorkspaceGlassBackdrop();
   const previewGlass = draft && config && draft.app_glass_intensity !== (config.app_glass_intensity ?? DEFAULT_GLASS_INTENSITY);
   useGlassMaterial(previewGlass && configState !== "error" ? draft.app_glass_intensity : intensity);
   const [isMobileHeaderVisible, setIsMobileHeaderVisible] = useState(() => {
@@ -613,6 +616,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
             onLogout={auth.logout}
             onUpdateProfile={auth.updateProfile}
             navigationGroups={navigationGroups}
+            refractWorkspace={refractWorkspace}
             page={activePage}
             setPage={handleNavigate}
             onThemeChange={onThemeChange}
@@ -632,7 +636,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
                 activePage === "overview" && isMobileViewport && auth.can("chat:read") && "mobile-chat-dock-space",
               )}
               id="main-content"
-              data-glisse-backdrop=""
+              data-glisse-backdrop={refractWorkspace ? "" : undefined}
               ref={mainContentRef}
               tabIndex={-1}
             >
@@ -774,6 +778,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
               chatPanel={renderDashboardChatPanel}
               fullscreen={dashboardChatFullscreen}
               isOpen={dashboardChatDrawerOpen}
+              refractWorkspace={refractWorkspace}
               language={language}
               onOpenChange={setDashboardChatDrawerOpen}
               onFullscreenChange={setDashboardChatFullscreen}

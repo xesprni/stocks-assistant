@@ -117,6 +117,9 @@ export async function checkLandscapeControls(browser, { origin, routeFixture, ph
       assert.equal(await period.innerText(), label);
     }
     await page.goto(origin + "/dashboard");
+    assert.equal(await page.locator(".dashboard-chat-launcher").getAttribute("data-glisse-refraction"), "off");
+    assert.equal(await page.locator("main").evaluate(el => el.hasAttribute("data-glisse-backdrop")), false,
+      "The touch workspace keeps glass sampling local to controls");
     await tapInPlace(page, nav);
     const navigation = page.locator(".app-navigation-popover");
     await navigation.evaluate(el => { el.scrollTop = el.scrollHeight; });

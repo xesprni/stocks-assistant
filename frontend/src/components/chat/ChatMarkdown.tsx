@@ -5,9 +5,10 @@ import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { RenderImagePreview } from "@/components/RenderImagePreview";
 import { FinanceChartBlock } from "@/components/chat/FinanceChartBlock";
+import { ImagePreviewButton } from "@/components/chat/ImagePreviewButton";
 import { parseFinanceChart } from "@/components/chat/finance-chart-model";
 import {
-  chatHtmlSchema, chatUrlTransform, fencedCode, placeImageArtifacts, previewHtmlFences,
+  chatHtmlSchema, chatUrlTransform, fencedCode, placeImageArtifacts, previewHtmlFences, separateImageLinks,
 } from "@/components/chat/chat-markup";
 import { useRenderedImageUrl } from "@/hooks/useRenderedImageUrl";
 import { i18n, type AppLanguage } from "@/i18n";
@@ -30,16 +31,18 @@ function InlineImage({ src, alt, title, language }: {
     return <span className="text-muted-foreground">{label}</span>;
   }
   return (
-    <img
-      alt={alt ?? ""}
-      className="my-2 max-h-[32rem] max-w-full rounded-md object-contain"
-      decoding="async"
-      loading="lazy"
-      onError={() => setFailed(true)}
-      referrerPolicy="no-referrer"
-      src={src}
-      title={title}
-    />
+    <ImagePreviewButton alt={alt} className="my-2 inline-flex min-h-11 min-w-11 items-center justify-center align-middle" language={language} src={src}>
+      <img
+        alt={alt ?? ""}
+        className="m-0 max-h-[32rem] max-w-full rounded-md object-contain"
+        decoding="async"
+        loading="lazy"
+        onError={() => setFailed(true)}
+        referrerPolicy="no-referrer"
+        src={src}
+        title={title}
+      />
+    </ImagePreviewButton>
   );
 }
 
@@ -70,6 +73,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({ content, images = noIma
     [previewHtmlFences, i18n[language].chat.htmlSource],
     ...(hasHtml ? [rehypeRaw] : []),
     [rehypeSanitize, chatHtmlSchema],
+    separateImageLinks,
     [placeImageArtifacts, images],
   ], [hasHtml, language, images]);
   const components = useMemo<Components>(() => ({
@@ -88,7 +92,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({ content, images = noIma
       const artifact = node?.data?.chatArtifact;
       if (!artifact) return <figure {...props} />;
       return (
-        <RenderImagePreview key={artifact.artifact_id} artifact={artifact} language={language} alt={node?.data?.imageAlt} />
+        <RenderImagePreview key={artifact.artifact_id} artifact={artifact} language={language} alt={node?.data?.imageAlt} previewInDialog />
       );
     },
     img({ src, alt, title }) {
@@ -112,7 +116,11 @@ export const ChatMarkdown = memo(function ChatMarkdown({ content, images = noIma
       if (reference) {
         return (
           <ArtifactMedia reference={reference} language={language}>
-            {(url) => <a {...props} href={url} rel="noreferrer" target="_blank">{children}</a>}
+            {(url) => (
+              <ImagePreviewButton alt={typeof children === "string" ? children : undefined} className="text-primary underline" language={language} src={url}>
+                {children}
+              </ImagePreviewButton>
+            )}
           </ArtifactMedia>
         );
       }

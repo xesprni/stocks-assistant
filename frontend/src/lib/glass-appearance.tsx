@@ -1,4 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState,
+  useSyncExternalStore, type ReactNode,
+} from "react";
 import { getSetupStatus } from "@/lib/api/auth";
 
 export const DEFAULT_GLASS_INTENSITY = 55;
@@ -61,12 +64,24 @@ export function useGlassAppearance() {
   return useContext(GlassAppearance);
 }
 
+// 固定栏覆盖整个滚动区。触屏只采样控件自身，避免 Glisse 每帧测量和过滤整页。
+export function useWorkspaceGlassBackdrop() {
+  const [pointer] = useState(() => window.matchMedia("(pointer: coarse)"));
+  const subscribe = useCallback((notify: () => void) => {
+    pointer.addEventListener("change", notify);
+    return () => pointer.removeEventListener("change", notify);
+  }, [pointer]);
+  return useSyncExternalStore(subscribe, () => !pointer.matches);
+}
+
 export function useGlassMaterial(intensity: number | null) {
   useLayoutEffect(() => {
     if (intensity === null) return;
     const level = intensity / 100;
     const root = document.documentElement;
-    root.dataset.glisseRefraction = intensity === 0 ? "off" : "on";
+    // 滑杆每一档都会更新材质，只有开关折射时才需要通知 Glisse 重新查找背景。
+    const refraction = intensity === 0 ? "off" : "on";
+    if (root.dataset.glisseRefraction !== refraction) root.dataset.glisseRefraction = refraction;
     root.style.setProperty("--glass-level", String(level));
     root.style.setProperty("--glass-frost", (20 - 14 * level).toFixed(1) + "px");
     // Glisse 直接读取数值绘制折射边缘。

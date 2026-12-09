@@ -18,6 +18,7 @@ export function DashboardMobileChatDock({
   fullscreen,
   isOpen,
   language,
+  refractWorkspace,
   onOpenChange,
   onFullscreenChange,
 }: {
@@ -25,6 +26,7 @@ export function DashboardMobileChatDock({
   fullscreen: boolean;
   isOpen: boolean;
   language: AppLanguage;
+  refractWorkspace: boolean;
   onOpenChange: (open: boolean) => void;
   onFullscreenChange: (fullscreen: boolean) => void;
 }) {
@@ -68,6 +70,7 @@ export function DashboardMobileChatDock({
           <Button
             aria-label={mobileChatLabel}
             className="dashboard-chat-launcher"
+            data-glisse-refraction={refractWorkspace ? undefined : "off"}
             icon={<Search />}
             ref={launcherRef}
             onClick={() => {

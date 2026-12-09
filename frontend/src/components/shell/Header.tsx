@@ -31,6 +31,7 @@ export function Header({
   onLogout,
   onUpdateProfile,
   page,
+  refractWorkspace,
   setPage,
   onThemeChange,
   resolvedTheme,
@@ -45,6 +46,7 @@ export function Header({
   onLogout: () => void;
   onUpdateProfile: (payload: { display_name?: string; avatar_base64?: string }) => Promise<AuthUser>;
   page: Page | null;
+  refractWorkspace: boolean;
   setPage: (page: Page) => void;
   onThemeChange: (theme: Theme) => void;
   resolvedTheme: EffectiveTheme;
@@ -67,6 +69,7 @@ export function Header({
 
   return (
     <header
+      data-glisse-refraction={refractWorkspace ? undefined : "off"}
       className={cn(
         "app-header flex min-h-14 shrink-0 items-center justify-between gap-2 sm:gap-3",
         !isMobileVisible && "mobile-header-hidden",

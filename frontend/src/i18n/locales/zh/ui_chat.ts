@@ -41,6 +41,7 @@ export default {
   "imageMobile": "手机预览",
   "imageInspections": "排版检查视图",
   "imageDownload": "下载原图",
+  "imagePreview": "预览图片",
   "imageOpen": "打开图片，放大检查",
   "imageLoading": "正在加载图片...",
   "imageLoadFailed": "图片加载失败",

@@ -1,12 +1,18 @@
-import { Download, ExternalLink, Loader2, RefreshCw } from "lucide-react";
+import { Download, Expand, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { useState } from "react";
 
+import { ImagePreviewButton } from "@/components/chat/ImagePreviewButton";
 import { Button } from "@/components/ui/button";
 import { useRenderedImageUrl } from "@/hooks/useRenderedImageUrl";
 import { i18n, type AppLanguage } from "@/i18n";
 import type { RenderedImage, RenderedImageFile } from "@/types/app";
 
-export function RenderImagePreview({ artifact, language, alt }: { artifact: RenderedImage; language: AppLanguage; alt?: string }) {
+export function RenderImagePreview({ artifact, language, alt, previewInDialog = false }: {
+  artifact: RenderedImage;
+  language: AppLanguage;
+  alt?: string;
+  previewInDialog?: boolean;
+}) {
   const text = i18n[language].chat;
   const [selected, setSelected] = useState<RenderedImageFile>("image.png");
   const original = useRenderedImageUrl(artifact.artifact_id, "image.png");
@@ -21,6 +27,17 @@ export function RenderImagePreview({ artifact, language, alt }: { artifact: Rend
   ] as const;
   const views = options.filter((option) => option.key === "image" || artifact.files[option.key]);
   const currentLabel = options.find((option) => option.file === selected)?.label ?? text.imageFull;
+  const imageAlt = `${alt || text.renderedImage} · ${currentLabel}`;
+  const OpenIcon = previewInDialog ? Expand : ExternalLink;
+  const thumbnailClass = "block w-full rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const thumbnail = preview.url && (
+    <>
+      <img alt={imageAlt} className="mx-auto max-h-[480px] max-w-full rounded-lg object-contain" src={preview.url} />
+      <span className="flex items-center justify-center gap-1 py-2 text-xs text-muted-foreground">
+        <OpenIcon aria-hidden="true" className="size-3" />{previewInDialog ? text.imagePreview : text.imageOpen}
+      </span>
+    </>
+  );
 
   return (
     <section className="not-prose mb-3 min-w-0 space-y-2 rounded-xl border border-border bg-background/70 p-3" aria-label={text.renderedImage}>
@@ -50,10 +67,11 @@ export function RenderImagePreview({ artifact, language, alt }: { artifact: Rend
           <Button onClick={preview.retry} size="sm" variant="ghost"><RefreshCw className="size-3.5" />{text.imageRetry}</Button>
         </div>
       ) : preview.url ? (
-        <a className="block rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={preview.url} rel="noreferrer" target="_blank" title={text.imageOpen}>
-          <img alt={`${alt || text.renderedImage} · ${currentLabel}`} className="mx-auto max-h-[480px] max-w-full rounded-lg object-contain" src={preview.url} />
-          <span className="flex items-center justify-center gap-1 py-2 text-xs text-muted-foreground"><ExternalLink className="size-3" />{text.imageOpen}</span>
-        </a>
+        previewInDialog ? (
+          <ImagePreviewButton alt={imageAlt} className={thumbnailClass} language={language} src={preview.url}>{thumbnail}</ImagePreviewButton>
+        ) : (
+          <a className={thumbnailClass} href={preview.url} rel="noreferrer" target="_blank" title={text.imageOpen}>{thumbnail}</a>
+        )
       ) : (
         <div className="flex min-h-24 items-center justify-center gap-2 text-xs text-muted-foreground" role="status"><Loader2 className="size-4 animate-spin" />{text.imageLoading}</div>
       )}

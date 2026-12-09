@@ -51,6 +51,15 @@
     .segmented-control, .segmented-control[data-size="sm"] { min-height: 2.75rem; }
     .segment-fit [role="radio"]::after { content: ""; position: absolute; inset: -6px 0; }
     .segmented-control[data-size="sm"] [role="radio"]::after { inset-block: -8px; }
+
+    /* 沿用原标签和开关轨道。跳过 SVG 折射副本，避免拖动时逐帧更新滤镜与遮罩。 */
+    .segment-fit .lg-tab-lensed, .lg-switch-inset { display: none; }
+
+    /* 滑块以弹性形变和边缘高光反馈按压，省去移动中的额外背景模糊。 */
+    .lg-switch-thumb, .lg-slider-thumb {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
   }
 
   .ticker-line {
