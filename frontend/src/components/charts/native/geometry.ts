@@ -3,6 +3,7 @@ import {
   CENTERED_RANGE_PADDING_RATIO,
   FLAT_VALUE_RANGE_RATIO,
   MIN_INTRADAY_GAP_RATIO,
+  MIN_INTRADAY_PANE_HEIGHT,
   MIN_PINCH_VISIBLE_BARS,
   MIN_VISIBLE_BARS,
   PANE_VERTICAL_PADDING,
@@ -78,17 +79,31 @@ export function paddedBounds(layout: PaneLayout) {
   };
 }
 
+function paneHeights(panes: NativeChartPane[], available: number, intraday: boolean) {
+  const weights = panes.map(pane => Math.max(0.1, pane.heightWeight));
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  const heights = weights.map(weight => available * weight / totalWeight);
+  if (!intraday || heights.every(height => height >= MIN_INTRADAY_PANE_HEIGHT)) return heights;
+
+  // 矮屏先给每个分区留出一行图例和绘图区，再按原来超出保底高度的比例分配余量。
+  const minimum = Math.min(MIN_INTRADAY_PANE_HEIGHT, available / panes.length);
+  const remaining = available - minimum * panes.length;
+  const spare = heights.map(height => Math.max(0, height - minimum));
+  const totalSpare = spare.reduce((sum, value) => sum + value, 0);
+  return spare.map(value => minimum + (totalSpare > 0 ? remaining * value / totalSpare : 0));
+}
+
 export function buildPaneLayouts(width: number, height: number, panes: NativeChartPane[]) {
   const safePanes = panes.length > 0 ? panes : [{ id: "main", heightWeight: 1 }];
   const axisWidth = Math.min(AXIS_WIDTH, Math.max(54, width * 0.22));
   const leftAxisWidth = safePanes.some((pane) => pane.intraday) ? axisWidth : 0;
   const plotWidth = Math.max(1, width - axisWidth - leftAxisWidth);
   const paneHeight = Math.max(1, height - TIME_AXIS_HEIGHT);
-  const totalWeight = safePanes.reduce((sum, pane) => sum + Math.max(0.1, pane.heightWeight), 0);
+  const heights = paneHeights(safePanes, paneHeight, leftAxisWidth > 0);
   let y = 0;
   return safePanes.map((pane, index): PaneLayout => {
     const isLast = index === safePanes.length - 1;
-    const h = isLast ? paneHeight - y : Math.round((paneHeight * Math.max(0.1, pane.heightWeight)) / totalWeight);
+    const h = isLast ? paneHeight - y : Math.round(heights[index]);
     const layout = {
       id: pane.id,
       label: pane.label,

@@ -7,6 +7,8 @@ export const MIN_PINCH_VISIBLE_BARS = 12;
 
 export const PANE_VERTICAL_PADDING = 6;
 
+export const MIN_INTRADAY_PANE_HEIGHT = 40;
+
 export const RANGE_PADDING_RATIO = 0.035;
 
 export const CENTERED_RANGE_PADDING_RATIO = 0.025;

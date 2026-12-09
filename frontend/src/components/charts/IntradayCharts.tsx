@@ -170,52 +170,54 @@ export function IntradayCharts({
 
   return (
     <div className="technical-chart-panel technical-intraday-panel flex min-h-[560px] flex-1 flex-col bg-background lg:min-h-0">
-      {quote && (quote.pre_market_quote || quote.post_market_quote || quote.overnight_quote) && (
-        <div className="border-b border-border px-3 py-2">
-          <div className="flex items-baseline gap-2 tabular-nums">
-            <span className="text-xs text-muted-foreground">{copy.sessions.intraday}</span>
-            <strong>{formatNumeric(quote.last_done, language, 3)}</strong>
-            <span className={`text-xs ${toneClass(rateTone(quote.change_rate))}`}>{formatSignedPercent(parseNumber(quote.change_rate), language)}</span>
+      <div className="technical-intraday-header">
+        {quote && (quote.pre_market_quote || quote.post_market_quote || quote.overnight_quote) && (
+          <div className="technical-intraday-quotes border-b border-border px-3 py-2">
+            <div className="flex items-baseline gap-2 tabular-nums">
+              <span className="text-xs text-muted-foreground">{copy.sessions.intraday}</span>
+              <strong>{formatNumeric(quote.last_done, language, 3)}</strong>
+              <span className={`text-xs ${toneClass(rateTone(quote.change_rate))}`}>{formatSignedPercent(parseNumber(quote.change_rate), language)}</span>
+            </div>
+            <SessionQuotes quote={quote} language={language} />
           </div>
-          <SessionQuotes quote={quote} language={language} />
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-background px-3 py-1.5">
-        <span className="border-l-2 border-primary/60 pl-1.5 text-[10px] font-medium text-muted-foreground">VOL</span>
-        <span className="border-l-2 border-secondary/70 pl-1.5 text-[10px] font-medium text-muted-foreground">MACD</span>
-        <label className="ml-auto flex items-center gap-1 text-[10px] text-muted-foreground">
-          <input
-            type="checkbox"
-            checked={autoRefresh}
-            onChange={(e) => setAutoRefresh(e.currentTarget.checked)}
-            className="size-3 accent-primary"
-          />
-          {copy.auto}
-        </label>
-        <input
-          type="number"
-          min={1}
-          max={10}
-          value={refreshSeconds}
-          disabled={!autoRefresh}
-          onChange={(e) => setRefreshSeconds(clampIntradayRefreshSeconds(e.currentTarget.valueAsNumber))}
-          className="h-6 w-11 border border-border bg-background px-1 text-right text-[10px] text-foreground outline-none transition-colors focus:border-primary disabled:opacity-50"
-          aria-label={copy.refreshIntervalAria}
-        />
-        <span className="text-[10px] text-muted-foreground">s</span>
-        {lastUpdated && (
-          <span className="text-[10px] text-muted-foreground">{formatTemplate(copy.updated, { time: lastUpdated })}</span>
         )}
-        <button
-          onClick={() => load("incremental")}
-          disabled={loading}
-          title={copy.refresh}
-          className="p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
-        >
-          <RefreshCw size={11} className={loading ? "animate-spin" : ""} />
-        </button>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-background px-3 py-1.5">
+          <span className="border-l-2 border-primary/60 pl-1.5 text-[10px] font-medium text-muted-foreground">VOL</span>
+          <span className="border-l-2 border-secondary/70 pl-1.5 text-[10px] font-medium text-muted-foreground">MACD</span>
+          <label className="ml-auto flex items-center gap-1 text-[10px] text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={autoRefresh}
+              onChange={(e) => setAutoRefresh(e.currentTarget.checked)}
+              className="size-3 accent-primary"
+            />
+            {copy.auto}
+          </label>
+          <input
+            type="number"
+            min={1}
+            max={10}
+            value={refreshSeconds}
+            disabled={!autoRefresh}
+            onChange={(e) => setRefreshSeconds(clampIntradayRefreshSeconds(e.currentTarget.valueAsNumber))}
+            className="h-6 w-11 border border-border bg-background px-1 text-right text-[10px] text-foreground outline-none transition-colors focus:border-primary disabled:opacity-50"
+            aria-label={copy.refreshIntervalAria}
+          />
+          <span className="text-[10px] text-muted-foreground">s</span>
+          {lastUpdated && (
+            <span className="text-[10px] text-muted-foreground">{formatTemplate(copy.updated, { time: lastUpdated })}</span>
+          )}
+          <button
+            onClick={() => load("incremental")}
+            disabled={loading}
+            title={copy.refresh}
+            className="p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
+          >
+            <RefreshCw size={11} className={loading ? "animate-spin" : ""} />
+          </button>
+        </div>
+        {bars.some((bar) => bar.session !== "intraday") && <div className="px-3 py-1"><SessionLegend bars={bars} language={language} theme={theme} /></div>}
       </div>
-      {bars.some((bar) => bar.session !== "intraday") && <div className="px-3 py-1"><SessionLegend bars={bars} language={language} theme={theme} /></div>}
       {error && bars.length > 0 && <p role="status" className="px-3 py-1 text-xs text-destructive">{error}</p>}
       {!bars.length ? <p role="status" className="grid flex-1 place-items-center p-6 text-sm text-muted-foreground">
         {loading ? copy.loading : error || (fromRegularOpen ? copy.regularSessionEmpty : copy.sessionEmpty)}

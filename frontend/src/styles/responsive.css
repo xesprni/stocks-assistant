@@ -370,6 +370,28 @@
     scrollbar-width: thin;
   }
 
+  /* 横屏将报价与刷新控件、时段图例并排，给分时主图和副图留出高度。 */
+  .watchlist-analysis-shell .technical-intraday-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+
+  .watchlist-analysis-shell .technical-intraday-header > * {
+    grid-column: 2;
+    padding-block: 0;
+    border-bottom: 0;
+  }
+
+  .watchlist-analysis-shell .technical-intraday-header > .technical-intraday-quotes {
+    grid-area: 1 / 1 / span 2;
+  }
+
+  .watchlist-analysis-shell .technical-intraday-panel .technical-native-chart {
+    min-height: 0;
+  }
+
   /* 横屏高度由外层分配，资金图不能继续保留竖屏的最小高度。 */
   .watchlist-analysis-shell .technical-capital-flow-panel {
     flex: 1 1 0%;

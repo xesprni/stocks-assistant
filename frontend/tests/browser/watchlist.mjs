@@ -207,6 +207,16 @@ async function contained(selector, minimumHeight = 0) {
   assert.ok(rect.x >= -1 && rect.y >= -1 && rect.x + rect.width <= page.viewportSize().width + 1 && rect.y + rect.height <= page.viewportSize().height + 1,
     `${selector} clipped: ${JSON.stringify(rect)} / ${JSON.stringify(page.viewportSize())}`);
 }
+async function checkVisibleIntradayIndicators(canvas) {
+  const labels = await canvas.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return el.drawnText.filter(({ x, y }) => document.elementFromPoint(rect.left + x, rect.top + y) === el)
+      .map(({ text }) => text.split(" ")[0]);
+  });
+  for (const label of ["成交量", "HIST", "DIF", "DEA"]) {
+    assert.ok(labels.includes(label), `${label} must be visible on the intraday canvas at ${page.viewportSize().width}px`);
+  }
+}
 async function checkTouchMarketFilter(mobile) {
   await page.setViewportSize({ width: 390, height: 844 });
   const markets = page.getByRole("radiogroup", { name: "全部市场", exact: true });
@@ -642,6 +652,12 @@ try {
   const intraday = page.locator(".technical-intraday-panel canvas");
   await page.waitForFunction((count) => document.querySelector(".technical-intraday-panel canvas")?.curveSegments === count,
     2 * (openingPrices.length - 1));
+  for (const [width, height] of [[568, 320], [667, 375], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await waitForChartPixels(page, 2);
+    await contained(".technical-intraday-panel canvas", 100);
+    await checkVisibleIntradayIndicators(intraday);
+  }
   const ticks = await intraday.evaluate((el) => el.drawnText);
   const openTick = ticks.find((tick) => tick.text === "09:30");
   const closeTick = ticks.find((tick) => tick.text === "16:00");
@@ -667,6 +683,7 @@ try {
     const canvas = document.querySelector(".technical-intraday-panel canvas");
     return canvas.clientWidth <= 390 && canvas.drawnLabels.includes("16:00") && canvas.drawnLabels.includes("均价 127.993");
   });
+  await checkVisibleIntradayIndicators(intraday);
   await intraday.screenshot({ path: "/tmp/stocks-intraday-opening-mobile.png" });
   await intraday.evaluate(el => el.scrollIntoView({ block: "center" }));
   const intradayBox = await intraday.boundingBox();
@@ -691,6 +708,13 @@ try {
   }
   assert.equal(await autoRefresh.isChecked(), false);
   await page.locator(".technical-analysis-root").screenshot({ path: "/tmp/stocks-extended-company-mobile.png" });
+  // 全时段报价和浏览器工具栏占用更多高度时，副图和时间轴仍须完整落在横屏内。
+  for (const height of [320, 270]) {
+    await page.setViewportSize({ width: 568, height });
+    await waitForChartPixels(page, 2);
+    await contained(".technical-intraday-panel canvas", 100);
+    await checkVisibleIntradayIndicators(intraday);
+  }
   await sessionPicker.selectOption("intraday");
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
   await page.setViewportSize({ width: 844, height: 390 });
