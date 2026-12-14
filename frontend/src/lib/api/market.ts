@@ -13,6 +13,7 @@ import type {
   MarketTemperature,
   MarketTurnoverResponse,
   MarketVolumeResponse,
+  StockMetricsResponse,
   VolumeMarket,
 } from "@/types/app";
 
@@ -58,6 +59,11 @@ export function getDashboardPortfolio(init?: RequestInit) {
 export function getDashboardSymbolInsights(symbol: string, init?: RequestInit) {
   const params = new URLSearchParams({ symbol });
   return request<DashboardSymbolInsightsResponse>(`/api/v1/dashboard/symbol-insights?${params.toString()}`, init);
+}
+
+export function getStockMetrics(symbol: string, init?: RequestInit) {
+  const params = new URLSearchParams({ symbol });
+  return request<StockMetricsResponse>(`/api/v1/dashboard/symbol-metrics?${params}`, init);
 }
 
 export function getCandlesticks(symbol: string, period: "1D" | "1W" | "1M", count = 200, init?: RequestInit) {

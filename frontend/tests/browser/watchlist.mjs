@@ -6,6 +6,7 @@ import { build } from "esbuild";
 import { swipe } from "./mobile-scroll.mjs";
 import { waitForChartPixels } from "./retina.mjs";
 import { checkStackedIndicators } from "./stacked-indicators.mjs";
+import { stockMetricsFixture } from "./stock-metrics.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
 const assets = new URL("../../dist/assets/", import.meta.url);
 const cssName = (await readdir(assets)).find((name) => /^index-.*\.css$/.test(name));
@@ -55,6 +56,12 @@ async function route(route) {
     return json({ items, total: items.length });
   }
   if (url.pathname === "/api/v1/watchlist/overview") return json({ items, quote_error: null, error: null });
+  if (url.pathname === "/api/v1/dashboard/symbol-metrics") return json(stockMetricsFixture(url.searchParams.get("symbol")));
+  if (url.pathname === "/api/v1/market/candlesticks" && url.searchParams.get("count") === "364") {
+    return json({ symbol: url.searchParams.get("symbol"), period: "1D", bars: [
+      { timestamp: 1795068800, open: "100", high: "152.46", low: "82.68", close: "150", volume: "10000", turnover: "1000000" },
+    ] });
+  }
   if (url.pathname === "/api/v1/watchlist/reorder") {
     if (failReorder) return json({ detail: "Fixture save failed" }, 503);
     items = payload.ids.map((id) => items.find((item) => item.id === id)); return json({ status: "ok" });
@@ -333,6 +340,25 @@ async function checkMobileCandleTaps(mobile, historyCalls) {
 try {
   page = await context.newPage(); page.on("pageerror", (error) => errors.push(error.message)); page.setDefaultTimeout(8000);
   await page.goto(origin); await waitRows(4);
+  const metrics = page.locator(".stock-metrics-strip");
+  await metrics.getByText("31.26", { exact: true }).waitFor();
+  assert.deepEqual(await metrics.locator("dd").allTextContents().then(values => values.slice(0, 4)),
+    ["31.26", "0.42%", "1.85万亿", "32.26亿"]);
+  assert.ok(calls.filter(call => call.path.endsWith("/symbol-metrics")).every(call => call.params.symbol === "AAPL.US"));
+  await page.getByRole("button", { name: "基础信息", exact: true }).click();
+  const stats = page.getByRole("dialog", { name: "AAPL.US · 基础信息" });
+  await stats.getByText("0.00%", { exact: true }).waitFor();
+  await stats.getByText("-6.78%", { exact: true }).waitFor();
+  await stats.getByText("1.23%", { exact: true }).waitFor();
+  await stats.getByText("52 周区间", { exact: true }).waitFor();
+  await stats.getByText(/152\.46/).waitFor();
+  await page.waitForFunction(() => document.querySelector(".fluid-sheet-layer")?.style.getPropertyValue("--sheet-progress") === "1.0000");
+  await page.screenshot({ path: "/tmp/stocks-metrics-desktop.png" });
+  await page.setViewportSize({ width: 320, height: 568 });
+  assert.ok(await stats.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.screenshot({ path: "/tmp/stocks-metrics-mobile.png" });
+  await page.keyboard.press("Escape");
+  await stats.waitFor({ state: "detached" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => {
     let subscription = null;

@@ -25,8 +25,15 @@ from app.constants.dashboard import (
 from app.constants.dashboard import (
     WATCHLIST_CATEGORIES as WATCHLIST_CATEGORIES,
 )
+from app.constants.market import STOCK_METRIC_INDEXES
 from app.constants.security import Permission
-from app.core.market.utils import canonical_symbol, normalize_symbol_map, normalize_symbols
+from app.core.market.errors import LongbridgeUnavailableError
+from app.core.market.utils import (
+    canonical_symbol,
+    market_time_zone,
+    normalize_symbol_map,
+    normalize_symbols,
+)
 from app.core.portfolio.valuation import (
     HistoricalDisplayValuation,
     portfolio_quote,
@@ -46,6 +53,9 @@ from app.schemas.dashboard import (
     DashboardWatchlistViews,
     MarketLoadContext,
     PortfolioLoadContext,
+    StockIndicators,
+    StockMetricsQuote,
+    StockMetricsResponse,
     WatchlistLoadContext,
 )
 from app.schemas.market import MarketDashboardConfig, QuoteItem
@@ -152,7 +162,10 @@ def _merge_static_info(
 ) -> DashboardWatchlistRow:
     merged = row.model_copy(deep=True)
     if static_info is not None:
-        for key in SecurityStaticInfo.model_fields:
+        # 每股数据和股本仅在个股详情展示，不扩充自选列表及其排序视图。
+        for key in (
+            SecurityStaticInfo.model_fields.keys() & DashboardWatchlistRow.model_fields.keys()
+        ):
             value = getattr(static_info, key)
             if key != "symbol" and value not in (None, ""):
                 setattr(merged, key, value)
@@ -165,6 +178,17 @@ def _merge_static_info(
         )
     merged.symbol = canonical_symbol(merged.symbol)
     return merged
+
+
+def _estimated_float_value(quote: StockMetricsQuote, info: SecurityStaticInfo | None) -> str | None:
+    price = _decimal(quote.last_done)
+    shares = _decimal(info.circulating_shares) if info else None
+    # 流通市值按常规时段价格估算，缺少有效股本时不拿总股本代替。
+    if price is None or shares is None or not price.is_finite() or not shares.is_finite():
+        return None
+    if price <= 0 or shares <= 0:
+        return None
+    return format(price * shares, "f")
 
 
 def _settings_signature(settings: Any) -> str:
@@ -401,6 +425,49 @@ class DashboardService:
             settings=settings, symbols=symbols, allow_remote=allow_market_remote
         )
         return self._build_watchlist(context, quote_result, user=user, static_info=static_info)
+
+    def symbol_metrics(self, symbol: str, *, user: Any, settings: Any) -> StockMetricsResponse:
+        """复用首页分用户的报价和凭据隔离的静态资料，单独补齐所选标的的指标。"""
+        symbol = canonical_symbol(symbol)
+        if not symbol:
+            raise ValueError("symbol is required")
+        quotes = self._fetch_dashboard_quotes(
+            user=user, settings=settings, symbols=[symbol], allow_remote=True
+        )
+        regular = quotes.quotes.get(symbol)
+        info = self._fetch_static_info(settings=settings, symbols=[symbol], allow_remote=True).get(
+            symbol
+        )
+        # calc_indexes 允许任意指标组合，进入详情接口后只投影约定的字段。
+        calculated = None
+        try:
+            result = self.market_service.get_quote_indicators(
+                [symbol], list(STOCK_METRIC_INDEXES), settings=settings
+            )
+            calculated = next(
+                (row for row in result.indicators if canonical_symbol(row.get("symbol")) == symbol),
+                None,
+            )
+        except LongbridgeUnavailableError:
+            # 计算指标暂不可用时，仍保留基础行情和每股资料。
+            pass
+        if regular is None and calculated is None and info is None:
+            raise LongbridgeUnavailableError("Longbridge stock metrics unavailable")
+
+        quote = StockMetricsQuote.model_validate(regular or calculated or {})
+        if calculated is not None and regular is not None:
+            quote.turnover = quote.turnover or calculated.get("turnover")
+            quote.volume = quote.volume or calculated.get("volume")
+        return StockMetricsResponse(
+            symbol=symbol,
+            fetched_at=_iso_now(),
+            time_zone=market_time_zone(symbol),
+            quote=quote,
+            indicators=StockIndicators.model_validate(calculated) if calculated else None,
+            static_info=info,
+            estimated_float_value=_estimated_float_value(quote, info),
+            partial=regular is None or calculated is None or info is None,
+        )
 
     def portfolio(
         self, *, user: Any, settings: Any, mode: DashboardMode = "full"

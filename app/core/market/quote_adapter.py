@@ -91,4 +91,11 @@ def _serialize_static_info(item: Any) -> SecurityStaticInfo:
         lot_size=value("lot_size"),
         board=value("board"),
         security_type=value("security_type"),
+        total_shares=stringify(getattr(item, "total_shares", None)),
+        circulating_shares=stringify(getattr(item, "circulating_shares", None)),
+        eps=stringify(getattr(item, "eps", None)),
+        eps_ttm=stringify(getattr(item, "eps_ttm", None)),
+        bps=stringify(getattr(item, "bps", None)),
+        # SDK 静态资料的 dividend_yield 实际是每股派息，股息率取 DividendRatioTtm。
+        dividend_per_share=stringify(getattr(item, "dividend_yield", None)),
     )

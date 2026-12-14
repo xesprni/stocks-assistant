@@ -173,6 +173,29 @@ WATCHLIST_QUOTE_FIELDS = (
     "active_session",
 )
 
+# 仅对打开详情的标的一次性查询。报价缺失时仍能展示计算指标中的成交数据。
+STOCK_METRIC_INDEXES = (
+    "LastDone",
+    "ChangeValue",
+    "ChangeRate",
+    "Volume",
+    "Turnover",
+    "TurnoverRate",
+    "VolumeRatio",
+    "Amplitude",
+    "CapitalFlow",
+    "PeTtmRatio",
+    "PbRatio",
+    "DividendRatioTtm",
+    "TotalMarketValue",
+    "FiveMinutesChangeRate",
+    "FiveDayChangeRate",
+    "TenDayChangeRate",
+    "HalfYearChangeRate",
+    "YtdChangeRate",
+)
+MAX_METRICS_SYMBOL_LENGTH = 32
+
 
 DEFAULT_CANDLESTICK_COUNT = 200
 MAX_CANDLESTICK_COUNT = 1000

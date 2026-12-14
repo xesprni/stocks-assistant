@@ -1,8 +1,9 @@
 import { CapitalFlowChart } from "@/components/CapitalFlowChart";
 import { SessionQuotes } from "@/components/charts/SessionQuotes";
 import { companyTabs } from "@/components/company-tabs";
-import { formatCompactNumeric, formatNumeric, formatPercent, rateTone, signedChange, toneClass, type Tone } from "@/components/dashboard/model";
+import { formatNumeric, formatPercent, rateTone, signedChange, toneClass } from "@/components/dashboard/model";
 import { FinanceSection } from "@/components/dashboard/shared";
+import { StockMetrics } from "@/components/dashboard/StockMetrics";
 import { WatchlistSymbolChart } from "@/components/dashboard/SymbolChart";
 import { SymbolInsightsPanel } from "@/components/dashboard/SymbolInsights";
 import { Button } from "@/components/ui/button";
@@ -21,21 +22,13 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type Ref } from "react";
 
-export function SymbolDetailMetric({ label, tone, value }: { label: string; tone?: Tone; value: string }) {
-  return (
-    <div className="min-w-0 py-2">
-      <p className="truncate text-[11px] text-muted-foreground">{label}</p>
-      <p className={cn("mt-1 truncate text-sm font-semibold tabular-nums", tone ? toneClass(tone) : undefined)}>{value}</p>
-    </div>
-  );
-}
-
 export function WatchlistSymbolDetail({
   backRef,
   canPermission,
   language,
   onBack,
   onOpenCompany,
+  refreshMs,
   row,
 }: {
   backRef: Ref<HTMLButtonElement>;
@@ -43,6 +36,7 @@ export function WatchlistSymbolDetail({
   language: AppLanguage;
   onBack: () => void;
   onOpenCompany?: (symbol: string, tab: CompanyTab) => void;
+  refreshMs: number;
   row: DashboardWatchlistRow;
 }) {
   const copy = i18n[language].overview;
@@ -109,6 +103,8 @@ export function WatchlistSymbolDetail({
           <SessionQuotes quote={row} language={language} />
         </div>
 
+        {canMarket && <StockMetrics layout="dashboard" symbol={row.symbol} language={language} fallback={row} refreshMs={refreshMs} />}
+
         {onOpenCompany && links.length > 0 && (
           <nav aria-label={shortcuts.label} className="grid grid-cols-2 gap-x-4 border-y border-border/60 py-1">
             {links.map(({ id, icon: Icon }) => (
@@ -137,18 +133,6 @@ export function WatchlistSymbolDetail({
             symbol={row.symbol}
           />
         </>}
-        <div className="grid grid-cols-2 gap-x-4 border-t border-border/65 sm:grid-cols-3">
-          <SymbolDetailMetric label={labels.price} value={formatNumeric(row.last_done, language, 3)} />
-          <SymbolDetailMetric label={labels.change} tone={tone} value={signedChange(row.change_value, tone, language)} />
-          <SymbolDetailMetric label={labels.rate} tone={tone} value={formatPercent(row.change_rate, language)} />
-          <SymbolDetailMetric label={labels.open} value={formatNumeric(row.open, language, 3)} />
-          <SymbolDetailMetric label={labels.previousClose} value={formatNumeric(row.prev_close, language, 3)} />
-          <SymbolDetailMetric label={labels.high} value={formatNumeric(row.high, language, 3)} />
-          <SymbolDetailMetric label={labels.low} value={formatNumeric(row.low, language, 3)} />
-          <SymbolDetailMetric label={labels.volume} value={formatCompactNumeric(row.volume, language)} />
-          <SymbolDetailMetric label={labels.turnover} value={formatCompactNumeric(row.turnover, language)} />
-        </div>
-
         <SymbolInsightsPanel
           canFundamentals={canFundamentals}
           error={insightsError}

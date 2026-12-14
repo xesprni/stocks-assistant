@@ -13,7 +13,7 @@ import { followInternalLink, pathForPage, type CompanyTab } from "@/lib/routes";
 import { NewsPage } from "@/pages/NewsPage";
 
 export function CompanyWorkspacePage({
-  canPermission, language, onNavigateTab, onOpenPortfolio, onReturnToMovers, onSymbolChange, symbol, tab,
+  canPermission, language, onNavigateTab, onOpenPortfolio, onReturnToMovers, onSymbolChange, refreshInterval, symbol, tab,
 }: {
   canPermission: (permission: string) => boolean;
   language: AppLanguage;
@@ -21,6 +21,7 @@ export function CompanyWorkspacePage({
   onOpenPortfolio: () => void;
   onReturnToMovers?: () => void;
   onSymbolChange: (symbol: string) => void;
+  refreshInterval: number;
   symbol: string;
   tab: CompanyTab;
 }) {
@@ -48,7 +49,7 @@ export function CompanyWorkspacePage({
       </div>
       {allowed ? (
         <div className="panel-body flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-y-auto" data-history-scroll="company">
-          {tab === "chart" && <TechnicalAnalysis embedded language={language} onSymbolChange={onSymbolChange} symbol={symbol} />}
+          {tab === "chart" && <TechnicalAnalysis embedded language={language} onSymbolChange={onSymbolChange} symbol={symbol} metricsRefreshMs={refreshInterval * 1000} />}
           {tab === "financials" && <FinancialReportsPage key={symbol} initialSymbol={symbol} language={language} />}
           {tab === "news" && <NewsPage key={symbol} initialSymbol={symbol} language={language} />}
           {tab === "position" && <PositionTab key={symbol} language={language} onOpenPortfolio={onOpenPortfolio} symbol={symbol} />}

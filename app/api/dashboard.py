@@ -4,10 +4,11 @@ from functools import partial
 from http import HTTPStatus
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from starlette.concurrency import run_in_threadpool
 
 from app.config import get_effective_settings
+from app.constants.market import MAX_METRICS_SYMBOL_LENGTH
 from app.constants.security import Permission
 from app.core.dashboard.service import DashboardService
 from app.core.market.errors import LongbridgeUnavailableError
@@ -24,6 +25,7 @@ from app.schemas.dashboard import (
     DashboardResponse,
     DashboardSymbolInsightsResponse,
     DashboardWatchlistModule,
+    StockMetricsResponse,
 )
 
 router = APIRouter()
@@ -101,6 +103,22 @@ async def get_dashboard_portfolio(
         )
     )
     return DashboardPortfolioModule.model_validate(payload)
+
+
+@router.get("/symbol-metrics", response_model=StockMetricsResponse)
+def get_dashboard_symbol_metrics(
+    symbol: str = Query(min_length=1, max_length=MAX_METRICS_SYMBOL_LENGTH),
+    current_user: CurrentUser = Depends(require_permissions(Permission.MARKET_READ)),
+) -> StockMetricsResponse:
+    """获取单个标的的常规时段行情、估值、股本与区间涨跌。"""
+    try:
+        return _service().symbol_metrics(
+            symbol, user=current_user, settings=get_effective_settings(current_user.id)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
+    except LongbridgeUnavailableError as exc:
+        raise HTTPException(status_code=HTTPStatus.SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
 
 @router.get("/symbol-insights", response_model=DashboardSymbolInsightsResponse)

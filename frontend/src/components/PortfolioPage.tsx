@@ -234,7 +234,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
 
         <SellDrawer showForm={showForm} editingItem={editingItem} copy={copy} resetForm={resetForm} setShowForm={setShowForm} common={common} isSaving={isSaving} form={form} handleSaveItem={handleSaveItem} query={query} setQuery={setQuery} handleSearch={handleSearch} currentMarket={currentMarket} isSearching={isSearching} setForm={setForm} setSelectedQuote={setSelectedQuote} results={results} selectSearchResult={selectSearchResult} sensitiveValue={sensitiveValue} preview={preview} />
 
-        <HoldingDetail detailItem={detailItem} copy={copy} setDetailItemId={setDetailItemId} currentMarket={currentMarket} sensitiveValue={sensitiveValue} hideSensitive={hideSensitive} onOpenFinancials={onOpenFinancials} editItem={editItem} language={language} adjustItem={adjustItem} sellItem={sellItem} />
+        <HoldingDetail detailItem={detailItem} copy={copy} setDetailItemId={setDetailItemId} currentMarket={currentMarket} sensitiveValue={sensitiveValue} hideSensitive={hideSensitive} onOpenFinancials={onOpenFinancials} editItem={editItem} language={language} adjustItem={adjustItem} sellItem={sellItem} refreshMs={autoRefresh ? props.refreshInterval * 1000 : 0} />
 
         {viewMode === "chart" ? (
           <div className="grid shrink-0 auto-rows-max gap-4 pb-4">

@@ -331,6 +331,7 @@ export function DashboardPage({
               language={language}
               onBack={() => { focusList.current = true; setWatchlistSymbol(""); }}
               onOpenCompany={onOpenCompany}
+              refreshMs={refreshMs}
               row={selectedWatchlistRow}
             />
           ) : (

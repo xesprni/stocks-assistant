@@ -688,6 +688,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
                       onNavigateTab={(tab) => openCompany(companyRoute.symbol, tab)}
                       onOpenPortfolio={() => handleNavigate("portfolio")}
                       onReturnToMovers={(visit.entry.moversDepth > 0 || legacyMover) && canPage("overview") && auth.can("watchlist:read") ? returnToMovers : undefined}
+                      refreshInterval={marketSettings.savedConfig?.refresh_interval ?? 60}
                       symbol={companyRoute.symbol}
                       tab={companyRoute.tab}
                     />
@@ -695,6 +696,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
 
                   {activePage === "watchlist" ? (
                     <WatchlistPage
+                      canReadMarket={auth.can("market:read")}
                       canViewPriceAlerts={auth.can("watchlist:read") && auth.can("market:read")}
                       canEditPriceAlerts={auth.can("watchlist:write")}
                       language={language}

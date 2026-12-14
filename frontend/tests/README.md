@@ -25,6 +25,8 @@ npm run build
 npm run test:browser:watchlist
 ```
 
+The stock metrics checks cover the selected symbol's PE (TTM), turnover rate, market cap and turnover, the 52-week range, and the details drawer at 320 pixels. The workspace suite also verifies switching symbols on the dashboard, market permissions, and the portfolio privacy toggle. The screenshots at `/tmp/stocks-metrics-{desktop,mobile,dashboard}.png` use simulated quotes.
+
 The same Playwright environment variables apply. Screenshots are saved as `/tmp/stocks-watchlist-desktop.png`, `/tmp/stocks-watchlist-editing.png`, `/tmp/stocks-watchlist-editing-mobile.png`, `/tmp/stocks-chips-dark.png`, `/tmp/stocks-chips-landscape.png`, `/tmp/stocks-chips-portrait.png`, `/tmp/stocks-capital-landscape.png`, `/tmp/stocks-watchlist-portrait.png`, or `/tmp/stocks-watchlist-failure.png` on failure. Mobile portrait screenshots use the viewport to avoid changing orientation media queries during a full-page capture.
 
 Mobile MA regressions verify the actual Canvas paths and their warmup alignment, plus all six values during a real touch long-press at 320, 390, 568 and 844 pixels. OHLC fields and MA60/MA120/MA250 legends must wrap inside the price pane. Screenshots are saved as `/tmp/stocks-ma-mobile-{width}.png`; `native-chart-legend.test.ts` also covers compact labels in short panes.

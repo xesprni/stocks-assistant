@@ -45,6 +45,7 @@ export interface Props {
   onBack?: () => void;
   embedded?: boolean;
   showSessionPicker?: boolean;
+  metricsRefreshMs?: number;
 }
 
 export const technicalCopy = catalogsFor("technicalAnalysis");

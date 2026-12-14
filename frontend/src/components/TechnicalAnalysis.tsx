@@ -7,6 +7,7 @@ import { IntradayCharts } from "@/components/charts/IntradayCharts";
 import { IndicatorToolbar } from "@/components/charts/IndicatorToolbar";
 import { KLineChart } from "@/components/charts/KLineChart";
 import { SymbolSideNav } from "@/components/charts/SymbolSideNav";
+import { StockMetrics } from "@/components/dashboard/StockMetrics";
 import { ScreenWakeLockButton } from "@/components/shell/ScreenWakeLock";
 import { TECHNICAL_ACTIVE_TAB_STORAGE_KEY } from "@/components/charts/technical-data";
 import { readMAPeriods, MA_PERIODS, MA_SELECTION_STORAGE_KEY, OVERLAY_INDICATORS, SUB_INDICATORS, technicalCopy, type IndicatorKey, type MAPeriod, type Props } from "@/components/charts/technical-settings";
@@ -22,7 +23,7 @@ import {
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
-export default function TechnicalAnalysis({ language, symbol, onSymbolChange, onBack, embedded = false, showSessionPicker = false }: Props) {
+export default function TechnicalAnalysis({ language, symbol, onSymbolChange, onBack, embedded = false, showSessionPicker = false, metricsRefreshMs }: Props) {
   const copy = technicalCopy[language];
   const isDark = useIsDark();
   const [displayName, setDisplayName] = useState("");
@@ -169,6 +170,9 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
                 {copy.capitalFlow}
               </button>
             </div>
+            {metricsRefreshMs != null && symbol && (
+              <StockMetrics key={symbol} layout="chart" symbol={symbol} language={language} refreshMs={metricsRefreshMs} />
+            )}
             <div className="ms-auto flex items-center gap-1">
               {showSessionPicker && supportsExtended && activeTab !== "capital" && (
                 <label className="flex items-center gap-1.5 text-xs text-muted-foreground">

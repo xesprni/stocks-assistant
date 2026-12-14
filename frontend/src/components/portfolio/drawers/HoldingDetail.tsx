@@ -1,4 +1,5 @@
 import { SideDrawer } from "@/components/common/SideDrawer";
+import { StockMetrics } from "@/components/dashboard/StockMetrics";
 import {
   formatMoney,
   holdingLabel,
@@ -12,6 +13,7 @@ import type { PortfolioPageState } from "@/components/portfolio/usePortfolioPage
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getMessages } from "@/i18n";
+import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import {
   CircleDollarSign,
@@ -22,7 +24,9 @@ import {
 
 type Props = Pick<PortfolioPageState, "detailItem" | "copy" | "setDetailItemId" | "currentMarket" | "sensitiveValue" | "hideSensitive" | "onOpenFinancials" | "editItem" | "language" | "adjustItem" | "sellItem">;
 
-export function HoldingDetail({ detailItem, copy, setDetailItemId, currentMarket, sensitiveValue, hideSensitive, onOpenFinancials, editItem, language, adjustItem, sellItem }: Props) {
+export function HoldingDetail({ detailItem, copy, setDetailItemId, currentMarket, sensitiveValue, hideSensitive, onOpenFinancials, editItem, language, adjustItem, sellItem, refreshMs }: Props & { refreshMs: number }) {
+  const { can } = useAuth();
+  const showMetrics = can("market:read");
   return (<SideDrawer open={Boolean(detailItem)} title={detailItem ? holdingLabel(detailItem) : copy.detail} subtitle={(detailItem && holdingSubtitle(detailItem)) || copy.detail} onClose={() => setDetailItemId(null)} panelClassName="lg:max-w-[560px]">
     {detailItem ? <div className="space-y-5">
       <div className="rounded-xl border border-primary/15 bg-gradient-to-br from-primary/10 to-background p-4">
@@ -35,9 +39,11 @@ export function HoldingDetail({ detailItem, copy, setDetailItemId, currentMarket
         <QuoteMetric label={copy.totalPnl} value={sensitiveValue(formatSignedMoney(holdingPnl(detailItem)))} tone={hideSensitive ? undefined : percentTone(holdingPnl(detailItem))} />
         <QuoteMetric label={copy.pnlRatio} value={formatPlain(detailItem.pnl_ratio)} tone={percentTone(detailItem.pnl_ratio)} />
         <QuoteMetric label={copy.assetRatio} value={formatPlain(detailItem.position_ratio)} />
-        <QuoteMetric label={copy.pe} value={formatPlain(detailItem.pe_ttm_ratio)} />
+        {!showMetrics && <QuoteMetric label={copy.pe} value={formatPlain(detailItem.pe_ttm_ratio)} />}
         <QuoteMetric label={copy.source} value={detailItem.valuation_price_source === "live" ? "Longbridge" : detailItem.valuation_price_source === "cost" ? copy.costSource : copy.unavailableSource} />
       </div>
+      {showMetrics && <StockMetrics key={detailItem.symbol} layout="holding" language={language} symbol={detailItem.symbol}
+        fallback={{ pe_ttm_ratio: detailItem.pe_ttm_ratio, currency: detailItem.currency }} refreshMs={refreshMs} hidePrices={hideSensitive} />}
       <div className="rounded-xl border border-border/60 p-4"><h3 className="text-xs font-medium">{copy.priceComparison}</h3><div className="mt-4 space-y-4">{[[copy.costPrice, detailItem.cost_price], [copy.currentPrice, detailItem.current_price]].map(([label, value]) => {
         const number = parseNumber(value);
         const maximum = Math.max(parseNumber(detailItem.cost_price) ?? 0, parseNumber(detailItem.current_price) ?? 0, 1);

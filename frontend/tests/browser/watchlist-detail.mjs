@@ -67,7 +67,7 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
       page.on("pageerror", error => errors.push(error.message));
       page.on("request", request => {
         const { pathname } = new URL(request.url());
-        if (/market\/(?:capital-flow|intraday|candlesticks)|dashboard\/symbol-insights/.test(pathname)) detailRequests.push(pathname);
+        if (/market\/(?:capital-flow|intraday|candlesticks)|dashboard\/symbol-(?:metrics|insights)/.test(pathname)) detailRequests.push(pathname);
       });
       await page.route(/\/api\/v1\/dashboard(?:\?|$)/, route => route.fulfill({ json: {
         watchlist: { available: true, items: rows, views: { movers: rows, gainers: rows, losers: rows, active: rows }, total: rows.length, counts_by_category: { US: 1, A: 0, H: 1 } },
@@ -106,6 +106,7 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
       await select("700.HK").waitFor();
       assert.equal(await flow.count(), 0);
       assert.ok(!detailRequests.includes("/api/v1/market/capital-flow"));
+      assert.ok(!detailRequests.includes("/api/v1/dashboard/symbol-metrics"));
       await select("700.HK").click();
       const nav = page.getByRole("navigation", { name: "个股详情" });
       await nav.waitFor();
@@ -119,6 +120,13 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
         await page.getByText("当前账号无权限查看公司基本面").waitFor();
         assert.deepEqual(detailRequests, []);
       } else {
+        const stats = page.locator(".dashboard-secondary-column .stock-metrics-inline");
+        await stats.getByText("17.80", { exact: true }).waitFor();
+        await stats.getByRole("button", { name: "全部指标" }).click();
+        await stats.getByText("市盈率 (TTM)", { exact: true }).waitFor();
+        await stats.getByText("流通市值（估）", { exact: true }).waitFor();
+        await stats.getByRole("button", { name: "收起", exact: true }).click();
+        await page.screenshot({ path: "/tmp/stocks-metrics-dashboard.png" });
         const chartSurfaces = await page.locator(".dashboard-symbol-chart").evaluate(chart =>
           [chart, chart.querySelector(".tabular-nums")].map(element => {
             const style = getComputedStyle(element);
@@ -189,6 +197,8 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
           assert.equal(await select("700.HK").getAttribute("aria-pressed"), "true");
         }
         await select("AAPL.US").click();
+        await stats.getByText("31.26", { exact: true }).waitFor();
+        assert.equal(await stats.getByText("17.80", { exact: true }).count(), 0);
         await page.locator(".dashboard-secondary-column").getByText("207 (-10%)", { exact: true }).waitFor();
         const detail = page.locator(".dashboard-secondary-column");
         await detail.locator("dl").filter({ hasText: "夜盘" }).getByText("+2.27%", { exact: true }).waitFor();

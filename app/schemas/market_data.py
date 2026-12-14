@@ -18,6 +18,12 @@ class SecurityStaticInfo(BaseModel):
     lot_size: str = ""
     board: str = ""
     security_type: str = ""
+    total_shares: str | None = None
+    circulating_shares: str | None = None
+    eps: str | None = None
+    eps_ttm: str | None = None
+    bps: str | None = None
+    dividend_per_share: str | None = None
 
 
 class RealtimeQuote(SessionQuote):

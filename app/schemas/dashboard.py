@@ -5,7 +5,8 @@ from typing import Any, Literal
 from pydantic import Field
 
 from app.schemas.base import AppModel as BaseModel
-from app.schemas.market import QuoteItem
+from app.schemas.market import QuoteItem, SessionQuote
+from app.schemas.market_data import SecurityStaticInfo
 from app.schemas.portfolio import PortfolioItem, PortfolioMarket
 
 WatchlistViewKey = Literal["movers", "gainers", "losers", "active"]
@@ -89,6 +90,42 @@ class DashboardPortfolioModule(DashboardModule):
     """Portfolio summary grouped by market."""
 
     markets: list[DashboardPortfolioMarket] = Field(default_factory=list)
+
+
+class StockMetricsQuote(SessionQuote):
+    """常规时段的报价。计算指标也可提供部分报价字段。"""
+
+    open: str | None = None
+
+
+class StockIndicators(BaseModel):
+    """长桥计算指标中的百分数沿用上游数值，不含百分号。"""
+
+    pe_ttm_ratio: str | None = None
+    pb_ratio: str | None = None
+    dividend_ratio_ttm: str | None = None
+    total_market_value: str | None = None
+    turnover_rate: str | None = None
+    volume_ratio: str | None = None
+    amplitude: str | None = None
+    capital_flow: str | None = None
+    five_minutes_change_rate: str | None = None
+    five_day_change_rate: str | None = None
+    ten_day_change_rate: str | None = None
+    half_year_change_rate: str | None = None
+    ytd_change_rate: str | None = None
+
+
+class StockMetricsResponse(BaseModel):
+    symbol: str
+    source: Literal["longbridge"] = "longbridge"
+    fetched_at: str
+    time_zone: str
+    quote: StockMetricsQuote
+    indicators: StockIndicators | None = None
+    static_info: SecurityStaticInfo | None = None
+    estimated_float_value: str | None = None
+    partial: bool = False
 
 
 class DashboardSymbolInsightSection(BaseModel):

@@ -109,6 +109,14 @@ openapi-trade.longbridge.com
 
 打开个股详情或图表中的「资金」标签时，工作台调用 `QuoteContext.capital_flow(symbol)` 获取该证券的分钟净流入，显示盘中高低点和最后一个数据点的时间。金额以标的结算货币计，SDK 另提供 `capital_distribution(symbol)` 查询大、中、小单的流入与流出。[资金流向](https://open.longbridge.com/zh-CN/docs/quote/pull/capital-flow-intraday) · [资金分布](https://open.longbridge.com/zh-CN/docs/quote/pull/capital-distribution)
 
+### 个股基础信息
+
+首页个股详情、公司图表和持仓详情通过 `GET /api/v1/dashboard/symbol-metrics?symbol=700.HK` 读取选中证券的基础信息，需 `market:read` 权限。接口复用报价和证券资料缓存，并用一次 `QuoteContext.calc_indexes` 查询该证券的估值、交易活跃度和区间涨跌幅。部分数据源不可用时返回 `partial=true`，前端保留可用字段，缺失值显示为「—」。
+
+- PE 使用滚动市盈率 `PeTtmRatio`。换手率、振幅、涨跌幅和滚动股息率 `DividendRatioTtm` 沿用长桥返回的百分数。Python SDK 静态资料的 `dividend_yield` 表示每股股息。[长桥计算指标](https://open.longbridge.com/zh-CN/docs/quote/pull/calc-index) · [证券基本信息](https://open.longbridge.com/zh-CN/docs/quote/pull/static)
+- 总市值取 `TotalMarketValue`，流通市值由常规时段最新价乘以流通股本估算。价格和金额以标的报价币种展示。切换美股图表时段不改变这组基础信息的口径。
+- 展开全部指标时，客户端才读取[前复权日 K](https://open.longbridge.com/zh-CN/docs/quote/pull/candlestick)。52 周区间以交易所当地报价日为截止日，统计含当天在内最近 364 个自然日的可用高低价，并纳入最新日内高低价。上市不足 52 周时只统计已有数据。
+
 ### 分时图时段
 
 美股以盘中报价为主。长桥连接在 API Key、OAuth 和环境凭据三种入口启用夜盘。盘中价格下方只展示当前延长时段内有成交的快照，涨跌幅按该快照的 `prev_close` 计算。`active_session` 给出美东时段的起止时间，半日市盘后按长桥交易日历判定，页面在时段结束时移除该行。[官方实时报价](https://open.longbridge.com/zh-CN/docs/quote/pull/quote) · [美股时段与半日市](https://longbridge.com/hk/zh-CN/support/topics/us-trade/29gat9a)

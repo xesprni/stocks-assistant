@@ -249,10 +249,11 @@ function RowActions({
   );
 }
 
-export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolChange, onOpenFinancials, canViewPriceAlerts = false, canEditPriceAlerts = false }: {
+export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolChange, onOpenFinancials, canViewPriceAlerts = false, canEditPriceAlerts = false, canReadMarket = false }: {
   language: AppLanguage; selectedSymbol?: string; onSelectedSymbolChange?: (symbol: string) => void;
   onOpenFinancials: (symbol: string) => void;
   canViewPriceAlerts?: boolean; canEditPriceAlerts?: boolean;
+  canReadMarket?: boolean;
 }) {
   const common = i18n[language].common, copy = i18n[language].watchlist;
   const [category, setCategory] = usePageViewState<WatchlistMarket>("watchlistMarket", () =>
@@ -260,7 +261,8 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
   const [activeSymbol, setActiveSymbol] = usePageViewState<string>("watchlistSymbol", selectedSymbol);
   const [showLandscapeList, setShowLandscapeList] = usePageViewState<boolean>("watchlistLandscapeList", false);
   const previousSymbol = useRef(selectedSymbol);
-  const { controller, items, loading: isLoading, refreshing, error, editing, savingOrder, mutating, draftOrder, sort, orderError } = useWatchlistController("all", loadStoredWatchlistRefreshSeconds());
+  const refreshSeconds = loadStoredWatchlistRefreshSeconds();
+  const { controller, items, loading: isLoading, refreshing, error, editing, savingOrder, mutating, draftOrder, sort, orderError } = useWatchlistController("all", refreshSeconds);
   const groupState = useWatchlistGroups();
   const [group, setGroup] = usePageViewState<WatchlistGroupFilter>("watchlistGroup", "all");
   const [localQuery, setLocalQuery] = usePageViewState<string>("watchlistQuery", "");
@@ -446,6 +448,7 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
         </aside>
         <div className="watchlist-analysis-shell finance-module flex min-h-[560px] min-w-0 flex-col overflow-hidden overscroll-x-contain rounded-md border border-border/80 bg-card/45 sm:min-h-[640px] lg:min-h-0">
           {activeSymbol ? <TechnicalAnalysis embedded showSessionPicker language={language} symbol={activeSymbol}
+            metricsRefreshMs={canReadMarket ? refreshSeconds * 1000 : undefined}
             onBack={() => setShowLandscapeList(true)} onSymbolChange={handleSelect} /> :
             <SoftState icon={<Star className="size-8" />}><span className="block font-medium">{copy.emptyTitle}</span><span className="mt-1 block text-xs">{copy.emptyHint}</span></SoftState>}
         </div>

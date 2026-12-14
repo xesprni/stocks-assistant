@@ -71,6 +71,52 @@ export interface DashboardMarketModule extends DashboardModule {
   indices: QuoteItem[];
 }
 
+export type StockMetricsQuote = Pick<QuoteItem,
+  "timestamp" | "last_done" | "change_value" | "change_rate" | "prev_close" |
+  "open" | "high" | "low" | "volume" | "turnover"
+>;
+
+export interface StockMetricsResponse {
+  symbol: string;
+  source: "longbridge";
+  fetched_at: string;
+  time_zone: string;
+  partial: boolean;
+  quote: StockMetricsQuote;
+  estimated_float_value: string | null;
+  indicators: {
+    pe_ttm_ratio: string | null;
+    pb_ratio: string | null;
+    dividend_ratio_ttm: string | null;
+    total_market_value: string | null;
+    turnover_rate: string | null;
+    volume_ratio: string | null;
+    amplitude: string | null;
+    capital_flow: string | null;
+    five_minutes_change_rate: string | null;
+    five_day_change_rate: string | null;
+    ten_day_change_rate: string | null;
+    half_year_change_rate: string | null;
+    ytd_change_rate: string | null;
+  } | null;
+  static_info: {
+    symbol: string;
+    name: string;
+    name_cn: string;
+    name_hk: string;
+    name_en: string;
+    exchange: string;
+    currency: string;
+    lot_size: string;
+    total_shares: string | null;
+    circulating_shares: string | null;
+    eps: string | null;
+    eps_ttm: string | null;
+    bps: string | null;
+    dividend_per_share: string | null;
+  } | null;
+}
+
 export interface DashboardSymbolInsightSection {
   available: boolean;
   error: string | null;

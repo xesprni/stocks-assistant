@@ -13,6 +13,7 @@ import { checkMobileScroll } from "./mobile-scroll.mjs";
 import { checkWebKit } from "./retina.mjs";
 import { checkScreenWakeLock } from "./screen-wake-lock.mjs";
 import { checkWatchlistDetail } from "./watchlist-detail.mjs";
+import { stockMetricsFixture } from "./stock-metrics.mjs";
 const { chromium, webkit, devices } = await import(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
 const useWebKit = process.argv.includes("--webkit");
 const dist = new URL("../../dist/", import.meta.url);
@@ -131,6 +132,7 @@ const routeFixture = async (route) => {
     return route.fulfill({ contentType: "text/event-stream", body: data.map((event, i) => `data: ${JSON.stringify({ ...event, event_id: i + 1, run_id: "run" })}\n\n`).join("") });
   }
   if (path === "/api/v1/watchlist") return json({ items: [], total: 0 });
+  if (path === "/api/v1/dashboard/symbol-metrics") return json(stockMetricsFixture(url.searchParams.get("symbol")));
   if (path === "/api/v1/market/candlesticks") return json({ symbol, bars: Array.from({ length: 500 }, (_, i) => ({ timestamp: 1720000000 + i * 86400, open: String(100 + i / 10), high: String(103 + i / 10), low: String(98 + i / 10), close: String(101 + i / 10), volume: "10000", turnover: "1000000" })) });
   if (path === "/api/v1/news") return json({ symbol, news: [{ id: "story", title: "Fixture company news", description: "Longbridge news remains available", published_at: "2026-09-30", url: "https://example.invalid/story", likes_count: 0, comments_count: 0, shares_count: 0 }], total: 1 });
   if (path === "/api/v1/fundamentals/financial-reports") return json({ symbol, kind: "All", statements: [] });
@@ -326,7 +328,22 @@ async function checkAShareHoldingLabels() {
     await page.getByRole("button", { name: /^浦发银行 60\.00%/ }).click();
     const detail = page.getByRole("dialog", { name: "浦发银行", exact: true });
     await detail.getByText("600000.SH", { exact: true }).waitFor();
+    await detail.getByText("31.26", { exact: true }).waitFor();
+    await detail.getByRole("button", { name: "全部指标" }).click();
+    await detail.getByText("流通股本", { exact: true }).waitFor();
+    await detail.getByText("52 周区间", { exact: true }).waitFor();
     await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "隐藏敏感数据" }).click();
+    await page.getByRole("button", { name: /^浦发银行 60\.00%/ }).click();
+    await detail.getByText("31.26", { exact: true }).waitFor();
+    await detail.getByRole("button", { name: "全部指标" }).click();
+    const metrics = detail.locator(".stock-metrics-details");
+    await metrics.getByText("流通股本", { exact: true }).waitFor();
+    assert.equal(await metrics.locator("dd").first().innerText(), "***");
+    assert.equal(await metrics.locator("dd").first().getAttribute("title"), null);
+    assert.equal(await metrics.getByText("52 周区间").count(), 0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "显示敏感数据" }).click();
     await page.getByRole("radio", { name: "美股", exact: true }).click();
   } finally {
     await page.unroute(route);

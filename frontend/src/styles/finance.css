@@ -49,6 +49,72 @@
     border-bottom: 1px solid hsl(var(--border) / 0.5);
   }
 
+  .technical-tab-bar,
+  .stock-metrics-strip,
+  .stock-metrics-inline,
+  .stock-metrics-details {
+    container-type: inline-size;
+  }
+
+  .stock-metrics-context {
+    display: none;
+  }
+
+  @container (width >= 54rem) {
+    .stock-metrics-context {
+      display: inline-flex;
+    }
+  }
+
+  .stock-metrics-summary {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .stock-metrics-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .stock-metrics-grid dd,
+  .stock-metrics-summary dd {
+    overflow-wrap: anywhere;
+  }
+
+  @container (width < 44rem) {
+    .stock-metrics-strip .stock-metrics-summary > :nth-child(n + 5) {
+      display: none;
+    }
+  }
+
+  @container (width >= 44rem) {
+    .stock-metrics-strip .stock-metrics-summary {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+  }
+
+  @container (width < 22rem) {
+    .stock-metrics-grid,
+    .stock-metrics-summary {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .stock-metrics-summary > div {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0 0.25rem;
+    }
+    .stock-metrics-summary {
+      column-gap: 1rem;
+    }
+  }
+
+  /* 矮屏保留基础信息按钮，图表仍能使用完整的纵向空间。 */
+  @media (orientation: landscape) and (max-height: 560px) {
+    .stock-metrics-strip {
+      display: none;
+    }
+  }
+
   .finance-row-card,
   .finance-data-card {
     border-color: transparent !important;
