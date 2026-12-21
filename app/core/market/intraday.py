@@ -5,6 +5,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from app.constants.market import (
+    HISTORICAL_INTRADAY_PERIOD_GAP_SECONDS,
     US_HALF_DAY_CLOSE,
     US_HALF_DAY_POST_CLOSE,
     US_MARKET_TIMEZONE,
@@ -123,9 +124,12 @@ def candle_minutes(
         if key != previous:
             volume = turnover = Decimal(0)
             previous = key
-        # 历史分钟 K 线没有均价，用该时段真实成交额和成交量累算。
+        # 历史分钟 K 线没有均价。部分 A 股历史响应还会省略成交额，使用收盘价乘成交量
+        # 作为该分钟的成交额兜底，避免均价线从零开始或退化成一条异常直线。
         shares, amount = Decimal(candle.volume), Decimal(candle.turnover)
-        if shares > 0 and amount > 0:
+        if shares > 0:
+            if amount <= 0:
+                amount = Decimal(candle.close) * shares
             turnover += amount
             volume += shares
         minutes.append(
@@ -139,6 +143,20 @@ def candle_minutes(
             )
         )
     return minutes
+
+
+def observed_intraday_periods(bars: list[IntradayItem]) -> list[IntradayPeriod]:
+    """按实际分钟缺口划分历史常规时段，保留 A 股午休等空档。"""
+    periods: list[IntradayPeriod] = []
+    for bar in bars:
+        if (
+            not periods
+            or bar.timestamp - periods[-1].closes_at > HISTORICAL_INTRADAY_PERIOD_GAP_SECONDS
+        ):
+            periods.append(IntradayPeriod(opens_at=bar.timestamp, closes_at=bar.timestamp))
+        else:
+            periods[-1] = periods[-1].model_copy(update={"closes_at": bar.timestamp})
+    return periods
 
 
 def regular_open_window(

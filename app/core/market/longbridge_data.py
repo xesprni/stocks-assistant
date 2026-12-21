@@ -39,6 +39,7 @@ from app.core.market.errors import (
 from app.core.market.intraday import (
     candle_minutes,
     extended_quote_period,
+    observed_intraday_periods,
     regular_open_window,
     session_period,
     session_snapshot,
@@ -242,7 +243,7 @@ class LongbridgeMarketDataMixin:
             trading_date=trading_date,
             prev_close=prev_close,
             # 历史时段按实际分钟铺图，避免将今天的作息套到半日市或午休。
-            session=IntradaySession(time_zone=zone.key, periods=[]),
+            session=IntradaySession(time_zone=zone.key, periods=observed_intraday_periods(bars)),
             bars=bars,
         )
 

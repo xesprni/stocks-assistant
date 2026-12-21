@@ -38,8 +38,8 @@ export function NativeStockChart({
   const crosshairRef = useRef<(NativeCrosshairState & { y: number }) | null>(null);
   const dragRef = useRef<(ChartPointer & { panning: boolean; tapStartedAt: number | null }) | null>(null);
   const lastTapRef = useRef<{ point: ChartPoint; clientPoint: ChartPoint; at: number; candleTime: number | null } | null>(null);
-  const lastPointerTypeRef = useRef("");
   const suppressTouchClickRef = useRef(false);
+  const lastTouchDoubleTapAtRef = useRef(0);
   const clickGuardRef = useRef<{ x: number; y: number; until: number } | null>(null);
   const activePointersRef = useRef(new Map<number, ChartPointer>());
   const pinchRef = useRef<PinchState | null>(null);
@@ -448,7 +448,7 @@ export function NativeStockChart({
     const remaining = activePointersRef.current.size === 1
       ? activePointersRef.current.values().next().value
       : null;
-    dragRef.current = remaining ? { ...remaining, panning: true, tapStartedAt: null } : null;
+    dragRef.current = remaining ? { ...remaining, panning: false, tapStartedAt: null } : null;
   };
 
   const applyPinch = () => {
@@ -540,25 +540,8 @@ export function NativeStockChart({
     const preventChartGestureDefault = (event: TouchEvent) => {
       reconcileTouchState(event);
       if (!event.cancelable) return;
-      if (event.targetTouches.length > 1 || inspectPointerIdRef.current != null || dragRef.current?.panning) {
-        event.preventDefault();
-        return;
-      }
-      // touchmove 监听器先于 React 的 pointermove 运行。提前锁定明确的横拖，避免
-      // 浏览器把斜向起手判成纵向滚动并取消指针，后续单指就会落入错误的捏合状态。
-      const drag = dragRef.current;
-      const touch = event.targetTouches[0];
-      if (!drag || drag.pointerType !== "touch" || drag.panning || !touch) return;
-      const point = pointFromEvent(touch);
-      const dx = point.x - drag.x;
-      const dy = point.y - drag.y;
-      if (Math.hypot(dx, dy) <= TOUCH_PAN_THRESHOLD_PX || Math.abs(dy) > Math.abs(dx)) return;
-      clearLongPressTimer();
-      lastTapRef.current = null;
-      clearCrosshair();
-      dragRef.current = { ...drag, panning: true, tapStartedAt: null };
-      event.preventDefault();
-      scheduleDraw();
+      // 单指不平移图表。只有捏合或长按读数时才阻止浏览器默认手势。
+      if (event.targetTouches.length > 1 || inspectPointerIdRef.current != null) event.preventDefault();
     };
     const finishTouch = (event: TouchEvent) => {
       reconcileTouchState(event);
@@ -600,6 +583,7 @@ export function NativeStockChart({
       dismissTap();
       suppressTouchClickRef.current = true;
       clickGuardRef.current = { x: clientPoint.x, y: clientPoint.y, until: window.performance.now() + TOUCH_CLICK_GUARD_MS };
+      lastTouchDoubleTapAtRef.current = window.performance.now();
       canvasRef.current?.focus({ preventScroll: true });
       onCandleDoubleClick(previous.candleTime);
       return;
@@ -654,7 +638,7 @@ export function NativeStockChart({
       if (pointers.size >= 2) startPinch();
       else {
         const remaining = pointers.values().next().value;
-        dragRef.current = remaining ? { ...remaining, panning: true, tapStartedAt: null } : null;
+        dragRef.current = remaining ? { ...remaining, panning: false, tapStartedAt: null } : null;
       }
     } else if (!pointers.size) {
       dragRef.current = null;
@@ -723,7 +707,11 @@ export function NativeStockChart({
         style={{ cursor: dragRef.current ? "grabbing" : "crosshair", touchAction: "pan-y" }}
         onContextMenu={(event) => event.preventDefault()}
         onDoubleClick={(event) => {
-          if (lastPointerTypeRef.current === "touch" || !onCandleDoubleClick || event.button !== 0) return;
+          if (!onCandleDoubleClick || event.button !== 0) return;
+          // 触摸双击已经由 pointerup 打开弹窗，部分浏览器随后还会补发 dblclick。
+          // 只抑制这一小段时间内的重复事件，避免误伤触控设备上的桌面鼠标双击。
+          if (lastTouchDoubleTapAtRef.current > 0 &&
+              window.performance.now() - lastTouchDoubleTapAtRef.current <= TOUCH_CLICK_GUARD_MS) return;
           const time = candleAt(pointFromEvent(event));
           if (time != null) {
             event.currentTarget.focus({ preventScroll: true });
@@ -735,9 +723,7 @@ export function NativeStockChart({
             discardStalePrimaryTouch();
           }
           suppressTouchClickRef.current = false;
-          lastPointerTypeRef.current = event.pointerType;
           if (event.pointerType !== "touch") lastTapRef.current = null;
-          if (event.pointerType !== "touch") event.preventDefault();
           if (dataRef.current.times.length === 0) return;
           event.currentTarget.setPointerCapture(event.pointerId);
           const point = { ...pointFromEvent(event), pointerType: event.pointerType, pointerId: event.pointerId };
@@ -793,16 +779,6 @@ export function NativeStockChart({
           }
           const drag = dragRef.current;
           if (event.pointerType === "touch" && !drag) return;
-          // 触摸指针可能在系统接管滚动时先收到 pointercancel，再收到另一根手指的事件。
-          // 防止沿用已取消手指的起点，把后续单指移动误判成缩放或拖动。
-          if (event.pointerType === "touch" && drag && drag.pointerId !== event.pointerId) {
-            if (pointers.size === 1) {
-              clearCrosshair();
-              dragRef.current = { ...point, panning: true, tapStartedAt: null };
-              scheduleDraw();
-            }
-            return;
-          }
           if (drag?.pointerType === "touch" && !drag.panning) {
             const dx = point.x - drag.x;
             const dy = point.y - drag.y;
@@ -815,14 +791,15 @@ export function NativeStockChart({
               scheduleDraw();
               return;
             }
-            if (Math.abs(dy) > Math.abs(dx)) {
+            // 单指不改变图表视窗。长按后的 inspect 分支会继续更新指示线，普通
+            // 触摸只在超过阈值后取消轻点，纵向移动仍交给页面滚动。
+            if (distance > TOUCH_PAN_THRESHOLD_PX) {
               lastTapRef.current = null;
               clearCrosshair();
-              // 浏览器接管滚动时会发 pointercancel。在此之前允许手势转向横拖。
               drag.tapStartedAt = null;
               scheduleDraw();
-              return;
             }
+            return;
           }
           const layout = layoutsRef.current[0];
           if (drag && layout && dataRef.current.times.length) {

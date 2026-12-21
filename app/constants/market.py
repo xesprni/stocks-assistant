@@ -42,6 +42,8 @@ US_HALF_DAY_POST_CLOSE = time(17)
 US_REGULAR_MINUTE_COUNT = 391
 # 向前取日 K 时，起始日自身也可能在返回结果内。
 PREVIOUS_CLOSE_BAR_COUNT = 2
+# 历史分时用实际成交分钟划分时段，短暂缺一两根 K 线仍视为同一时段。
+HISTORICAL_INTRADAY_PERIOD_GAP_SECONDS = 5 * 60
 
 
 class QuoteSession(StrEnum):

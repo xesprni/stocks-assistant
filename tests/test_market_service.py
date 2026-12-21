@@ -279,6 +279,32 @@ class MarketServiceConfigTest(unittest.TestCase):
         ctx.quote.assert_not_called()
         ctx.intraday.assert_not_called()
 
+    def test_historical_cn_intraday_fills_missing_turnover_and_preserves_lunch_break(self):
+        zone = ZoneInfo("Asia/Shanghai")
+        morning = datetime(2026, 11, 30, 9, 30, tzinfo=zone)
+        afternoon = datetime(2026, 11, 30, 13, 0, tzinfo=zone)
+        ctx = Mock()
+        ctx.history_candlesticks_by_date.return_value = [
+            SimpleNamespace(timestamp=morning, close="10", volume="100", turnover="0"),
+            SimpleNamespace(
+                timestamp=morning + timedelta(minutes=1), close="11", volume="100", turnover="0"
+            ),
+            SimpleNamespace(timestamp=afternoon, close="12", volume="100", turnover="0"),
+        ]
+        ctx.history_candlesticks_by_offset.return_value = []
+        with tempfile.TemporaryDirectory() as tmp:
+            chart = FakeMarketService(tmp, ctx).get_historical_intraday("600519.SH", morning.date())
+
+        self.assertEqual(chart.session.time_zone, zone.key)
+        self.assertEqual([bar.avg_price for bar in chart.bars], ["10", "10.5", "11"])
+        self.assertEqual(
+            [(period.opens_at, period.closes_at) for period in chart.session.periods],
+            [
+                (int(morning.timestamp()), int((morning + timedelta(minutes=1)).timestamp())),
+                (int(afternoon.timestamp()), int(afternoon.timestamp())),
+            ],
+        )
+
     def test_one_day_extends_friday_regular_with_post_and_sunday_night_until_monday_open(self):
         zone = ZoneInfo("America/New_York")
         friday = datetime(2026, 11, 27, 9, 30, tzinfo=zone)
