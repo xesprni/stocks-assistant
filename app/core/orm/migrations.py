@@ -14,10 +14,22 @@ def init_app_schema(engine: Engine) -> None:
 
     AppBase.metadata.create_all(engine)
     with engine.begin() as conn:
+        _ensure_quant_trade_schema(conn)
         _ensure_users_profile_schema(conn)
         _ensure_login_sessions_device_schema(conn)
         _ensure_refresh_tokens_session_schema(conn)
         _ensure_mcp_oauth_tokens_schema(conn)
+
+
+def _ensure_quant_trade_schema(conn: Connection) -> None:
+    """Add optional execution metadata to databases created before auto trading."""
+    columns = _table_columns(conn, "quant_trade_records")
+    if "signal_confidence" not in columns:
+        conn.exec_driver_sql("ALTER TABLE quant_trade_records ADD COLUMN signal_confidence FLOAT")
+    if "auto_triggered" not in columns:
+        conn.exec_driver_sql(
+            "ALTER TABLE quant_trade_records ADD COLUMN auto_triggered INTEGER NOT NULL DEFAULT 0"
+        )
 
 
 def init_session_schema(engine: Engine) -> None:

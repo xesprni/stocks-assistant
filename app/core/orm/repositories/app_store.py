@@ -23,6 +23,7 @@ from app.core.orm.repositories.identity import IdentityRepository
 from app.core.orm.repositories.integrations import IntegrationRepository
 from app.core.orm.repositories.legacy_app_data import LegacyAppDataMigrator
 from app.core.orm.repositories.login_sessions import LoginSessionRepository
+from app.core.orm.repositories.quant import QuantRepository
 from app.core.orm.repositories.two_factor import TwoFactorRepository
 from app.core.orm.secret_key import initialize_key
 
@@ -39,6 +40,7 @@ class AppStoreRepository:
         self.identity = IdentityRepository(self.session_factory)
         self.two_factor = TwoFactorRepository(self.session_factory)
         self.login_sessions = LoginSessionRepository(self.session_factory)
+        self.quant = QuantRepository(self.session_factory)
         self.integrations = IntegrationRepository(self.session_factory, self.config)
         self.legacy_data = LegacyAppDataMigrator(self.config, self.integrations)
         self._init_seed_data()
@@ -202,6 +204,22 @@ class AppStoreRepository:
         detail: dict[str, Any] | None = None,
     ) -> None:
         return self.identity.audit(user_id, action, resource, detail)
+
+    def record_quant_trade(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.quant.record_trade(payload)
+
+    def list_quant_trades(
+        self, user_id: str, *, limit: int = 100, symbol: str | None = None
+    ) -> list[dict[str, Any]]:
+        return self.quant.list_trades(user_id, limit=limit, symbol=symbol)
+
+    def record_quant_model_run(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.quant.record_model_run(payload)
+
+    def list_quant_model_runs(
+        self, user_id: str, *, limit: int = 100, symbol: str | None = None
+    ) -> list[dict[str, Any]]:
+        return self.quant.list_model_runs(user_id, limit=limit, symbol=symbol)
 
     def create_login_session(
         self,

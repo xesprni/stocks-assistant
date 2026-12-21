@@ -81,7 +81,9 @@ class QuantTool(BaseTool):
             count = int(params.get("count", QUANT_DEFAULT_BARS))
             period = str(params.get("period") or "1D")
             if action == "signal":
-                return ToolResult.success(service.signal(symbol, period, count, self.settings))
+                return ToolResult.success(
+                    service.signal(symbol, period, count, self.settings, user_id=self.user_id)
+                )
             if action == "backtest":
                 return ToolResult.success(
                     service.backtest(
@@ -90,6 +92,7 @@ class QuantTool(BaseTool):
                         count,
                         float(params.get("initial_capital", DEFAULT_QUANT_INITIAL_CAPITAL)),
                         self.settings,
+                        user_id=self.user_id,
                     )
                 )
             if action == "order":
@@ -102,9 +105,18 @@ class QuantTool(BaseTool):
                     else None,
                     confirm=bool(params.get("confirm", False)),
                 )
-                return ToolResult.success(
-                    service.place_order(request, self.settings, user_id=self.user_id)
-                )
+                try:
+                    result = service.place_order(request, self.settings, user_id=self.user_id)
+                except Exception as exc:
+                    if self.user_id:
+                        service.record_order_rejection(
+                            request,
+                            self.settings,
+                            user_id=self.user_id,
+                            detail=str(exc),
+                        )
+                    raise
+                return ToolResult.success(result)
             return ToolResult.fail(f"Unknown quant action: {action}")
         except (QuantTradingDisabledError, QuantRiskError, ValueError, TypeError) as exc:
             return ToolResult.fail(str(exc))

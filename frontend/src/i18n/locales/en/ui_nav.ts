@@ -63,5 +63,9 @@ export default {
   "config": [
     "Config",
     "Runtime settings"
+  ],
+  "quant": [
+    "Quant",
+    "Model/trading"
   ]
 };

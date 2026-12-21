@@ -37,6 +37,7 @@ import ui_skillsPage from "./ui_skillsPage";
 import ui_subagents from "./ui_subagents";
 import ui_watchlist from "./ui_watchlist";
 import users from "./users";
+import quant from "./quant";
 
 import type { Messages } from "../../types";
 export const en = {
@@ -65,6 +66,7 @@ export const en = {
   users,
   portfolioCharts,
   priceAlerts,
+  quant,
   ui: {
     nav: ui_nav,
     groups: ui_groups,

@@ -15,7 +15,8 @@ export type Page =
   | "memory"
   | "knowledge"
   | "scheduler"
-  | "users";
+  | "users"
+  | "quant";
 
 export type Theme = "system" | "dark" | "light";
 export type EffectiveTheme = "dark" | "light";

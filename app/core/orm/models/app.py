@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import ForeignKey, Index, Integer, Text
+from sqlalchemy import Float, ForeignKey, Index, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.orm.base import AppBase
@@ -240,3 +240,65 @@ class SubagentRole(AppBase):
     name: Mapped[str] = mapped_column(Text, primary_key=True)
     role_json: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class QuantTradeRecord(AppBase):
+    """量化订单尝试和 IBKR 返回状态的持久化快照。"""
+
+    __tablename__ = "quant_trade_records"
+    __table_args__ = (
+        Index("idx_quant_trades_user_created", "user_id", "created_at"),
+        Index("idx_quant_trades_user_symbol_created", "user_id", "symbol", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    symbol: Mapped[str] = mapped_column(Text, nullable=False)
+    action: Mapped[str] = mapped_column(Text, nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    requested_price: Mapped[str | None] = mapped_column(Text)
+    filled_price: Mapped[str | None] = mapped_column(Text)
+    filled_quantity: Mapped[int | None] = mapped_column(Integer)
+    order_id: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    broker: Mapped[str] = mapped_column(Text, nullable=False, default="ibkr")
+    paper_trading: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    model_version: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    signal_action: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    signal_score: Mapped[float | None] = mapped_column(Float)
+    signal_confidence: Mapped[float | None] = mapped_column(Float)
+    auto_triggered: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class QuantModelRun(AppBase):
+    """量化信号和回测结果的可追溯指标快照。"""
+
+    __tablename__ = "quant_model_runs"
+    __table_args__ = (
+        Index("idx_quant_runs_user_created", "user_id", "created_at"),
+        Index("idx_quant_runs_user_symbol_created", "user_id", "symbol", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    symbol: Mapped[str] = mapped_column(Text, nullable=False)
+    period: Mapped[str] = mapped_column(Text, nullable=False, default="1D")
+    bars: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    model_version: Mapped[str] = mapped_column(Text, nullable=False)
+    action: Mapped[str] = mapped_column(Text, nullable=False, default="hold")
+    score: Mapped[float | None] = mapped_column(Float)
+    confidence: Mapped[float | None] = mapped_column(Float)
+    total_return_pct: Mapped[float | None] = mapped_column(Float)
+    annualized_return_pct: Mapped[float | None] = mapped_column(Float)
+    max_drawdown_pct: Mapped[float | None] = mapped_column(Float)
+    win_rate_pct: Mapped[float | None] = mapped_column(Float)
+    trades: Mapped[int | None] = mapped_column(Integer)
+    metrics_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)

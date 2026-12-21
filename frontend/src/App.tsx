@@ -83,6 +83,8 @@ const TracingPage = lazy(() => import("@/pages/TracingPage").then((module) => ({
 
 const UsersPage = lazy(() => import("@/pages/UsersPage").then((module) => ({ default: module.UsersPage })));
 
+const QuantPage = lazy(() => import("@/pages/QuantPage").then((module) => ({ default: module.QuantPage })));
+
 const WatchlistPage = lazy(() => import("@/pages/WatchlistPage").then((module) => ({ default: module.WatchlistPage })));
 
 const MOBILE_HEADER_VISIBLE_KEY = "stocks-assistant-mobile-header-visible";
@@ -765,6 +767,8 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
                   {activePage === "security" ? <SecurityPage confirmAction={confirmDialog.confirm} language={language} /> : null}
 
                   {activePage === "users" ? <UsersPage language={language} /> : null}
+
+                  {activePage === "quant" ? <QuantPage language={language} onOpenConfig={() => handleNavigate("config")} /> : null}
 
                   {activePage === "config" ? (
                     <ConfigPage

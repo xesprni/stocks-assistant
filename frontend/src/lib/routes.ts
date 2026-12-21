@@ -20,6 +20,7 @@ export const DEFAULT_PAGE_PERMISSION: Partial<Record<Page, string>> = {
   knowledge: "knowledge:read",
   scheduler: "scheduler:read",
   users: "users:manage",
+  quant: "quant:read",
 };
 
 export const PAGE_PATH: Record<Page, string> = {
@@ -40,6 +41,7 @@ export const PAGE_PATH: Record<Page, string> = {
   knowledge: "/knowledge",
   scheduler: "/alerts",
   users: "/users",
+  quant: "/quant",
 };
 
 export const PATH_PAGE = new Map<string, Page>([
@@ -52,6 +54,7 @@ export const PATH_PAGE = new Map<string, Page>([
   ["/market/config", "config"],
   ["/overview", "overview"],
   ["/scheduler", "scheduler"],
+  ["/quant", "quant"],
 ]);
 
 export function normalizeRoutePath(pathname: string) {

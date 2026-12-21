@@ -82,7 +82,28 @@ async def persist_config_update(update: ConfigUpdate, current: CurrentUser) -> S
 
     if "scheduler_enabled" in system_patch:
         await _refresh_scheduler()
+    if patch.keys() & {
+        "quant_enabled",
+        "quant_auto_trading_enabled",
+        "quant_auto_symbols",
+        "quant_auto_interval_seconds",
+        "quant_auto_min_confidence",
+        "quant_auto_order_quantity",
+        "quant_auto_cooldown_seconds",
+        "ibkr_enabled",
+    }:
+        await _refresh_quant_runner(None if system_patch else current.id)
     return get_effective_settings(current.id)
+
+
+async def _refresh_quant_runner(user_id: str | None) -> None:
+    from app import deps
+
+    try:
+        runner = deps.get_quant_auto_runner()
+        await runner.reconcile(user_id)
+    except Exception:
+        logger.warning("Saved quant configuration, but auto runner refresh failed", exc_info=True)
 
 
 async def _refresh_mcp(user_id: str | None) -> None:

@@ -160,6 +160,26 @@ export function SettingsFeatures({ canManageSystem, copy, draft, patchDraft, lan
           <Field label={copy.quantMaxDailyLossPct} description={copy.quantMaxDailyLossPctHint}>
             <Input max={1} min={0.001} step={0.005} type="number" value={draft.quant_max_daily_loss_pct ?? 0.02} onChange={(event) => patchDraft({ quant_max_daily_loss_pct: Number(event.target.value) })} />
           </Field>
+          <Field label={copy.quantAutoSymbols} description={copy.quantAutoSymbolsHint}>
+            <Input
+              disabled={!draft.quant_auto_trading_enabled}
+              value={(draft.quant_auto_symbols ?? []).join(", ")}
+              placeholder="AAPL.US, MSFT.US"
+              onChange={(event) => patchDraft({ quant_auto_symbols: event.target.value.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean) })}
+            />
+          </Field>
+          <Field label={copy.quantAutoInterval}>
+            <Input disabled={!draft.quant_auto_trading_enabled} min={60} max={86400} step={60} type="number" value={draft.quant_auto_interval_seconds ?? 900} onChange={(event) => patchDraft({ quant_auto_interval_seconds: Number(event.target.value) })} />
+          </Field>
+          <Field label={copy.quantAutoMinConfidence}>
+            <Input disabled={!draft.quant_auto_trading_enabled} min={0.5} max={1} step={0.01} type="number" value={draft.quant_auto_min_confidence ?? 0.6} onChange={(event) => patchDraft({ quant_auto_min_confidence: Number(event.target.value) })} />
+          </Field>
+          <Field label={copy.quantAutoOrderQuantity}>
+            <Input disabled={!draft.quant_auto_trading_enabled} min={1} step={1} type="number" value={draft.quant_auto_order_quantity ?? 1} onChange={(event) => patchDraft({ quant_auto_order_quantity: Number(event.target.value) })} />
+          </Field>
+          <Field label={copy.quantAutoCooldown}>
+            <Input disabled={!draft.quant_auto_trading_enabled} min={300} max={86400} step={60} type="number" value={draft.quant_auto_cooldown_seconds ?? 3600} onChange={(event) => patchDraft({ quant_auto_cooldown_seconds: Number(event.target.value) })} />
+          </Field>
         </div>
       </div>
     </ConfigSection>

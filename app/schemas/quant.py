@@ -9,6 +9,7 @@ from app.constants.quant import (
     DEFAULT_QUANT_INITIAL_CAPITAL,
     DEFAULT_QUANT_MAX_DAILY_LOSS_PCT,
     DEFAULT_QUANT_MAX_POSITION_PCT,
+    MAX_QUANT_AUTO_SYMBOLS,
     MAX_QUANT_INITIAL_CAPITAL,
     MAX_QUANT_MAX_DAILY_LOSS_PCT,
     MAX_QUANT_MAX_POSITION_PCT,
@@ -18,8 +19,10 @@ from app.constants.quant import (
     MIN_QUANT_MAX_POSITION_PCT,
     MIN_QUANT_SYMBOL_LENGTH,
     QUANT_DEFAULT_BARS,
+    QUANT_DEFAULT_RECORD_LIMIT,
     QUANT_MAX_BARS,
     QUANT_MAX_ORDER_QUANTITY,
+    QUANT_MAX_RECORD_LIMIT,
     QUANT_MIN_BARS,
     QUANT_PERCENT_MAX,
 )
@@ -114,6 +117,146 @@ class QuantOrderResponse(AppModel):
     symbol: str
     action: Literal["buy", "sell"]
     quantity: int
+
+
+class QuantTradeRecord(AppModel):
+    """已提交或被风控拒绝的量化订单记录。
+
+    ``requested_price`` 和 ``filled_price`` 保留券商返回的字符串精度。
+    ``price``、``submitted_at`` 是详情页使用的兼容投影字段，始终由 API
+    从上述审计字段计算，不作为持久化真相。
+    """
+
+    id: str
+    symbol: str
+    action: Literal["buy", "sell"]
+    quantity: int = Field(gt=0)
+    price: float | None = None
+    amount: float | None = None
+    requested_price: str | None = None
+    filled_price: str | None = None
+    filled_quantity: int | None = Field(default=None, ge=0)
+    order_id: str = ""
+    status: str
+    detail: str = ""
+    broker: str = "ibkr"
+    paper_trading: bool = True
+    model_version: str = ""
+    signal_action: Literal["buy", "hold", "sell", ""] | None = None
+    signal_score: float | None = None
+    signal_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    auto_triggered: bool = False
+    created_at: str
+    submitted_at: str | None = None
+    realized_pnl: float | None = None
+
+
+class QuantTradeListResponse(AppModel):
+    trades: list[QuantTradeRecord] = Field(default_factory=list)
+    total: int = Field(ge=0)
+
+
+# 保留早期 API 客户端导入名，实际类型只维护一份。
+QuantTradeRecordListResponse = QuantTradeListResponse
+
+
+class QuantModelRunRecord(AppModel):
+    """一次信号或回测运行的指标快照。"""
+
+    id: str
+    kind: Literal["signal", "backtest", "auto_run"]
+    symbol: str
+    period: str = "1D"
+    bars: int = Field(ge=0)
+    model_version: str
+    action: Literal["buy", "hold", "sell"] = "hold"
+    score: float | None = Field(default=None, ge=-1.0, le=1.0)
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    total_return_pct: float | None = None
+    annualized_return_pct: float | None = None
+    max_drawdown_pct: float | None = Field(default=None, ge=0.0)
+    win_rate_pct: float | None = Field(default=None, ge=0.0, le=QUANT_PERCENT_MAX)
+    trades: int | None = Field(default=None, ge=0)
+    created_at: str
+    metrics: dict[str, float | int | str | None] = Field(default_factory=dict)
+
+
+class QuantModelRunListResponse(AppModel):
+    runs: list[QuantModelRunRecord] = Field(default_factory=list)
+    total: int = Field(ge=0)
+
+
+class QuantMetricsResponse(AppModel):
+    """量化详情页的固定指标投影。"""
+
+    model_version: str = ""
+    signal_count: int = Field(default=0, ge=0)
+    trade_count: int = Field(default=0, ge=0)
+    win_rate_pct: float = Field(default=0.0, ge=0.0, le=QUANT_PERCENT_MAX)
+    total_return_pct: float = 0.0
+    max_drawdown_pct: float = Field(default=0.0, ge=0.0)
+    sharpe_ratio: float | None = None
+    last_signal_at: str | None = None
+    updated_at: str = ""
+    total_trades: int = Field(default=0, ge=0)
+    submitted_trades: int = Field(default=0, ge=0)
+    rejected_trades: int = Field(default=0, ge=0)
+    buy_trades: int = Field(default=0, ge=0)
+    sell_trades: int = Field(default=0, ge=0)
+    auto_trades: int = Field(default=0, ge=0)
+    average_signal_score: float | None = None
+    average_confidence: float | None = None
+    last_trade_at: str | None = None
+
+
+class QuantAutoRunResponse(AppModel):
+    scanned: int = Field(ge=0)
+    submitted: int = Field(ge=0)
+    skipped: int = Field(ge=0)
+    signals: list[QuantSignalResponse] = Field(default_factory=list)
+    trades: list[QuantTradeRecord] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+    ran_at: str
+
+
+class QuantAutoRunRequest(AppModel):
+    """手动触发一次自动扫描，可覆盖默认自选标的集合。"""
+
+    symbols: list[str] | None = Field(default=None, max_length=MAX_QUANT_AUTO_SYMBOLS)
+    period: Literal["1D", "1W", "1M"] = "1D"
+    count: int = Field(default=QUANT_DEFAULT_BARS, ge=QUANT_MIN_BARS, le=QUANT_MAX_BARS)
+
+    @field_validator("symbols")
+    @classmethod
+    def normalize_symbols(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        normalized = [item.strip().upper() for item in value if item.strip()]
+        return list(dict.fromkeys(normalized))
+
+
+class QuantAutoRunnerStatusResponse(AppModel):
+    user_id: str = ""
+    running: bool = False
+    interval_seconds: int = Field(ge=0)
+    symbols: list[str] = Field(default_factory=list, max_length=MAX_QUANT_AUTO_SYMBOLS)
+    last_run_at: str | None = None
+    last_error: str | None = None
+
+
+class QuantOverviewResponse(AppModel):
+    status: QuantStatusResponse
+    metrics: QuantMetricsResponse
+    latest_signal: QuantSignalResponse | None = None
+    latest_backtest: QuantBacktestResponse | None = None
+    trades: list[QuantTradeRecord] = Field(default_factory=list)
+
+
+class QuantRecordQuery(AppModel):
+    limit: int = Field(default=QUANT_DEFAULT_RECORD_LIMIT, ge=1, le=QUANT_MAX_RECORD_LIMIT)
+    symbol: str | None = Field(
+        default=None, min_length=MIN_QUANT_SYMBOL_LENGTH, max_length=MAX_QUANT_SYMBOL_LENGTH
+    )
 
 
 class QuantConfigurationDefaults(AppModel):

@@ -37,16 +37,29 @@ from app.constants.quant import (
     DEFAULT_IBKR_CLIENT_ID,
     DEFAULT_IBKR_HOST,
     DEFAULT_IBKR_PORT,
+    DEFAULT_QUANT_AUTO_COOLDOWN_SECONDS,
+    DEFAULT_QUANT_AUTO_INTERVAL_SECONDS,
+    DEFAULT_QUANT_AUTO_MIN_CONFIDENCE,
+    DEFAULT_QUANT_AUTO_ORDER_QUANTITY,
     DEFAULT_QUANT_INITIAL_CAPITAL,
     DEFAULT_QUANT_MAX_DAILY_LOSS_PCT,
     DEFAULT_QUANT_MAX_POSITION_PCT,
     MAX_IBKR_CLIENT_ID,
     MAX_IBKR_PORT,
+    MAX_QUANT_AUTO_COOLDOWN_SECONDS,
+    MAX_QUANT_AUTO_INTERVAL_SECONDS,
+    MAX_QUANT_AUTO_MIN_CONFIDENCE,
+    MAX_QUANT_AUTO_ORDER_QUANTITY,
+    MAX_QUANT_AUTO_SYMBOLS,
     MAX_QUANT_INITIAL_CAPITAL,
     MAX_QUANT_MAX_DAILY_LOSS_PCT,
     MAX_QUANT_MAX_POSITION_PCT,
     MIN_IBKR_CLIENT_ID,
     MIN_IBKR_PORT,
+    MIN_QUANT_AUTO_COOLDOWN_SECONDS,
+    MIN_QUANT_AUTO_INTERVAL_SECONDS,
+    MIN_QUANT_AUTO_MIN_CONFIDENCE,
+    MIN_QUANT_AUTO_ORDER_QUANTITY,
     MIN_QUANT_INITIAL_CAPITAL,
     MIN_QUANT_MAX_DAILY_LOSS_PCT,
     MIN_QUANT_MAX_POSITION_PCT,
@@ -177,6 +190,27 @@ class AppConfig(BaseModel):
         ge=MIN_QUANT_MAX_DAILY_LOSS_PCT,
         le=MAX_QUANT_MAX_DAILY_LOSS_PCT,
     )
+    quant_auto_symbols: list[str] = Field(default_factory=list, max_length=MAX_QUANT_AUTO_SYMBOLS)
+    quant_auto_interval_seconds: int = Field(
+        default=DEFAULT_QUANT_AUTO_INTERVAL_SECONDS,
+        ge=MIN_QUANT_AUTO_INTERVAL_SECONDS,
+        le=MAX_QUANT_AUTO_INTERVAL_SECONDS,
+    )
+    quant_auto_min_confidence: float = Field(
+        default=DEFAULT_QUANT_AUTO_MIN_CONFIDENCE,
+        ge=MIN_QUANT_AUTO_MIN_CONFIDENCE,
+        le=MAX_QUANT_AUTO_MIN_CONFIDENCE,
+    )
+    quant_auto_order_quantity: int = Field(
+        default=DEFAULT_QUANT_AUTO_ORDER_QUANTITY,
+        ge=MIN_QUANT_AUTO_ORDER_QUANTITY,
+        le=MAX_QUANT_AUTO_ORDER_QUANTITY,
+    )
+    quant_auto_cooldown_seconds: int = Field(
+        default=DEFAULT_QUANT_AUTO_COOLDOWN_SECONDS,
+        ge=MIN_QUANT_AUTO_COOLDOWN_SECONDS,
+        le=MAX_QUANT_AUTO_COOLDOWN_SECONDS,
+    )
     ibkr_enabled: bool = False
     ibkr_host: str = DEFAULT_IBKR_HOST
     ibkr_port: int = Field(default=DEFAULT_IBKR_PORT, ge=MIN_IBKR_PORT, le=MAX_IBKR_PORT)
@@ -304,6 +338,27 @@ class ConfigUpdate(BaseModel):
         default=None,
         ge=MIN_QUANT_MAX_DAILY_LOSS_PCT,
         le=MAX_QUANT_MAX_DAILY_LOSS_PCT,
+    )
+    quant_auto_symbols: list[str] | None = Field(default=None, max_length=MAX_QUANT_AUTO_SYMBOLS)
+    quant_auto_interval_seconds: int | None = Field(
+        default=None,
+        ge=MIN_QUANT_AUTO_INTERVAL_SECONDS,
+        le=MAX_QUANT_AUTO_INTERVAL_SECONDS,
+    )
+    quant_auto_min_confidence: float | None = Field(
+        default=None,
+        ge=MIN_QUANT_AUTO_MIN_CONFIDENCE,
+        le=MAX_QUANT_AUTO_MIN_CONFIDENCE,
+    )
+    quant_auto_order_quantity: int | None = Field(
+        default=None,
+        ge=MIN_QUANT_AUTO_ORDER_QUANTITY,
+        le=MAX_QUANT_AUTO_ORDER_QUANTITY,
+    )
+    quant_auto_cooldown_seconds: int | None = Field(
+        default=None,
+        ge=MIN_QUANT_AUTO_COOLDOWN_SECONDS,
+        le=MAX_QUANT_AUTO_COOLDOWN_SECONDS,
     )
     ibkr_enabled: bool | None = None
     ibkr_host: str | None = None

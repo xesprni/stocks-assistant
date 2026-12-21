@@ -516,6 +516,23 @@ def get_quant_service():
 
 
 @lru_cache
+def get_quant_record_service():
+    """获取量化审计记录查询服务。"""
+    from app.core.app_store import get_app_store
+    from app.core.quant.records import QuantRecordService
+
+    return QuantRecordService(get_app_store())
+
+
+@lru_cache
+def get_quant_auto_runner():
+    """获取按用户启动的自动量化调度器，进程启动时保持空闲。"""
+    from app.core.quant.runner import QuantAutoRunner
+
+    return QuantAutoRunner(get_quant_service(), settings_provider=get_effective_settings)
+
+
+@lru_cache
 def get_market_volume_service():
     from app.core.app_store import get_app_store
     from app.core.market.volume import MarketVolumeService

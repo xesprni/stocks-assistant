@@ -70,6 +70,11 @@ async def lifespan(app: FastAPI):
     await get_price_alert_monitor().start()
     await get_price_alert_dispatcher().start()
 
+    # 量化自动交易默认关闭，仅为已经在设置中显式开启且配置了标的的用户启动任务。
+    from app.deps import get_quant_auto_runner
+
+    await get_quant_auto_runner().reconcile()
+
     # 启动定时任务调度器
     scheduler_service = None
     if settings.scheduler_enabled:

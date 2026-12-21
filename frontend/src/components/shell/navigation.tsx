@@ -21,6 +21,7 @@ import {
   Star,
   UserCog,
   Zap,
+  LineChart,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -42,6 +43,7 @@ export function getNavigationGroups(language: AppLanguage): AppNavGroup[] {
         navItem(language, "portfolio", <BriefcaseBusiness />, primary.portfolio),
         navItem(language, "knowledge", <BookOpen />, primary.knowledge),
         navItem(language, "scheduler", <Clock />, primary.alerts),
+        navItem(language, "quant", <LineChart />),
       ],
     },
     {

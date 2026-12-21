@@ -87,6 +87,11 @@ export interface AppConfig {
   quant_initial_capital?: number;
   quant_max_position_pct?: number;
   quant_max_daily_loss_pct?: number;
+  quant_auto_symbols?: string[];
+  quant_auto_interval_seconds?: number;
+  quant_auto_min_confidence?: number;
+  quant_auto_order_quantity?: number;
+  quant_auto_cooldown_seconds?: number;
   ibkr_enabled?: boolean;
   ibkr_host?: string;
   ibkr_port?: number;
