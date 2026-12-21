@@ -81,6 +81,19 @@ export interface AppConfig {
   scheduler_enabled: boolean;
   tracing_enabled: boolean;
   product_analytics_enabled: boolean;
+  /** Quant research is opt-in. Automatic order submission remains a separate toggle. */
+  quant_enabled?: boolean;
+  quant_auto_trading_enabled?: boolean;
+  quant_initial_capital?: number;
+  quant_max_position_pct?: number;
+  quant_max_daily_loss_pct?: number;
+  ibkr_enabled?: boolean;
+  ibkr_host?: string;
+  ibkr_port?: number;
+  ibkr_client_id?: number;
+  ibkr_account_masked?: string;
+  has_ibkr_account?: boolean;
+  ibkr_paper_trading?: boolean;
   debug: boolean;
   telegram_enabled: boolean;
   telegram_bot_token_masked?: string;
@@ -118,6 +131,7 @@ export interface ConfigDraft extends AppConfig {
   longbridge_app_secret: string;
   longbridge_access_token: string;
   search_api_key: string;
+  ibkr_account: string;
   mcp_servers_text: string;
 }
 

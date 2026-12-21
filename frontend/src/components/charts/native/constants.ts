@@ -29,6 +29,10 @@ export const TOUCH_DOUBLE_TAP_MS = 350;
 
 export const TOUCH_DOUBLE_TAP_RADIUS_PX = 16;
 
+// 双击打开弹窗后，移动端可能在新 DOM 上补发一次 click。
+// 保留一个短暂的坐标护栏，避免该 click 穿透到弹窗控件。
+export const TOUCH_CLICK_GUARD_MS = 700;
+
 export const TOUCH_CROSSHAIR_HAPTIC_MS = 8;
 
 export const TOUCH_CROSSHAIR_HAPTIC_MIN_INTERVAL_MS = 45;

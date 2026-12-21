@@ -88,6 +88,7 @@ DEFAULT_AGENT_TOOL_ALLOWLIST = [
     "get_longbridge_trading_days",
     "get_longbridge_quote_indicators",
     "get_technical_indicators",
+    "quant",
 ]
 
 CODEX_OAUTH_API_BASE = "https://chatgpt.com/backend-api/codex"
@@ -160,6 +161,17 @@ USER_CONFIG_KEYS = {
     "tracing_enabled",
     "product_analytics_enabled",
     "debug",
+    "quant_enabled",
+    "quant_auto_trading_enabled",
+    "quant_initial_capital",
+    "quant_max_position_pct",
+    "quant_max_daily_loss_pct",
+    "ibkr_enabled",
+    "ibkr_host",
+    "ibkr_port",
+    "ibkr_client_id",
+    "ibkr_account",
+    "ibkr_paper_trading",
 }
 
 ALWAYS_USER_CONFIG_KEYS = {
@@ -171,6 +183,16 @@ ALWAYS_USER_CONFIG_KEYS = {
     "scheduler_enabled",
     "tracing_enabled",
     "product_analytics_enabled",
+    "quant_enabled",
+    "quant_auto_trading_enabled",
+    "quant_initial_capital",
+    "quant_max_position_pct",
+    "quant_max_daily_loss_pct",
+    "ibkr_enabled",
+    "ibkr_host",
+    "ibkr_port",
+    "ibkr_client_id",
+    "ibkr_paper_trading",
 }
 
 IMAGE_SPECIALIST_ROLE = "image_specialist"
@@ -299,6 +321,7 @@ WORKSPACE_DEPENDENCIES = (
     "get_knowledge_service",
     "get_watchlist_service",
     "get_market_service",
+    "get_quant_service",
     "get_portfolio_service",
     "get_portfolio_snapshot_service",
     "get_session_store",
@@ -388,6 +411,16 @@ _PUBLIC_CONFIG_FIELDS = (
     "scheduler_enabled",
     "tracing_enabled",
     "product_analytics_enabled",
+    "quant_enabled",
+    "quant_auto_trading_enabled",
+    "quant_initial_capital",
+    "quant_max_position_pct",
+    "quant_max_daily_loss_pct",
+    "ibkr_enabled",
+    "ibkr_host",
+    "ibkr_port",
+    "ibkr_client_id",
+    "ibkr_paper_trading",
     "debug",
     "telegram_enabled",
     "system_prompt",
@@ -430,6 +463,7 @@ _SECRET_CONFIG_FIELDS = (
     "longbridge_app_secret",
     "longbridge_access_token",
     "search_api_key",
+    "ibkr_account",
 )
 
 

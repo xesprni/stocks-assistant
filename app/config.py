@@ -86,6 +86,24 @@ from app.constants.configuration import (
 from app.constants.configuration import (
     USER_CONFIG_KEYS as USER_CONFIG_KEYS,
 )
+from app.constants.quant import (
+    DEFAULT_IBKR_CLIENT_ID,
+    DEFAULT_IBKR_HOST,
+    DEFAULT_IBKR_PORT,
+    DEFAULT_QUANT_INITIAL_CAPITAL,
+    DEFAULT_QUANT_MAX_DAILY_LOSS_PCT,
+    DEFAULT_QUANT_MAX_POSITION_PCT,
+    MAX_IBKR_CLIENT_ID,
+    MAX_IBKR_PORT,
+    MAX_QUANT_INITIAL_CAPITAL,
+    MAX_QUANT_MAX_DAILY_LOSS_PCT,
+    MAX_QUANT_MAX_POSITION_PCT,
+    MIN_IBKR_CLIENT_ID,
+    MIN_IBKR_PORT,
+    MIN_QUANT_INITIAL_CAPITAL,
+    MIN_QUANT_MAX_DAILY_LOSS_PCT,
+    MIN_QUANT_MAX_POSITION_PCT,
+)
 from app.core.llm.model_defaults import normalize_reasoning_effort
 from app.schemas.chart_indicators import ChartIndicatorPreferences
 from app.schemas.config import GlassIntensity
@@ -182,6 +200,7 @@ class Settings(BaseSettings):
             "watchlist",
             "price_alerts",
             "portfolio",
+            "quant",
         ],
     )
     multi_agent_roles: dict[str, dict[str, Any]] = Field(
@@ -226,6 +245,34 @@ class Settings(BaseSettings):
     longbridge_access_token: str = ""
     longbridge_http_url: str = ""
     longbridge_quote_ws_url: str = ""
+
+    # ---- AI 量化与 Interactive Brokers 配置 ----
+    # 量化研究和自动交易都必须由用户在设置中显式开启，默认关闭。
+    quant_enabled: bool = False
+    quant_auto_trading_enabled: bool = False
+    quant_initial_capital: float = Field(
+        default=DEFAULT_QUANT_INITIAL_CAPITAL,
+        ge=MIN_QUANT_INITIAL_CAPITAL,
+        le=MAX_QUANT_INITIAL_CAPITAL,
+    )
+    quant_max_position_pct: float = Field(
+        default=DEFAULT_QUANT_MAX_POSITION_PCT,
+        ge=MIN_QUANT_MAX_POSITION_PCT,
+        le=MAX_QUANT_MAX_POSITION_PCT,
+    )
+    quant_max_daily_loss_pct: float = Field(
+        default=DEFAULT_QUANT_MAX_DAILY_LOSS_PCT,
+        ge=MIN_QUANT_MAX_DAILY_LOSS_PCT,
+        le=MAX_QUANT_MAX_DAILY_LOSS_PCT,
+    )
+    ibkr_enabled: bool = False
+    ibkr_host: str = DEFAULT_IBKR_HOST
+    ibkr_port: int = Field(default=DEFAULT_IBKR_PORT, ge=MIN_IBKR_PORT, le=MAX_IBKR_PORT)
+    ibkr_client_id: int = Field(
+        default=DEFAULT_IBKR_CLIENT_ID, ge=MIN_IBKR_CLIENT_ID, le=MAX_IBKR_CLIENT_ID
+    )
+    ibkr_account: str = ""
+    ibkr_paper_trading: bool = True
 
     # ---- Web Search 配置 ----
     search_api_url: str = DEFAULT_SEARCH_API_URL

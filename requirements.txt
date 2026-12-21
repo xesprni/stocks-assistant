@@ -14,3 +14,4 @@ SQLAlchemy>=2.0
 croniter>=2.0.0
 mcp>=1.30,<2
 longbridge==5.6.1
+ib_insync>=0.9.86,<1

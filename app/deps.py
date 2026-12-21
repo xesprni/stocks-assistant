@@ -508,6 +508,14 @@ def get_market_service():
 
 
 @lru_cache
+def get_quant_service():
+    """获取量化服务，复用行情服务和其长桥连接缓存。"""
+    from app.core.quant.service import QuantService
+
+    return QuantService(get_market_service())
+
+
+@lru_cache
 def get_market_volume_service():
     from app.core.app_store import get_app_store
     from app.core.market.volume import MarketVolumeService

@@ -431,6 +431,17 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
       scheduler_enabled: source.scheduler_enabled,
       tracing_enabled: source.tracing_enabled,
       product_analytics_enabled: source.product_analytics_enabled,
+      quant_enabled: source.quant_enabled,
+      quant_auto_trading_enabled: source.quant_auto_trading_enabled,
+      quant_initial_capital: Number(source.quant_initial_capital),
+      quant_max_position_pct: Number(source.quant_max_position_pct),
+      quant_max_daily_loss_pct: Number(source.quant_max_daily_loss_pct),
+      ibkr_enabled: source.ibkr_enabled,
+      ibkr_host: source.ibkr_host,
+      ibkr_port: Number(source.ibkr_port),
+      ibkr_client_id: Number(source.ibkr_client_id),
+      ibkr_account: source.ibkr_account,
+      ibkr_paper_trading: source.ibkr_paper_trading,
       telegram_enabled: source.telegram_enabled,
       telegram_chat_id: source.telegram_chat_id ?? "",
       telegram_api_base: source.telegram_api_base ?? "https://api.telegram.org",
@@ -467,6 +478,12 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
     }
     if (source.search_api_key.trim()) {
       payload.search_api_key = source.search_api_key.trim();
+    }
+    // 账户编号与其他凭据一样，空输入表示保留已保存的掩码值。
+    if (source.ibkr_account?.trim()) {
+      payload.ibkr_account = source.ibkr_account.trim();
+    } else {
+      delete payload.ibkr_account;
     }
     return Object.fromEntries(
       Object.entries(payload).filter(([key]) => shouldInclude(key)),

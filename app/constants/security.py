@@ -31,6 +31,8 @@ class Permission(StrEnum):
     USERS_MANAGE = "users:manage"
     WATCHLIST_READ = "watchlist:read"
     WATCHLIST_WRITE = "watchlist:write"
+    QUANT_READ = "quant:read"
+    QUANT_TRADE = "quant:trade"
 
 
 PRICE_ALERT_READ_PERMISSIONS = (Permission.WATCHLIST_READ, Permission.MARKET_READ)
@@ -67,6 +69,7 @@ SENSITIVE_CONFIG_KEYS = {
     "longbridge_app_key",
     "longbridge_app_secret",
     "longbridge_access_token",
+    "ibkr_account",
 }
 
 ROLE_PERMISSIONS: dict[str, list[str]] = {
@@ -94,6 +97,8 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         Permission.TRACING_READ,
         Permission.WATCHLIST_READ,
         Permission.WATCHLIST_WRITE,
+        Permission.QUANT_READ,
+        Permission.QUANT_TRADE,
     ],
     "readonly": [
         Permission.CHAT_READ,
@@ -108,6 +113,7 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         Permission.SKILLS_READ,
         Permission.TRACING_READ,
         Permission.WATCHLIST_READ,
+        Permission.QUANT_READ,
     ],
 }
 
@@ -140,6 +146,8 @@ PERMISSION_DESCRIPTIONS: dict[str, str] = {
     Permission.ROLES_MANAGE: "Manage roles",
     Permission.WATCHLIST_READ: "Read own watchlist",
     Permission.WATCHLIST_WRITE: "Write own watchlist",
+    Permission.QUANT_READ: "Run quant research and read signals",
+    Permission.QUANT_TRADE: "Submit explicitly confirmed IBKR quant orders",
 }
 
 PAGE_PERMISSION_REQUIREMENTS: dict[str, str] = {
@@ -160,6 +168,7 @@ PAGE_PERMISSION_REQUIREMENTS: dict[str, str] = {
     "knowledge": Permission.KNOWLEDGE_READ,
     "scheduler": Permission.SCHEDULER_READ,
     "users": Permission.USERS_MANAGE,
+    "quant": Permission.QUANT_READ,
 }
 
 ACCESS_TOKEN_MINUTES = 15

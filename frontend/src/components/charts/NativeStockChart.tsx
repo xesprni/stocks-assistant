@@ -1,15 +1,15 @@
 import {
-  EDGE_LOAD_THRESHOLD, TOUCH_CROSSHAIR_HAPTIC_MIN_INTERVAL_MS, TOUCH_CROSSHAIR_HAPTIC_MS,
+  EDGE_LOAD_THRESHOLD, TOUCH_CLICK_GUARD_MS, TOUCH_CROSSHAIR_HAPTIC_MIN_INTERVAL_MS, TOUCH_CROSSHAIR_HAPTIC_MS,
   TOUCH_DOUBLE_TAP_MS, TOUCH_DOUBLE_TAP_RADIUS_PX, TOUCH_LONG_PRESS_MS, TOUCH_LONG_PRESS_SLOP_PX,
   TOUCH_PAN_THRESHOLD_PX,
 } from "@/components/charts/native/constants";
 import { drawChart } from "@/components/charts/native/drawing";
 import { cacheSeries, clamp, createXMapper, midpoint, normalizeViewport, paddedBounds, pointDistance, viewportCount, visiblePaneRange, zoomViewport } from "@/components/charts/native/geometry";
 import { type ChartPoint, type NativeChartTooltipState, type NativeChartViewport, type NativeCrosshairState, type NativeStockChartProps, type PaneLayout, type PinchState } from "@/components/charts/native/types";
-import type { CSSProperties, PointerEvent } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-type ChartPointer = ChartPoint & { pointerType: string };
+type ChartPointer = ChartPoint & { pointerType: string; pointerId: number };
 
 export function NativeStockChart({
   times,
@@ -40,6 +40,7 @@ export function NativeStockChart({
   const lastTapRef = useRef<{ point: ChartPoint; at: number; candleTime: number | null } | null>(null);
   const lastPointerTypeRef = useRef("");
   const suppressTouchClickRef = useRef(false);
+  const clickGuardRef = useRef<{ x: number; y: number; until: number } | null>(null);
   const activePointersRef = useRef(new Map<number, ChartPointer>());
   const pinchRef = useRef<PinchState | null>(null);
   const inspectPointerIdRef = useRef<number | null>(null);
@@ -94,6 +95,34 @@ export function NativeStockChart({
 
   useEffect(() => {
     return () => clearLongPressTimer();
+  }, []);
+
+  useEffect(() => {
+    // Safari 会在 pointerup/touchend 后按旧坐标补发 click。双击打开历史弹窗时，
+    // 该 click 可能落到新弹窗的返回按钮上，因此只拦截双击位置附近的短暂 click。
+    const clearGuardOnRealPointer = () => {
+      // 合成 click 没有前置 pointerdown，真实的下一次触摸/鼠标操作则应解除护栏。
+      clickGuardRef.current = null;
+    };
+    const preventClickThrough = (event: MouseEvent) => {
+      const guard = clickGuardRef.current;
+      if (!guard) return;
+      const now = window.performance.now();
+      if (now > guard.until) {
+        clickGuardRef.current = null;
+        return;
+      }
+      if (Math.hypot(event.clientX - guard.x, event.clientY - guard.y) > TOUCH_DOUBLE_TAP_RADIUS_PX * 2) return;
+      event.preventDefault();
+      event.stopPropagation();
+      clickGuardRef.current = null;
+    };
+    document.addEventListener("pointerdown", clearGuardOnRealPointer, true);
+    document.addEventListener("click", preventClickThrough, true);
+    return () => {
+      document.removeEventListener("pointerdown", clearGuardOnRealPointer, true);
+      document.removeEventListener("click", preventClickThrough, true);
+    };
   }, []);
 
   useLayoutEffect(() => {
@@ -346,7 +375,7 @@ export function NativeStockChart({
     navigator.vibrate(TOUCH_CROSSHAIR_HAPTIC_MS);
   };
 
-  const updateCrosshair = (x: number, y: number, options?: { haptic?: boolean }) => {
+  const updateCrosshair = (x: number, y: number, options?: { haptic?: boolean; showTooltip?: boolean }) => {
     const current = dataRef.current;
     if (current.times.length === 0 || layoutsRef.current.length === 0) {
       clearCrosshair();
@@ -364,8 +393,15 @@ export function NativeStockChart({
     }
     const paneId = paneForY(y);
     const next = { index, time: current.times[index], paneId, paneValue: paneValueForY(paneId, y), x, y };
-    crosshairRef.current = { index: next.index, time: next.time, paneId: next.paneId, y };
-    setTooltipState(next);
+    crosshairRef.current = {
+      index: next.index,
+      time: next.time,
+      paneId: next.paneId,
+      y,
+      showReadout: options?.showTooltip !== false,
+    };
+    if (options?.showTooltip === false) setTooltipState(null);
+    else setTooltipState(next);
     if (options?.haptic) maybeVibrateTouchCrosshair(index);
   };
 
@@ -439,7 +475,7 @@ export function NativeStockChart({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    // 单指纵向滑动交给原生滚动，双指缩放和长按读数仍由图表处理。
+    // 单指纵向滑动交给原生滚动，双指缩放和读数查看由图表处理。
     const preventChartGestureDefault = (event: TouchEvent) => {
       if (event.cancelable && (event.targetTouches.length > 1 || inspectPointerIdRef.current != null || dragRef.current?.panning)) {
         event.preventDefault();
@@ -448,7 +484,7 @@ export function NativeStockChart({
     const finishTouch = (event: TouchEvent) => {
       if (!suppressTouchClickRef.current) return;
       suppressTouchClickRef.current = false;
-      // WebKit 会把抬指后补发的 click 投给新弹窗里处于同一位置的控件。
+      // 取消 touchend 的默认行为，避免 WebKit 生成落到新弹窗上的合成 click。
       if (event.cancelable) event.preventDefault();
     };
     canvas.addEventListener("touchstart", preventChartGestureDefault, { passive: false });
@@ -473,7 +509,7 @@ export function NativeStockChart({
     return () => document.removeEventListener("pointerdown", dismissOutside, true);
   }, [hasReadout]);
 
-  const handleTouchTap = (point: ChartPoint, at: number) => {
+  const handleTouchTap = (point: ChartPoint, at: number, clientPoint: ChartPoint) => {
     const previous = lastTapRef.current;
     const candleTime = onCandleDoubleClick ? candleAt(point) : null;
     // 手机的两次轻点可能只产生两个 click。手指在密集的日 K 上略有偏移时，打开第一次选中的日期。
@@ -481,6 +517,7 @@ export function NativeStockChart({
         at - previous.at <= TOUCH_DOUBLE_TAP_MS && pointDistance(point, previous.point) <= TOUCH_DOUBLE_TAP_RADIUS_PX) {
       dismissTap();
       suppressTouchClickRef.current = true;
+      clickGuardRef.current = { x: clientPoint.x, y: clientPoint.y, until: window.performance.now() + TOUCH_CLICK_GUARD_MS };
       canvasRef.current?.focus({ preventScroll: true });
       onCandleDoubleClick(previous.candleTime);
       return;
@@ -489,7 +526,7 @@ export function NativeStockChart({
     lastTapRef.current = crosshairRef.current ? { point, at, candleTime } : null;
   };
 
-  const finishPointer = (event: PointerEvent<HTMLCanvasElement>) => {
+  const finishPointer = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     const pointers = activePointersRef.current;
     // pointerup 后浏览器还会发送 lostpointercapture，只交接一次。
     const pointer = pointers.get(event.pointerId);
@@ -497,7 +534,7 @@ export function NativeStockChart({
     const endedPinch = pinchRef.current?.pointerIds.includes(event.pointerId);
     if (endedPinch) {
       if (event.type === "pointerup") {
-        pointers.set(event.pointerId, { ...pointFromEvent(event), pointerType: event.pointerType });
+        pointers.set(event.pointerId, { ...pointFromEvent(event), pointerType: event.pointerType, pointerId: event.pointerId });
       }
       applyPinch();
     }
@@ -509,8 +546,10 @@ export function NativeStockChart({
       const point = pointFromEvent(event);
       if (event.type === "pointerup" && drag?.tapStartedAt != null && !pointers.size &&
           event.timeStamp - drag.tapStartedAt < TOUCH_LONG_PRESS_MS && pointDistance(point, drag) <= TOUCH_PAN_THRESHOLD_PX) {
-        handleTouchTap(point, event.timeStamp);
+        handleTouchTap(point, event.timeStamp, { x: event.clientX, y: event.clientY });
+        if (suppressTouchClickRef.current) event.preventDefault();
       } else {
+        suppressTouchClickRef.current = false;
         lastTapRef.current = null;
         clearCrosshair();
       }
@@ -565,7 +604,7 @@ export function NativeStockChart({
         aria-label={interactionHint}
         tabIndex={onCandleDoubleClick ? -1 : undefined}
         className="native-stock-chart-canvas absolute inset-0 block h-full w-full"
-        style={{ cursor: dragRef.current ? "grabbing" : "crosshair" }}
+        style={{ cursor: dragRef.current ? "grabbing" : "crosshair", touchAction: "pan-y" }}
         onContextMenu={(event) => event.preventDefault()}
         onDoubleClick={(event) => {
           if (lastPointerTypeRef.current === "touch" || !onCandleDoubleClick || event.button !== 0) return;
@@ -582,7 +621,13 @@ export function NativeStockChart({
           if (event.pointerType !== "touch") event.preventDefault();
           if (dataRef.current.times.length === 0) return;
           event.currentTarget.setPointerCapture(event.pointerId);
-          const point = { ...pointFromEvent(event), pointerType: event.pointerType };
+          const point = { ...pointFromEvent(event), pointerType: event.pointerType, pointerId: event.pointerId };
+          const previousTap = lastTapRef.current;
+          if (event.pointerType === "touch" && onCandleDoubleClick && previousTap?.candleTime != null &&
+              event.timeStamp - previousTap.at <= TOUCH_DOUBLE_TAP_MS && pointDistance(point, previousTap.point) <= TOUCH_DOUBLE_TAP_RADIUS_PX) {
+            // 在第二次触摸按下时先拦截 touchend，避免浏览器在弹窗打开后补发兼容 click。
+            suppressTouchClickRef.current = true;
+          }
           activePointersRef.current.set(event.pointerId, point);
           if (pinchRef.current) return;
           if (activePointersRef.current.size >= 2) {
@@ -595,7 +640,8 @@ export function NativeStockChart({
           }
           dragRef.current = { ...point, panning: false, tapStartedAt: event.pointerType === "touch" ? event.timeStamp : null };
           if (event.pointerType === "touch") {
-            clearCrosshair();
+            // 轻点时立即显示指示线，长按仍会切换到可跟手查看模式。
+            updateCrosshair(point.x, point.y, { showTooltip: false });
             startTouchInspectTimer(event.pointerId);
           } else {
             updateCrosshair(point.x, point.y);
@@ -607,7 +653,7 @@ export function NativeStockChart({
           const pointers = activePointersRef.current;
           const active = pointers.has(event.pointerId);
           if (!active && (pointers.size || event.pointerType === "touch")) return;
-          const point = { ...pointFromEvent(event), pointerType: event.pointerType };
+          const point = { ...pointFromEvent(event), pointerType: event.pointerType, pointerId: event.pointerId };
           if (active) pointers.set(event.pointerId, point);
           if (pinchRef.current) {
             scheduleDraw();
@@ -620,17 +666,34 @@ export function NativeStockChart({
           }
           const drag = dragRef.current;
           if (event.pointerType === "touch" && !drag) return;
+          // 触摸指针可能在系统接管滚动时先收到 pointercancel，再收到另一根手指的事件。
+          // 防止沿用已取消手指的起点，把后续单指移动误判成缩放或拖动。
+          if (event.pointerType === "touch" && drag && drag.pointerId !== event.pointerId) {
+            if (pointers.size === 1) {
+              clearCrosshair();
+              dragRef.current = { ...point, panning: true, tapStartedAt: null };
+              scheduleDraw();
+            }
+            return;
+          }
           if (drag?.pointerType === "touch" && !drag.panning) {
             const dx = point.x - drag.x;
             const dy = point.y - drag.y;
             const distance = Math.hypot(dx, dy);
             // 慢慢起拖也要尽早取消长按，平移和原生滚动仍等方向明确后开始。
             if (distance >= TOUCH_LONG_PRESS_SLOP_PX) clearLongPressTimer();
-            if (distance <= TOUCH_PAN_THRESHOLD_PX) return;
+            if (distance <= TOUCH_PAN_THRESHOLD_PX) {
+              // 轻点期间也让指示线跟随少量位移，避免必须长按才能看到读数。
+              updateCrosshair(point.x, point.y, { showTooltip: false });
+              scheduleDraw();
+              return;
+            }
             if (Math.abs(dy) > Math.abs(dx)) {
               lastTapRef.current = null;
+              clearCrosshair();
               // 浏览器接管滚动时会发 pointercancel。在此之前允许手势转向横拖。
               drag.tapStartedAt = null;
+              scheduleDraw();
               return;
             }
           }
@@ -638,6 +701,8 @@ export function NativeStockChart({
           if (drag && layout && dataRef.current.times.length) {
             const viewport = viewportRef.current;
             const deltaBars = (drag.x - point.x) / createXMapper(layout, viewport).spacing;
+            // 平移开始后隐藏按下位置的指示线，避免它看起来像被固定住。
+            if (!drag.panning) clearCrosshair();
             dragRef.current = { ...point, panning: true, tapStartedAt: null };
             setViewport({ from: viewport.from + deltaBars, to: viewport.to + deltaBars });
           }

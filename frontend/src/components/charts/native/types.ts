@@ -52,6 +52,8 @@ export interface NativeCrosshairState {
   index: number;
   time: number;
   paneId: string | null;
+  /** 触摸手势仍可能是轻点时隐藏数值和图例读数。 */
+  showReadout?: boolean;
 }
 
 export interface NativeCrosshairValueState extends NativeCrosshairState {

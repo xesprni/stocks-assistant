@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TabsContent } from "@/components/ui/tabs";
 import { getMessages, supportedLanguages } from "@/i18n";
-import { BrainCircuit, Cpu, Database, Droplets, RefreshCw, SlidersHorizontal, TerminalSquare, TrendingUp, WandSparkles } from "lucide-react";
+import { BrainCircuit, Cpu, Database, Droplets, LineChart, RefreshCw, ServerCog, ShieldAlert, SlidersHorizontal, TerminalSquare, TrendingUp, WandSparkles } from "lucide-react";
 
 type Props = Pick<ConfigPageState, "canManageSystem" | "copy" | "patchDraft" | "language"> & { draft: NonNullable<ConfigPageState["draft"]> };
 
@@ -111,6 +111,75 @@ export function SettingsFeatures({ canManageSystem, copy, draft, patchDraft, lan
             value={draft.memory_curator_min_confidence}
             onChange={(event) => patchDraft({ memory_curator_min_confidence: Number(event.target.value) })}
           />
+        </Field>
+      </div>
+    </ConfigSection>
+    <ConfigSection
+      description={copy.quantSectionHint}
+      icon={<LineChart className="size-4 text-primary" />}
+      title={copy.quantSection}
+    >
+      <div className="space-y-4">
+        <div className="grid gap-3 xl:grid-cols-2 [&_label_span.truncate]:whitespace-normal">
+          <ToggleRow
+            checked={draft.quant_enabled}
+            icon={<LineChart className="size-4 text-primary" />}
+            label={copy.quantEnabled}
+            onCheckedChange={(checked) => patchDraft({ quant_enabled: checked, ...(checked ? {} : { quant_auto_trading_enabled: false }) })}
+          />
+          <ToggleRow
+            checked={draft.quant_auto_trading_enabled}
+            disabled={!draft.quant_enabled}
+            icon={<ShieldAlert className="size-4 text-destructive" />}
+            label={copy.quantAutoTradingEnabled}
+            onCheckedChange={(checked) => patchDraft({ quant_auto_trading_enabled: checked })}
+          />
+          <ToggleRow
+            checked={draft.ibkr_enabled}
+            icon={<ServerCog className="size-4 text-secondary" />}
+            label={copy.ibkrEnabled}
+            onCheckedChange={(checked) => patchDraft({ ibkr_enabled: checked })}
+          />
+          <ToggleRow
+            checked={draft.ibkr_paper_trading}
+            icon={<ShieldAlert className="size-4 text-secondary" />}
+            label={copy.quantPaperTrading}
+            onCheckedChange={(checked) => patchDraft({ ibkr_paper_trading: checked })}
+          />
+        </div>
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2.5 text-xs leading-5 text-muted-foreground">
+          {copy.quantSafetyHint}
+        </div>
+        <div className="grid items-start gap-x-5 gap-y-5 md:grid-cols-2">
+          <Field label={copy.quantInitialCapital}>
+            <Input min={0} step={1000} type="number" value={draft.quant_initial_capital ?? 100000} onChange={(event) => patchDraft({ quant_initial_capital: Number(event.target.value) })} />
+          </Field>
+          <Field label={copy.quantMaxPositionPct} description={copy.quantMaxPositionPctHint}>
+            <Input max={1} min={0.01} step={0.01} type="number" value={draft.quant_max_position_pct ?? 0.2} onChange={(event) => patchDraft({ quant_max_position_pct: Number(event.target.value) })} />
+          </Field>
+          <Field label={copy.quantMaxDailyLossPct} description={copy.quantMaxDailyLossPctHint}>
+            <Input max={1} min={0.001} step={0.005} type="number" value={draft.quant_max_daily_loss_pct ?? 0.02} onChange={(event) => patchDraft({ quant_max_daily_loss_pct: Number(event.target.value) })} />
+          </Field>
+        </div>
+      </div>
+    </ConfigSection>
+    <ConfigSection
+      description={copy.ibkrSectionHint}
+      icon={<ServerCog className="size-4 text-secondary" />}
+      title={copy.ibkrSection}
+    >
+      <div className="grid items-start gap-x-5 gap-y-5 md:grid-cols-2">
+        <Field label={copy.ibkrHost}>
+          <Input value={draft.ibkr_host ?? "127.0.0.1"} onChange={(event) => patchDraft({ ibkr_host: event.target.value })} />
+        </Field>
+        <Field label={copy.ibkrPort}>
+          <Input min={1} max={65535} step={1} type="number" value={draft.ibkr_port ?? 7497} onChange={(event) => patchDraft({ ibkr_port: Number(event.target.value) })} />
+        </Field>
+        <Field label={copy.ibkrClientId}>
+          <Input min={0} step={1} type="number" value={draft.ibkr_client_id ?? 1001} onChange={(event) => patchDraft({ ibkr_client_id: Number(event.target.value) })} />
+        </Field>
+        <Field label={copy.ibkrAccount} description={copy.ibkrAccountHint}>
+          <Input placeholder={draft.has_ibkr_account ? draft.ibkr_account_masked : copy.ibkrAccountPlaceholder} value={draft.ibkr_account} onChange={(event) => patchDraft({ ibkr_account: event.target.value })} />
         </Field>
       </div>
     </ConfigSection>

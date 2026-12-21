@@ -8,6 +8,7 @@ export { deleteMcpOAuth, getMcpStatus, getMcpTools, reconnectMcpServers, startMc
 export { addMemory, clearMemory, deleteMemoryFile, deleteMemoryIndex, getMemoryFile, getMemoryStatus, listMemoryFiles, searchMemory, syncMemory } from "@/lib/api/memory";
 export { addPortfolioItem, deletePortfolioItem, listPortfolio, listPortfolioTransactions, savePortfolioSettings, searchPortfolioSymbols, sellPortfolioItem, updatePortfolioItem } from "@/lib/api/portfolio";
 export { getFinancialReports, getSecurityNews } from "@/lib/api/research";
+export { getQuantSignal, getQuantStatus, runQuantBacktest, submitQuantOrder } from "@/lib/api/quant";
 export { createSchedulerTask, deleteSchedulerTask, listSchedulerTaskRuns, listSchedulerTasks, runSchedulerTaskNow, toggleSchedulerTask, updateSchedulerTask } from "@/lib/api/scheduler";
 export { deleteSkill, getClawHubSkill, installClawHubSkill, listSkills, refreshSkills, searchClawHubSkills, toggleSkill } from "@/lib/api/skills";
 export { getRenderedImage, listTools } from "@/lib/api/tools";

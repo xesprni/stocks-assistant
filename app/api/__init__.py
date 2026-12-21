@@ -10,6 +10,7 @@
 - /config   - 应用配置管理
 - /watchlist - 本地自选股列表
 - /portfolio - 本地持仓列表
+- /quant - AI 量化研究、回测和 IBKR 交易
 - /market   - 行情监控（指数/个股报价、配置）
 - /dashboard - Dashboard 聚合数据
 - /fundamentals - 基本面财报数据
@@ -31,6 +32,7 @@ from app.api.memory import router as memory_router
 from app.api.news import router as news_router
 from app.api.portfolio import router as portfolio_router
 from app.api.price_alerts import router as price_alerts_router
+from app.api.quant import router as quant_router
 from app.api.roles import router as roles_router
 from app.api.scheduler import router as scheduler_router
 from app.api.skills import router as skills_router
@@ -53,6 +55,7 @@ router.include_router(config_router, prefix="/config", tags=["config"])
 router.include_router(watchlist_router, prefix="/watchlist", tags=["watchlist"])
 router.include_router(price_alerts_router, prefix="/price-alerts", tags=["price-alerts"])
 router.include_router(portfolio_router, prefix="/portfolio", tags=["portfolio"])
+router.include_router(quant_router, prefix="/quant", tags=["quant"])
 router.include_router(market_router, prefix="/market", tags=["market"])
 router.include_router(dashboard_router, prefix="/dashboard", tags=["dashboard"])
 router.include_router(fundamentals_router, prefix="/fundamentals", tags=["fundamentals"])

@@ -33,6 +33,24 @@ from app.constants.configuration import (
     ThemeColor,
 )
 from app.constants.notifications import TELEGRAM_MESSAGE_LIMIT
+from app.constants.quant import (
+    DEFAULT_IBKR_CLIENT_ID,
+    DEFAULT_IBKR_HOST,
+    DEFAULT_IBKR_PORT,
+    DEFAULT_QUANT_INITIAL_CAPITAL,
+    DEFAULT_QUANT_MAX_DAILY_LOSS_PCT,
+    DEFAULT_QUANT_MAX_POSITION_PCT,
+    MAX_IBKR_CLIENT_ID,
+    MAX_IBKR_PORT,
+    MAX_QUANT_INITIAL_CAPITAL,
+    MAX_QUANT_MAX_DAILY_LOSS_PCT,
+    MAX_QUANT_MAX_POSITION_PCT,
+    MIN_IBKR_CLIENT_ID,
+    MIN_IBKR_PORT,
+    MIN_QUANT_INITIAL_CAPITAL,
+    MIN_QUANT_MAX_DAILY_LOSS_PCT,
+    MIN_QUANT_MAX_POSITION_PCT,
+)
 from app.core.llm.model_defaults import normalize_reasoning_effort
 from app.schemas.base import AppModel as BaseModel
 from app.schemas.chart_indicators import ChartIndicatorPreferences
@@ -142,6 +160,31 @@ class AppConfig(BaseModel):
     product_analytics_enabled: bool = False
     debug: bool
 
+    quant_enabled: bool = False
+    quant_auto_trading_enabled: bool = False
+    quant_initial_capital: float = Field(
+        default=DEFAULT_QUANT_INITIAL_CAPITAL,
+        ge=MIN_QUANT_INITIAL_CAPITAL,
+        le=MAX_QUANT_INITIAL_CAPITAL,
+    )
+    quant_max_position_pct: float = Field(
+        default=DEFAULT_QUANT_MAX_POSITION_PCT,
+        ge=MIN_QUANT_MAX_POSITION_PCT,
+        le=MAX_QUANT_MAX_POSITION_PCT,
+    )
+    quant_max_daily_loss_pct: float = Field(
+        default=DEFAULT_QUANT_MAX_DAILY_LOSS_PCT,
+        ge=MIN_QUANT_MAX_DAILY_LOSS_PCT,
+        le=MAX_QUANT_MAX_DAILY_LOSS_PCT,
+    )
+    ibkr_enabled: bool = False
+    ibkr_host: str = DEFAULT_IBKR_HOST
+    ibkr_port: int = Field(default=DEFAULT_IBKR_PORT, ge=MIN_IBKR_PORT, le=MAX_IBKR_PORT)
+    ibkr_client_id: int = Field(
+        default=DEFAULT_IBKR_CLIENT_ID, ge=MIN_IBKR_CLIENT_ID, le=MAX_IBKR_CLIENT_ID
+    )
+    ibkr_paper_trading: bool = True
+
     telegram_enabled: bool = False
     telegram_bot_token_masked: str = ""
     has_telegram_bot_token: bool = False
@@ -164,6 +207,8 @@ class AppConfig(BaseModel):
     has_longbridge_access_token: bool = False
     longbridge_http_url: str = ""
     longbridge_quote_ws_url: str = ""
+    ibkr_account_masked: str = ""
+    has_ibkr_account: bool = False
     search_api_url: str = DEFAULT_SEARCH_API_URL
     search_api_key_masked: str = ""
     has_search_api_key: bool = False
@@ -246,6 +291,26 @@ class ConfigUpdate(BaseModel):
     tracing_enabled: bool | None = None
     product_analytics_enabled: bool | None = None
     debug: bool | None = None
+
+    quant_enabled: bool | None = None
+    quant_auto_trading_enabled: bool | None = None
+    quant_initial_capital: float | None = Field(
+        default=None, ge=MIN_QUANT_INITIAL_CAPITAL, le=MAX_QUANT_INITIAL_CAPITAL
+    )
+    quant_max_position_pct: float | None = Field(
+        default=None, ge=MIN_QUANT_MAX_POSITION_PCT, le=MAX_QUANT_MAX_POSITION_PCT
+    )
+    quant_max_daily_loss_pct: float | None = Field(
+        default=None,
+        ge=MIN_QUANT_MAX_DAILY_LOSS_PCT,
+        le=MAX_QUANT_MAX_DAILY_LOSS_PCT,
+    )
+    ibkr_enabled: bool | None = None
+    ibkr_host: str | None = None
+    ibkr_port: int | None = Field(default=None, ge=MIN_IBKR_PORT, le=MAX_IBKR_PORT)
+    ibkr_client_id: int | None = Field(default=None, ge=MIN_IBKR_CLIENT_ID, le=MAX_IBKR_CLIENT_ID)
+    ibkr_account: str | None = None
+    ibkr_paper_trading: bool | None = None
 
     telegram_enabled: bool | None = None
     telegram_bot_token: str | None = None

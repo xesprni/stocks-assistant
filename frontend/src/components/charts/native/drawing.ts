@@ -379,7 +379,9 @@ export function drawChart(
   const { a: scaleX, d: scaleY } = ctx.getTransform();
   const verticalStroke = Math.max(1, Math.round(scaleX)) / scaleX;
   const horizontalStroke = Math.max(1, Math.round(scaleY)) / scaleY;
-  const legendIndex = crosshair && crosshair.index >= 0 && crosshair.index < times.length ? crosshair.index : null;
+  const legendIndex = crosshair && crosshair.showReadout !== false && crosshair.index >= 0 && crosshair.index < times.length
+    ? crosshair.index
+    : null;
 
   ctx.font = "11px Inter, ui-sans-serif, system-ui, sans-serif";
   ctx.textBaseline = "middle";
@@ -507,7 +509,7 @@ export function drawChart(
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const activeLayout = layouts.find((layout) => layout.id === crosshair.paneId);
+    const activeLayout = crosshair.showReadout === false ? null : layouts.find((layout) => layout.id === crosshair.paneId);
     if (activeLayout) {
       const range = paneRanges.get(activeLayout.id);
       if (range) {
