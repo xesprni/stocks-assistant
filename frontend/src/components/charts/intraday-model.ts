@@ -86,7 +86,8 @@ export function buildIntradayChartModel(
     const regular = kind === "intraday";
     const title = regular ? price : sessions?.[kind] ?? kind;
     return {
-      ...makeLineSeries(regular ? "price" : kind, "price", title, sessionColor(kind, theme), group, group.map((bar) => bar.price), !regular),
+      // 各交易时段统一使用实线，通过颜色和图例区分盘前、盘中、盘后与夜盘。
+      ...makeLineSeries(regular ? "price" : kind, "price", title, sessionColor(kind, theme), group, group.map((bar) => bar.price)),
       smooth: true, lineWidth: regular ? 2 : 1.5,
     };
   });

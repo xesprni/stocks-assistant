@@ -108,7 +108,7 @@ test("extended curves carry separate styles and keep real time slots across midn
   assert.equal(buildIntradayChartModel(bars.slice(0, 2), theme, 100).panes[0].intraday?.priceSeriesId, "pre");
   const lines = series.filter((line) => panes[0].intraday?.priceSeriesIds?.includes(line.id));
   assert.deepEqual(lines.map((line) => [line.id, line.dashed, line.data.length]), [
-    ["overnight", true, 1], ["pre", true, 1], ["price", false, 1], ["post", true, 1],
+    ["overnight", false, 1], ["pre", false, 1], ["price", false, 1], ["post", false, 1],
   ]);
   const full = buildIntradayTimeline(bars, data);
   assert.deepEqual(full.sessionAxis?.ticks, bars.map((bar) => bar.time));
@@ -136,6 +136,6 @@ test("a regular-open day plots Friday's post-market and Sunday night in sequence
   assert.equal(times.at(-1), overnightEnd);
   const { series, panes } = buildIntradayChartModel(bars, theme, 100);
   const prices = series.filter((line) => panes[0].intraday?.priceSeriesIds?.includes(line.id));
-  assert.deepEqual(prices.map(({ id, dashed }) => [id, dashed]), [["price", false], ["post", true], ["overnight", true]]);
+  assert.deepEqual(prices.map(({ id, dashed }) => [id, dashed]), [["price", false], ["post", false], ["overnight", false]]);
   assert.notEqual(prices[1].color, prices[2].color);
 });

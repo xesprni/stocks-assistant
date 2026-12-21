@@ -55,7 +55,7 @@ async function checkTouchGestures(page, canvas, cdp, x, y, tilt) {
     assert.equal((await readChart()).firstDate, beforeLift.firstDate, "Releasing one finger must preserve the viewport");
     await touch("touchMove", [{ ...left, x: left.x - 32 }]);
     const panned = await readChart();
-    assert.equal(panned.firstDate, beforeLift.firstDate, "A remaining single finger must not pan the chart");
+    assert.notEqual(panned.firstDate, beforeLift.firstDate, "The remaining finger must pan immediately");
     assert.ok(Math.abs(panned.spacing - beforeLift.spacing) < 0.001, "One remaining finger must preserve the zoom level");
     assert.equal(panned.reading, false, "Panning must not display a fixed readout");
     await touch("touchMove", [{ ...left, x: left.x - 46 }]);
@@ -68,15 +68,15 @@ async function checkTouchGestures(page, canvas, cdp, x, y, tilt) {
   } finally { await touch("touchCancel", []); }
   assert.equal((await readChart()).reading, false, "Cancelling a held touch must clear the crosshair and tooltip");
 
-  // 单指横向移动也不应改变图表视窗。长按读数需要先进入 inspect 状态，普通触摸只交给页面滚动或取消轻点。
+  // 长按后移动只更新指示线。普通单指横向滑动应继续平移图表。
   const beforeTurn = await readChart();
   await touch("touchStart", [anchor]);
   try {
     await touch("touchMove", [{ ...anchor, x: x + 2, y: y + 10 }]);
     assert.equal((await readChart()).firstDate, beforeTurn.firstDate);
-    for (const dx of [16, 28, 60]) await touch("touchMove", [{ ...anchor, x: x + dx, y: y + 10 }]);
+    for (const dx of [16, 28, 60]) await touch("touchMove", [{ ...anchor, x: x - dx, y: y + 10 }]);
     const afterTurn = await readChart();
-    assert.equal(afterTurn.firstDate, beforeTurn.firstDate, "A single-finger drag must not move the chart viewport");
+    assert.notEqual(afterTurn.firstDate, beforeTurn.firstDate, "A single-finger drag must move the chart viewport");
     assert.ok(Math.abs(afterTurn.top - beforeTurn.top) < 1, "Turning horizontally must keep the same indicator in view");
   } finally { await touch("touchEnd", []); }
   assert.equal((await readChart()).reading, false, "A redirected drag must not select a candle");

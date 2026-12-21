@@ -17,7 +17,7 @@ export function SessionLegend({ bars, theme, language }: {
       {Array.from(present, (kind) => (
         <span className="inline-flex items-center gap-1.5" key={kind}>
           <i aria-hidden="true" className="w-4 border-t-2" style={{
-            borderColor: sessionColor(kind, theme), borderStyle: kind === "intraday" ? "solid none none" : "dashed none none",
+            borderColor: sessionColor(kind, theme), borderStyle: "solid none none",
           }} />{copy.sessions[kind]}
         </span>
       ))}

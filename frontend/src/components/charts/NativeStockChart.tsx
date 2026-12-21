@@ -448,7 +448,8 @@ export function NativeStockChart({
     const remaining = activePointersRef.current.size === 1
       ? activePointersRef.current.values().next().value
       : null;
-    dragRef.current = remaining ? { ...remaining, panning: false, tapStartedAt: null } : null;
+    // 捏合结束后剩余的单指继续沿用图表平移手势，不应重新进入轻点/长按判定。
+    dragRef.current = remaining ? { ...remaining, panning: true, tapStartedAt: null } : null;
   };
 
   const applyPinch = () => {
@@ -540,8 +541,25 @@ export function NativeStockChart({
     const preventChartGestureDefault = (event: TouchEvent) => {
       reconcileTouchState(event);
       if (!event.cancelable) return;
-      // 单指不平移图表。只有捏合或长按读数时才阻止浏览器默认手势。
-      if (event.targetTouches.length > 1 || inspectPointerIdRef.current != null) event.preventDefault();
+      if (event.targetTouches.length > 1 || inspectPointerIdRef.current != null || dragRef.current?.panning) {
+        event.preventDefault();
+        return;
+      }
+      // touchmove 先于 React 的 pointermove 到达。明确识别横向单指拖动后，
+      // 立即交给图表，避免浏览器把斜向起手判成纵向滚动并取消指针。
+      const drag = dragRef.current;
+      const touch = event.targetTouches[0];
+      if (!drag || drag.pointerType !== "touch" || drag.panning || !touch) return;
+      const point = pointFromEvent(touch);
+      const dx = point.x - drag.x;
+      const dy = point.y - drag.y;
+      if (Math.hypot(dx, dy) <= TOUCH_PAN_THRESHOLD_PX || Math.abs(dy) > Math.abs(dx)) return;
+      clearLongPressTimer();
+      lastTapRef.current = null;
+      clearCrosshair();
+      dragRef.current = { ...drag, panning: true, tapStartedAt: null };
+      event.preventDefault();
+      scheduleDraw();
     };
     const finishTouch = (event: TouchEvent) => {
       reconcileTouchState(event);
@@ -638,7 +656,8 @@ export function NativeStockChart({
       if (pointers.size >= 2) startPinch();
       else {
         const remaining = pointers.values().next().value;
-        dragRef.current = remaining ? { ...remaining, panning: false, tapStartedAt: null } : null;
+        // 捏合结束后剩余的单指继续沿用图表平移手势。
+        dragRef.current = remaining ? { ...remaining, panning: true, tapStartedAt: null } : null;
       }
     } else if (!pointers.size) {
       dragRef.current = null;
@@ -779,6 +798,16 @@ export function NativeStockChart({
           }
           const drag = dragRef.current;
           if (event.pointerType === "touch" && !drag) return;
+          // 触摸指针可能在系统接管滚动时先收到 pointercancel，再收到另一根手指的事件。
+          // 防止沿用已取消手指的起点，把后续单指移动误判成缩放或拖动。
+          if (event.pointerType === "touch" && drag && drag.pointerId !== event.pointerId) {
+            if (pointers.size === 1) {
+              clearCrosshair();
+              dragRef.current = { ...point, panning: true, tapStartedAt: null };
+              scheduleDraw();
+            }
+            return;
+          }
           if (drag?.pointerType === "touch" && !drag.panning) {
             const dx = point.x - drag.x;
             const dy = point.y - drag.y;
@@ -791,15 +820,14 @@ export function NativeStockChart({
               scheduleDraw();
               return;
             }
-            // 单指不改变图表视窗。长按后的 inspect 分支会继续更新指示线，普通
-            // 触摸只在超过阈值后取消轻点，纵向移动仍交给页面滚动。
-            if (distance > TOUCH_PAN_THRESHOLD_PX) {
+            if (distance > TOUCH_PAN_THRESHOLD_PX && Math.abs(dy) > Math.abs(dx)) {
               lastTapRef.current = null;
               clearCrosshair();
+              // 纵向手势交给页面滚动。若之后转为横向，下面的平移分支仍可接管。
               drag.tapStartedAt = null;
               scheduleDraw();
+              return;
             }
-            return;
           }
           const layout = layoutsRef.current[0];
           if (drag && layout && dataRef.current.times.length) {
