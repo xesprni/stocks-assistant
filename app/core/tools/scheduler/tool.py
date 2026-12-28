@@ -1,17 +1,15 @@
 """Agent-facing scheduler management tool."""
 
-import asyncio
 import logging
-import threading
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
-from croniter import croniter
-
 from app.constants.common import OperationStatus
+from app.core.async_utils import run_coroutine_sync
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.scheduler.helpers import (
+    calculate_next_run,
     notification_metadata,
     parse_schedule_components,
     parse_schedule_expression,
@@ -317,24 +315,7 @@ class SchedulerTool(BaseTool):
     def _calculate_next(self, task: dict, from_time: datetime) -> datetime | None:
         if self.scheduler_service and hasattr(self.scheduler_service, "_calculate_next"):
             return self.scheduler_service._calculate_next(task, from_time)
-
-        schedule = task.get("schedule", {})
-        stype = schedule.get("type")
-        if stype == "cron":
-            try:
-                return croniter(schedule["expression"], from_time).get_next(datetime)
-            except Exception:
-                return None
-        if stype == "interval":
-            seconds = schedule.get("seconds", 0)
-            return from_time + timedelta(seconds=seconds) if seconds > 0 else None
-        if stype == "once":
-            try:
-                run_at = datetime.fromisoformat(schedule["run_at"])
-                return run_at if run_at > from_time else None
-            except Exception:
-                return None
-        return None
+        return calculate_next_run(task, from_time)
 
     def _schedule_from_params(self, p: dict, required: bool) -> TaskSchedule | None:
         has_schedule = "schedule" in p and p.get("schedule") is not None
@@ -384,22 +365,4 @@ class SchedulerTool(BaseTool):
 
     @staticmethod
     def _run_coro_sync(coro):
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return asyncio.run(coro)
-
-        result: dict[str, Any] = {}
-
-        def runner():
-            try:
-                result["value"] = asyncio.run(coro)
-            except Exception as exc:
-                result["error"] = exc
-
-        thread = threading.Thread(target=runner, daemon=True)
-        thread.start()
-        thread.join()
-        if "error" in result:
-            raise result["error"]
-        return result.get("value")
+        return run_coroutine_sync(coro)

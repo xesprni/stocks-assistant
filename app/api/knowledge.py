@@ -35,12 +35,12 @@ async def _index_saved_knowledge(user: CurrentUser, result: KnowledgeSaveRespons
     """知识写入成功后立即进入当前用户索引，避免首次检索读不到新内容。"""
     from app.deps import get_memory_manager_for_user
 
-    settings = get_effective_settings(user.id)
+    settings = await run_in_threadpool(get_effective_settings, user.id)
     if not settings.memory_enabled:
         return
-    root = Path(user_workspace_dir(settings.workspace_dir, user.id))
+    root = Path(await run_in_threadpool(user_workspace_dir, settings.workspace_dir, user.id))
     file_path = root / "knowledge" / str(result.path)
-    manager = get_memory_manager_for_user(user.id)
+    manager = await run_in_threadpool(get_memory_manager_for_user, user.id)
     await manager.index_file(
         file_path,
         source="knowledge",
@@ -88,7 +88,7 @@ async def save_knowledge_file(
     payload: KnowledgeFileSaveRequest,
     current_user: CurrentUser = Depends(require_permissions(Permission.KNOWLEDGE_WRITE)),
 ) -> KnowledgeSaveResponse:
-    service = _knowledge_service(current_user)
+    service = await run_in_threadpool(_knowledge_service, current_user)
     try:
         result = await run_in_threadpool(
             service.save_text_file,
@@ -109,7 +109,7 @@ async def save_knowledge_url(
     payload: KnowledgeUrlSaveRequest,
     current_user: CurrentUser = Depends(require_permissions(Permission.KNOWLEDGE_WRITE)),
 ) -> KnowledgeSaveResponse:
-    service = _knowledge_service(current_user)
+    service = await run_in_threadpool(_knowledge_service, current_user)
     try:
         result = await run_in_threadpool(
             service.save_url,

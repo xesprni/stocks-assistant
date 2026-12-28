@@ -228,7 +228,13 @@ class TwoFactorService:
             )
 
     def change_password(
-        self, user_id: str, current_password: str, new_password: str, code: str | None
+        self,
+        user_id: str,
+        current_password: str,
+        new_password: str,
+        code: str | None,
+        *,
+        session_id: str | None = None,
     ) -> None:
         with self._account(user_id) as account:
             self._password(account, current_password)
@@ -238,28 +244,27 @@ class TwoFactorService:
             account.user.password_hash = hash_password(new_password)
             account.user.updated_at = utc_now()
             account.factor.pending_secret_encrypted = None
+            # 改密后立即撤销其他设备的会话与刷新令牌，仅保留当前操作会话。
+            self._revoke_other_sessions(account, session_id)
             self.store.identity.audit(
                 user_id, "auth.password_change", "users", session=account.session
             )
 
     def _revoke_other_sessions(self, account: TwoFactorAccount, keep: str | None) -> None:
-        # 启用后让其他设备重新验证，保留完成绑定的当前会话。
+        # 启用 2FA 或改密后让其他设备重新验证；若当前无 session_id，则撤销全部会话（避免 SQL id != NULL 恒假）。
         now = utc_now()
-        account.session.execute(
-            update(LoginSession)
-            .where(
-                LoginSession.user_id == account.user.id,
-                LoginSession.id != keep,
-                LoginSession.revoked_at.is_(None),
-            )
-            .values(revoked_at=now)
+        session_stmt = update(LoginSession).where(
+            LoginSession.user_id == account.user.id,
+            LoginSession.revoked_at.is_(None),
         )
-        account.session.execute(
-            update(RefreshToken)
-            .where(
-                RefreshToken.user_id == account.user.id,
-                or_(RefreshToken.session_id != keep, RefreshToken.session_id.is_(None)),
-                RefreshToken.revoked_at.is_(None),
-            )
-            .values(revoked_at=now)
+        token_stmt = update(RefreshToken).where(
+            RefreshToken.user_id == account.user.id,
+            RefreshToken.revoked_at.is_(None),
         )
+        if keep is not None:
+            session_stmt = session_stmt.where(LoginSession.id != keep)
+            token_stmt = token_stmt.where(
+                or_(RefreshToken.session_id != keep, RefreshToken.session_id.is_(None))
+            )
+        account.session.execute(session_stmt.values(revoked_at=now))
+        account.session.execute(token_stmt.values(revoked_at=now))

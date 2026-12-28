@@ -4,6 +4,7 @@ import { ScreenWakeLockButton } from "@/components/shell/ScreenWakeLock";
 import { useHeaderPopover } from "@/hooks/useHeaderPopover";
 import type { AppLanguage } from "@/i18n";
 import { getMessages, localeFor } from "@/i18n";
+import { safeImageDataUrl } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import type {
   AuthUser
@@ -44,8 +45,9 @@ export function readAvatarDataUrl(file: File, language: AppLanguage): Promise<st
 
 export function AvatarVisual({ user, size = "md" }: { user: AuthUser | null; size?: "md" | "lg" }) {
   const className = cn("block shrink-0 rounded-full bg-muted", size === "lg" ? "size-11" : "size-9");
-  if (user?.avatar_base64) {
-    return <img alt="" className={cn(className, "object-cover")} src={user.avatar_base64} />;
+  const avatarSrc = safeImageDataUrl(user?.avatar_base64);
+  if (avatarSrc) {
+    return <img alt="" className={cn(className, "object-cover")} src={avatarSrc} />;
   }
   return <span aria-hidden="true" className={cn(className, "account-avatar-placeholder")} />;
 }

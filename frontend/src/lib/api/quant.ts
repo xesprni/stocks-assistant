@@ -136,14 +136,6 @@ export function runQuantBacktest(payload: { symbol: string; period?: "1D" | "1W"
   });
 }
 
-export function submitQuantOrder(payload: QuantOrder, init?: RequestInit) {
-  return request<QuantOrderResult>("/api/v1/quant/orders", {
-    ...init,
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
 export function getQuantOverview(init?: RequestInit) {
   return request<QuantOverview>("/api/v1/quant/overview", init);
 }
@@ -155,33 +147,4 @@ export function getQuantMetrics(init?: RequestInit) {
 export function listQuantTrades(limit = 50, init?: RequestInit) {
   const params = new URLSearchParams({ limit: String(limit) });
   return request<{ trades: QuantTradeRecord[]; total: number }>(`/api/v1/quant/trades?${params}`, init);
-}
-
-export function getQuantAutoRunnerStatus(init?: RequestInit) {
-  return request<QuantAutoRunnerStatus>("/api/v1/quant/auto/status", init);
-}
-
-export function startQuantAutoRunner(init?: RequestInit) {
-  return request<QuantAutoRunnerStatus>("/api/v1/quant/auto/start", {
-    ...init,
-    method: "POST",
-  });
-}
-
-export function stopQuantAutoRunner(init?: RequestInit) {
-  return request<QuantAutoRunnerStatus>("/api/v1/quant/auto/stop", {
-    ...init,
-    method: "POST",
-  });
-}
-
-export function runQuantAutoOnce(
-  payload: { symbols?: string[]; period?: "1D" | "1W" | "1M"; count?: number } = {},
-  init?: RequestInit,
-) {
-  return request<QuantAutoRunResult>("/api/v1/quant/auto-run", {
-    ...init,
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
 }

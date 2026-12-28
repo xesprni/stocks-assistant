@@ -171,6 +171,7 @@ apt_install_base() {
     certbot \
     curl \
     git \
+    gnupg \
     nginx \
     python3 \
     python3-pip \
@@ -207,8 +208,15 @@ ensure_node() {
     return
   fi
 
-  log "Installing Node.js ${NODE_MAJOR_REQUIRED}.x from NodeSource"
-  curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR_REQUIRED}.x" | bash -
+  log "Installing Node.js ${NODE_MAJOR_REQUIRED}.x from signed NodeSource APT repository"
+  install -d -m 755 /etc/apt/keyrings
+  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+    | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
+  chmod 644 /etc/apt/keyrings/nodesource.gpg
+  cat >/etc/apt/sources.list.d/nodesource.list <<EOF
+deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR_REQUIRED}.x nodistro main
+EOF
+  apt-get update
   DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs
   node --version
   npm --version
@@ -220,7 +228,8 @@ ensure_user_and_dirs() {
     useradd --system --home "$DATA_DIR" --create-home --shell /usr/sbin/nologin "$APP_USER"
   fi
   install -d -o "$APP_USER" -g "$APP_USER" -m 750 "$DATA_DIR"
-  install -d -o "$APP_USER" -g "$APP_USER" -m 755 "$APP_DIR"
+  # 应用源码、虚拟环境和运维脚本由 root 拥有且对运行用户只读，阻断服务账号到本地 root 的提权链。
+  install -d -o root -g root -m 755 "$APP_DIR"
   install -d -m 755 "$WEBROOT"
   install -d -m 755 "$(dirname "$NGINX_CONF")"
 }
@@ -265,7 +274,10 @@ build_frontend() {
 
 fix_permissions() {
   log "Fixing file ownership"
-  chown -R "$APP_USER:$APP_USER" "$APP_DIR" "$DATA_DIR"
+  # 代码与虚拟环境归 root 只读拥有，仅运行数据目录交由低权服务账号写入。
+  chown -R root:root "$APP_DIR"
+  chmod -R a+rX,go-w "$APP_DIR"
+  chown -R "$APP_USER:$APP_USER" "$DATA_DIR"
   chmod 750 "$DATA_DIR"
 }
 
@@ -284,12 +296,14 @@ Group=$APP_USER
 WorkingDirectory=$APP_DIR
 Environment=STOCKS_ASSISTANT_DB_PATH=$DB_PATH
 Environment=PYTHONUNBUFFERED=1
-ExecStart=$APP_DIR/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port $BACKEND_PORT
+ExecStart=$APP_DIR/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port $BACKEND_PORT --proxy-headers --forwarded-allow-ips=127.0.0.1
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=full
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=$APP_DIR
 ReadWritePaths=$DATA_DIR
 
 [Install]
@@ -342,14 +356,21 @@ write_final_nginx() {
   disable_legacy_nginx_conf
   cat >"$NGINX_CONF" <<EOF
 log_format stocks_safe '\$remote_addr [\$time_local] "\$request_method \$uri \$server_protocol" \$status \$body_bytes_sent';
+map \$uri \$stocks_log_request {
+    default 1;
+    /callback 0;
+    ~^/api/v1/mcp/oauth/callback/ 0;
+}
 map \$request_uri \$stocks_callback_cache {
     default "";
     ~^/callback(?:[?]|\$) no-store;
 }
+limit_req_zone \$binary_remote_addr zone=stocks_auth_limit:10m rate=10r/m;
 server {
     listen 80;
     server_name $DOMAIN;
-    access_log /var/log/nginx/access.log stocks_safe;
+    server_tokens off;
+    access_log /var/log/nginx/access.log stocks_safe if=\$stocks_log_request;
 
     location /.well-known/acme-challenge/ {
         root $WEBROOT;
@@ -363,22 +384,34 @@ server {
 server {
     listen 443 ssl http2;
     server_name $DOMAIN;
+    server_tokens off;
 
     ssl_certificate /etc/letsencrypt/live/$DOMAIN/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/$DOMAIN/privkey.pem;
 
     root $APP_DIR/frontend/dist;
     index index.html;
-    client_max_body_size 100m;
+    client_max_body_size 10m;
 
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" always;
-    access_log /var/log/nginx/access.log stocks_safe;
+    access_log /var/log/nginx/access.log stocks_safe if=\$stocks_log_request;
     add_header Referrer-Policy "no-referrer" always;
     add_header Cache-Control \$stocks_callback_cache always;
 
+    location = /api/v1/auth/login {
+        limit_req zone=stocks_auth_limit burst=10 nodelay;
+        proxy_pass http://127.0.0.1:$BACKEND_PORT;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$http_host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+
+    # 不在 location /api/ 内写 add_header，否则按 Nginx 继承规则会丢弃全部 server 级安全头。
     location /api/ {
         proxy_pass http://127.0.0.1:$BACKEND_PORT;
         proxy_http_version 1.1;
@@ -389,7 +422,6 @@ server {
         proxy_read_timeout 3600;
         proxy_send_timeout 3600;
         proxy_buffering off;
-        add_header X-Accel-Buffering no;
     }
 
     location /docs {

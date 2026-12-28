@@ -159,20 +159,9 @@ class MemoryCurator:
 
 
 def _extract_response_text(response: dict[str, Any]) -> str:
-    choices = response.get("choices") or []
-    if not choices:
-        return ""
-    message = choices[0].get("message") or {}
-    content = message.get("content") or ""
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts = []
-        for item in content:
-            if isinstance(item, dict) and item.get("type") == "text":
-                parts.append(str(item.get("text") or ""))
-        return "\n".join(parts)
-    return str(content)
+    from app.core.llm.message_codec import extract_response_text
+
+    return extract_response_text(response)
 
 
 def _load_json_object(raw: str) -> dict[str, Any]:

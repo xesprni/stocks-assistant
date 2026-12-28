@@ -13,6 +13,7 @@ from app.constants.market import DEFAULT_SYMBOL_SEARCH_LIMIT, MAX_SYMBOL_SEARCH_
 from app.constants.tools import PORTFOLIO_ACTION_ALIASES, PORTFOLIO_MARKET_ALIASES
 from app.core.market.errors import LongbridgeUnavailableError
 from app.core.portfolio.symbols import canonical_portfolio_symbol
+from app.core.portfolio.valuation import decimal_value
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.parameters import bounded_positive_int, optional_positive_int
 from app.core.tools.portfolio_output import PORTFOLIO_FIELDS as PORTFOLIO_FIELDS
@@ -174,12 +175,9 @@ class PortfolioTool(BaseTool):
     def _get_portfolio_service(self):
         if self.portfolio_service is not None:
             return self.portfolio_service
-        try:
-            from app.deps import get_portfolio_service
+        from app.core.tools.service_provider import resolve_tool_service
 
-            return get_portfolio_service()
-        except Exception:
-            return None
+        return resolve_tool_service("portfolio")
 
     def _list(self, service: Any, params: dict[str, Any]) -> PortfolioToolList:
         market = self._market(params.get("market") or "US", required=True, allow_all=True)
@@ -499,11 +497,10 @@ class PortfolioTool(BaseTool):
             if required:
                 raise ValueError(f"{name} is required")
             return None
-        text = str(value).replace(",", "").strip()
-        try:
-            return Decimal(text)
-        except (InvalidOperation, TypeError, ValueError) as exc:
-            raise ValueError(f"{name} must be a number") from exc
+        parsed = decimal_value(value)
+        if parsed is None:
+            raise ValueError(f"{name} must be a number")
+        return parsed
 
     @staticmethod
     def _decimal_text(value: Decimal) -> str:

@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.constants.security import JWT_SECRET_ENCRYPTED_PREFIX
 from app.core.app_store_defs import CONFIG_ENCRYPTION_KEY, JWT_SECRET_KEY, app_db_path, utc_now
 from app.core.orm.database import (
     connect_sqlite,
@@ -57,14 +58,34 @@ class AppStoreRepository:
             legacy_key = self.get_system_value(CONFIG_ENCRYPTION_KEY, session=session) is not None
             self.config.cipher = initialize_key(self.db_path, session)
             self.identity._seed_rbac(session)
-            if not self.get_system_value(JWT_SECRET_KEY, session=session):
-                session.add(
-                    SystemKV(
-                        key=JWT_SECRET_KEY, value=secrets.token_urlsafe(48), updated_at=utc_now()
-                    )
+            stored_jwt = self.get_system_value(JWT_SECRET_KEY, session=session)
+            cipher = self.config.cipher
+            if not stored_jwt:
+                plain_jwt = secrets.token_urlsafe(48)
+                encrypted_jwt = (
+                    f"{JWT_SECRET_ENCRYPTED_PREFIX}{cipher.encrypt(plain_jwt.encode()).decode()}"
+                    if cipher is not None
+                    else plain_jwt
                 )
+                session.add(SystemKV(key=JWT_SECRET_KEY, value=encrypted_jwt, updated_at=utc_now()))
+                self.jwt_secret = plain_jwt
+            elif stored_jwt.startswith(JWT_SECRET_ENCRYPTED_PREFIX):
+                token = stored_jwt.removeprefix(JWT_SECRET_ENCRYPTED_PREFIX)
+                if cipher is None:
+                    raise RuntimeError("Config encryption cipher unavailable for JWT secret")
+                self.jwt_secret = cipher.decrypt(token.encode()).decode()
+            else:
+                # 将历史上明文存储在 system_kv 中的 jwt_secret 透明升级为 Fernet 密文。
+                self.jwt_secret = stored_jwt
+                if cipher is not None:
+                    row = session.get(SystemKV, JWT_SECRET_KEY)
+                    if row is not None:
+                        row.value = (
+                            f"{JWT_SECRET_ENCRYPTED_PREFIX}"
+                            f"{cipher.encrypt(stored_jwt.encode()).decode()}"
+                        )
+                        row.updated_at = utc_now()
             session.flush()
-            self.jwt_secret = self.get_system_value(JWT_SECRET_KEY, session=session)
             self.config._migrate_plaintext_secrets(session)
             self.config._migrate_subagent_roles_from_config(session)
         if legacy_key:
@@ -334,6 +355,11 @@ class AppStoreRepository:
 
     def upsert_scheduler_task(self, task: dict[str, Any]) -> None:
         return self.integrations.upsert_scheduler_task(task)
+
+    def update_scheduler_task(
+        self, task_id: str, updates: dict[str, Any], *, user_id: str | None = None
+    ) -> dict[str, Any] | None:
+        return self.integrations.update_scheduler_task(task_id, updates, user_id=user_id)
 
     def delete_scheduler_task(self, task_id: str, user_id: str | None = None) -> bool:
         return self.integrations.delete_scheduler_task(task_id, user_id)

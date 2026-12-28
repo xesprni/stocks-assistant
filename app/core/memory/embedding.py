@@ -113,51 +113,51 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         return embeddings
 
     def _call(self, input_data):
-        # 查询、批量索引共享冷却状态；锁内检查可避免并发请求重复触发限流。
+        # 仅在读写冷却状态时加锁，网络请求在锁外并行执行，避免 10s HTTP 阻塞所有记忆检索。
         with self._request_lock:
             if time.monotonic() < self._unavailable_until:
                 raise EmbeddingUnavailableError(self._unavailable_message)
-            try:
-                resp = httpx.post(
-                    f"{self.api_base}/embeddings",
-                    headers={
-                        "Content-Type": "application/json",
-                        "Authorization": f"Bearer {self.api_key}",
-                        **self.extra_headers,
-                    },
-                    json={"input": input_data, "model": self.model},
-                    timeout=10,
-                )
-                resp.raise_for_status()
-                # 第三方返回必须与输入逐项对应，防止批量索引静默漏块或向量错配。
-                return self._validate_embeddings(
-                    resp.json(), len(input_data) if isinstance(input_data, list) else 1
-                )
-            except httpx.HTTPStatusError as exc:
-                status = exc.response.status_code
-                if status == 429:
-                    cooldown = _retry_after_seconds(exc.response.headers.get("Retry-After"))
-                elif status in {401, 403, 404, 405, 501}:
-                    cooldown = 300.0
-                else:
-                    cooldown = 15.0
-                message = f"Embedding service unavailable (HTTP {status})"
-            except httpx.HTTPError:
-                cooldown = 15.0
-                message = "Embedding service unavailable (connection failed)"
-            except httpx.InvalidURL:
-                cooldown = 300.0
-                message = "Embedding service unavailable (invalid endpoint)"
-            except (ValueError, OverflowError):
-                cooldown = 15.0
-                message = "Embedding service unavailable (invalid response)"
-
-            # 不转发响应正文、完整 URL 或底层异常，避免第三方错误携带凭据。
-            self._unavailable_message = (
-                f"{message}; check embedding configuration, API access, and quota."
+        try:
+            resp = httpx.post(
+                f"{self.api_base}/embeddings",
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.api_key}",
+                    **self.extra_headers,
+                },
+                json={"input": input_data, "model": self.model},
+                timeout=10,
             )
+            resp.raise_for_status()
+            # 第三方返回必须与输入逐项对应，防止批量索引静默漏块或向量错配。
+            return self._validate_embeddings(
+                resp.json(), len(input_data) if isinstance(input_data, list) else 1
+            )
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status == 429:
+                cooldown = _retry_after_seconds(exc.response.headers.get("Retry-After"))
+            elif status in {401, 403, 404, 405, 501}:
+                cooldown = 300.0
+            else:
+                cooldown = 15.0
+            message = f"Embedding service unavailable (HTTP {status})"
+        except httpx.HTTPError:
+            cooldown = 15.0
+            message = "Embedding service unavailable (connection failed)"
+        except httpx.InvalidURL:
+            cooldown = 300.0
+            message = "Embedding service unavailable (invalid endpoint)"
+        except (ValueError, OverflowError):
+            cooldown = 15.0
+            message = "Embedding service unavailable (invalid response)"
+
+        # 不转发响应正文、完整 URL 或底层异常，避免第三方错误携带凭据。
+        unavailable_message = f"{message}; check embedding configuration, API access, and quota."
+        with self._request_lock:
+            self._unavailable_message = unavailable_message
             self._unavailable_until = time.monotonic() + cooldown
-            raise EmbeddingUnavailableError(self._unavailable_message) from None
+        raise EmbeddingUnavailableError(unavailable_message) from None
 
     def embed(self, text: str) -> list[float]:
         return self._call(text)[0]

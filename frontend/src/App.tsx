@@ -1,4 +1,6 @@
+import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 import { ReauthDialog } from "@/components/ReauthDialog";
+import { DashboardChatContainer } from "@/components/chat/DashboardChatContainer";
 import { useConfirmDialog } from "@/components/common/ConfirmDialog";
 import { useToast } from "@/components/common/Toast";
 import { DashboardMobileChatDock } from "@/components/shell/DashboardMobileChatDock";
@@ -7,8 +9,6 @@ import { PageFallback } from "@/components/shell/PageFallback";
 import { ScreenWakeLockProvider } from "@/components/shell/ScreenWakeLock";
 import { Button } from "@/components/ui/button";
 import { getNavigationGroups } from "@/components/shell/navigation";
-import { useChatRunController } from "@/hooks/useChatRunController";
-import { CHAT_AUTO_SCROLL_THRESHOLD, useConversations } from "@/hooks/useConversations";
 import { useMarketConfig } from "@/hooks/useMarketConfig";
 import { usePageHistory } from "@/hooks/usePageHistory";
 import { formatTemplate, getMessages, i18n, normalizeLanguage } from "@/i18n";
@@ -33,21 +33,18 @@ import {
   DEFAULT_GLASS_INTENSITY, useGlassAppearance, useGlassMaterial, useWorkspaceGlassBackdrop,
 } from "@/lib/glass-appearance";
 import { cn } from "@/lib/utils";
-import type { ConfigTab } from "@/pages/ConfigPage";
 import type {
   AppConfig,
   ConfigDraft,
-  LongbridgeOAuthStatus
+  LongbridgeOAuthStatus,
 } from "@/types/app";
 import type { ChartIndicatorPreferences } from "@/types/market";
-import type { EffectiveTheme, Page, Theme } from "@/types/ui";
+import type { ConfigTab, EffectiveTheme, Page, Theme } from "@/types/ui";
 import {
   Loader2,
   ShieldCheck
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-
-const ChatPage = lazy(() => import("@/pages/ChatPage").then((module) => ({ default: module.ChatPage })));
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 const AuthPage = lazy(() => import("@/pages/AuthPage").then((module) => ({ default: module.AuthPage })));
 
@@ -61,7 +58,7 @@ const SchedulerPage = lazy(() => import("@/pages/SchedulerPage").then((module) =
 
 const EarningsRadarPage = lazy(() => import("@/pages/EarningsRadarPage").then((module) => ({ default: module.EarningsRadarPage })));
 
-const FinancialReportsPage = lazy(() => import("@/components/FinancialReportsPage").then((module) => ({ default: module.FinancialReportsPage })));
+const FinancialReportsPage = lazy(() => import("@/pages/FinancialReportsPage").then((module) => ({ default: module.FinancialReportsPage })));
 
 const KnowledgePage = lazy(() => import("@/pages/KnowledgePage").then((module) => ({ default: module.KnowledgePage })));
 
@@ -71,7 +68,7 @@ const MemoryPage = lazy(() => import("@/pages/MemoryPage").then((module) => ({ d
 
 const NewsPage = lazy(() => import("@/pages/NewsPage").then((module) => ({ default: module.NewsPage })));
 
-const PortfolioPage = lazy(() => import("@/components/PortfolioPage").then((module) => ({ default: module.PortfolioPage })));
+const PortfolioPage = lazy(() => import("@/pages/PortfolioPage").then((module) => ({ default: module.PortfolioPage })));
 
 const SecurityPage = lazy(() => import("@/pages/SecurityPage").then((module) => ({ default: module.SecurityPage })));
 
@@ -91,11 +88,7 @@ const MOBILE_HEADER_VISIBLE_KEY = "stocks-assistant-mobile-header-visible";
 
 const LEGACY_MOBILE_CHROME_HIDDEN_KEY = "stocks-assistant-mobile-chrome-hidden";
 
-function isChatScrolledToBottom(element: HTMLDivElement): boolean {
-  return element.scrollHeight - element.scrollTop - element.clientHeight <= CHAT_AUTO_SCROLL_THRESHOLD;
-}
-
-// ── Chat History ───────────────────────────────────────────────────────────
+// ── App Root ───────────────────────────────────────────────────────────────
 
 function App() {
   const auth = useAuth();
@@ -181,13 +174,10 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
   const [dashboardChatExpanded, setDashboardChatExpanded] = useState(false);
   const [dashboardChatDrawerOpen, setDashboardChatDrawerOpen] = useState(false);
   const [dashboardChatFullscreen, setDashboardChatFullscreen] = useState(false);
-  const chatScrollRef = useRef<HTMLDivElement | null>(null);
-  const endRef = useRef<HTMLDivElement | null>(null);
-  const shouldAutoScrollChatRef = useRef(true);
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const configAutosaveRef = useRef<ReturnType<typeof createConfigAutosave> | null>(null);
   const persistConfigRef = useRef(persistConfigChanges);
   persistConfigRef.current = persistConfigChanges;
-  const chatHistory = useConversations(auth.can("chat:read") && page === "overview" && (!isMobileViewport || dashboardChatDrawerOpen));
   const confirmDialog = useConfirmDialog();
   const language = normalizeLanguage(draft?.app_language ?? config?.app_language);
   useThemeColor(draft?.app_theme_color ?? config?.app_theme_color);
@@ -217,16 +207,6 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
     showConfigToast("error", caught instanceof Error ? caught.message : ui.config.saveFailed);
   };
 
-  const messages = chatHistory.activeConversation?.messages ?? [];
-  const activeConvId = chatHistory.activeId;
-  const { prompt, setPrompt, activeIsSending, canSteer, handleSend, handleStopStreaming,
-    handleCancelInput, handleResumeInputQueue, isInputBusy, inputError, inputRetryMode } = useChatRunController({
-      chatHistory, language, productAnalyticsEnabled: config?.product_analytics_enabled === true,
-      onSendStart(resuming) {
-        shouldAutoScrollChatRef.current = true;
-        if (!resuming) handleNavigate("overview");
-      },
-    });
   const pagePermissions = auth.user?.page_permissions ?? DEFAULT_PAGE_PERMISSION;
   const canPage = (target: Page) => {
     const permission = pagePermissions[target] ?? DEFAULT_PAGE_PERMISSION[target];
@@ -262,35 +242,6 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
     media.addEventListener("change", handleChange);
     return () => media.removeEventListener("change", handleChange);
   }, []);
-
-  useEffect(() => {
-    if (page !== "overview" || !shouldAutoScrollChatRef.current) return;
-    const frame = window.requestAnimationFrame(() => {
-      if (!shouldAutoScrollChatRef.current) return;
-      const element = chatScrollRef.current;
-      if (element) {
-        element.scrollTop = element.scrollHeight;
-      } else {
-        endRef.current?.scrollIntoView({ block: "end" });
-      }
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [messages, page]);
-
-  useEffect(() => {
-    shouldAutoScrollChatRef.current = true;
-    const frame = window.requestAnimationFrame(() => {
-      const element = chatScrollRef.current;
-      if (element) element.scrollTop = element.scrollHeight;
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [activeConvId]);
-
-  function handleChatScroll() {
-    const element = chatScrollRef.current;
-    if (!element) return;
-    shouldAutoScrollChatRef.current = isChatScrolledToBottom(element);
-  }
 
   useEffect(() => {
     document.title = `${activeNavItem?.label ?? ui.shell.noPageAccessTitle} — Stocks Assistant`;
@@ -572,38 +523,59 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
     else navigate(pathForPage("overview"), { values: { dashboardSymbol: legacyMover } });
   }
 
+  const handleToggleDashboardChatExpanded = useCallback(() => {
+    if (isMobileViewport) {
+      setDashboardChatFullscreen((current) => !current);
+    } else {
+      setDashboardChatExpanded((current) => !current);
+    }
+  }, [isMobileViewport]);
+
+  const chatDisplayName = auth.user?.display_name || auth.user?.username || "";
+  const canReadChat = auth.can("chat:read");
+  const productAnalyticsEnabled = config?.product_analytics_enabled === true;
+
   const renderDashboardChatPanel = (onClose?: () => void) => (
-    <ChatPage
-      chatScrollRef={chatScrollRef}
+    <DashboardChatContainer
+      active={canReadChat && page === "overview" && (!isMobileViewport || dashboardChatDrawerOpen)}
       confirmAction={confirmDialog.confirm}
-      displayName={auth.user?.display_name || auth.user?.username || ""}
-      embedded
-      endRef={endRef}
+      displayName={chatDisplayName}
       expanded={isMobileViewport ? dashboardChatFullscreen : dashboardChatExpanded}
-      handleChatScroll={handleChatScroll}
-      handleSend={handleSend}
-      handleStopStreaming={() => { void handleStopStreaming(); }}
-      isSending={activeIsSending}
-      canSteer={canSteer}
-      isInputBusy={isInputBusy}
-      inputError={inputError}
-      inputRetryMode={inputRetryMode}
-      handleCancelInput={handleCancelInput}
-      handleResumeInputQueue={handleResumeInputQueue}
       language={language}
-      messages={messages}
+      onActiveSessionChange={setActiveConvId}
       onClose={onClose}
-      onToggleExpanded={() => {
-        if (isMobileViewport) {
-          setDashboardChatFullscreen((current) => !current);
-        } else {
-          setDashboardChatExpanded((current) => !current);
-        }
-      }}
-      prompt={prompt}
-      chatHistory={chatHistory}
-      setPrompt={setPrompt}
+      onEnsureOverview={() => handleNavigate("overview")}
+      onToggleExpanded={handleToggleDashboardChatExpanded}
+      productAnalyticsEnabled={productAnalyticsEnabled}
     />
+  );
+
+  const desktopDashboardChatPanel = useMemo(
+    () => (
+      isMobileViewport || !canReadChat ? null : (
+        <DashboardChatContainer
+          active={canReadChat && page === "overview"}
+          confirmAction={confirmDialog.confirm}
+          displayName={chatDisplayName}
+          expanded={dashboardChatExpanded}
+          language={language}
+          onActiveSessionChange={setActiveConvId}
+          onToggleExpanded={handleToggleDashboardChatExpanded}
+          productAnalyticsEnabled={productAnalyticsEnabled}
+        />
+      )
+    ),
+    [
+      canReadChat,
+      chatDisplayName,
+      confirmDialog.confirm,
+      dashboardChatExpanded,
+      handleToggleDashboardChatExpanded,
+      isMobileViewport,
+      language,
+      page,
+      productAnalyticsEnabled,
+    ],
   );
 
   return (
@@ -661,6 +633,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
             >
               <PageViewContext.Provider key={visit.entry.key} value={visit.view}>
                 <ChartIndicatorContext.Provider value={indicatorPreferences}>
+                <AppErrorBoundary key={activePage ?? "none"} inline>
                 <Suspense fallback={<PageFallback />}>
                   {!activePage ? (
                     <section className="grid min-h-[min(32rem,70dvh)] place-items-center" role="status">
@@ -679,7 +652,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
                       canPermission={auth.can}
                       chatExpanded={dashboardChatExpanded}
                       onCollapseChat={() => setDashboardChatExpanded(false)}
-                      chatPanel={renderDashboardChatPanel()}
+                      chatPanel={desktopDashboardChatPanel}
                       isMobileViewport={isMobileViewport}
                       language={language}
                       onOpenCompany={canPage("company") ? openCompany : undefined}
@@ -762,7 +735,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
 
                   {activePage === "scheduler" ? <SchedulerPage confirmAction={confirmDialog.confirm} language={language} telegramEnabled={Boolean(config?.telegram_enabled)} /> : null}
 
-                  {activePage === "mcp" ? <MCPPage language={language} /> : null}
+                  {activePage === "mcp" ? <MCPPage config={config} language={language} onSaved={applySavedConfig} /> : null}
 
                   {activePage === "security" ? <SecurityPage confirmAction={confirmDialog.confirm} language={language} /> : null}
 
@@ -792,6 +765,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
                     />
                   ) : null}
                 </Suspense>
+                </AppErrorBoundary>
                 </ChartIndicatorContext.Provider>
               </PageViewContext.Provider>
             </main>

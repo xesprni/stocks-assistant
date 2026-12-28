@@ -7,6 +7,7 @@ import { ColorSchemeProvider } from "./lib/color-scheme";
 import { GlassAppearanceProvider } from "./lib/glass-appearance";
 import App from "./App";
 import { i18n, normalizeLanguage } from "./i18n";
+import { I18nProvider } from "./i18n/react";
 import { completeLongbridgeOAuth } from "./lib/api/config";
 import { ApiHttpError } from "./lib/api/transport";
 import "./index.css";
@@ -37,15 +38,17 @@ if (window.location.pathname === "/callback") {
 } else root.render(
   <StrictMode>
     <AppErrorBoundary>
-      <ColorSchemeProvider>
-        <ToastProvider>
-          <GlassAppearanceProvider>
-            <AuthProvider>
-              <App />
-            </AuthProvider>
-          </GlassAppearanceProvider>
-        </ToastProvider>
-      </ColorSchemeProvider>
+      <I18nProvider language={normalizeLanguage(navigator.language)}>
+        <ColorSchemeProvider>
+          <ToastProvider>
+            <GlassAppearanceProvider>
+              <AuthProvider>
+                <App />
+              </AuthProvider>
+            </GlassAppearanceProvider>
+          </ToastProvider>
+        </ColorSchemeProvider>
+      </I18nProvider>
     </AppErrorBoundary>
   </StrictMode>,
 );

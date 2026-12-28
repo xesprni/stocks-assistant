@@ -2,17 +2,12 @@ import { request } from "@/lib/api/transport";
 import type {
   CandlesticksResponse,
   CapitalFlowResponse,
-  DashboardMarketModule,
-  DashboardPortfolioModule,
   DashboardResponse,
   DashboardSymbolInsightsResponse,
-  DashboardWatchlistModule,
   IntradayResponse,
   MarketDashboardConfig,
-  MarketQuotesResponse,
   MarketTemperature,
   MarketTurnoverResponse,
-  MarketVolumeResponse,
   StockMetricsResponse,
   VolumeMarket,
 } from "@/types/app";
@@ -30,30 +25,9 @@ export function saveMarketConfig(config: MarketDashboardConfig) {
   });
 }
 
-export function getIndexQuotes() {
-  return request<MarketQuotesResponse>("/api/v1/market/index-quotes");
-}
-
-export function getStockQuotes(category?: string) {
-  const params = category ? `?category=${category}` : "";
-  return request<MarketQuotesResponse>(`/api/v1/market/stock-quotes${params}`);
-}
-
 export function getDashboard(mode: "bootstrap" | "full" = "full", init?: RequestInit) {
   const params = mode === "full" ? "" : "?mode=bootstrap";
   return request<DashboardResponse>(`/api/v1/dashboard${params}`, init);
-}
-
-export function getDashboardMarket(init?: RequestInit) {
-  return request<DashboardMarketModule>("/api/v1/dashboard/market", init);
-}
-
-export function getDashboardWatchlist(init?: RequestInit) {
-  return request<DashboardWatchlistModule>("/api/v1/dashboard/watchlist", init);
-}
-
-export function getDashboardPortfolio(init?: RequestInit) {
-  return request<DashboardPortfolioModule>("/api/v1/dashboard/portfolio", init);
 }
 
 export function getDashboardSymbolInsights(symbol: string, init?: RequestInit) {
@@ -76,12 +50,18 @@ export function getHistoricalIntraday(symbol: string, tradingDate: string, init?
   return request<IntradayResponse>(`/api/v1/market/intraday/history?${params.toString()}`, init);
 }
 
-export function getIntraday(symbol: string, since?: number | null, sessions: "intraday" | "all" = "intraday", window: "trading_day" | "regular_open" = "trading_day") {
+export function getIntraday(
+  symbol: string,
+  since?: number | null,
+  sessions: "intraday" | "all" = "intraday",
+  window: "trading_day" | "regular_open" = "trading_day",
+  init?: RequestInit,
+) {
   const params = new URLSearchParams({ symbol });
   if (sessions === "all") params.set("trade_sessions", sessions);
   if (window === "regular_open") params.set("window", window);
   if (since != null) params.set("since", String(since));
-  return request<IntradayResponse>(`/api/v1/market/intraday?${params.toString()}`);
+  return request<IntradayResponse>(`/api/v1/market/intraday?${params.toString()}`, init);
 }
 
 export function getCapitalFlow(symbol: string, init?: RequestInit) {
@@ -99,10 +79,6 @@ function getMarketHistory<T>(metric: "volume" | "turnover", market: VolumeMarket
   const params = new URLSearchParams({ market });
   if (limit !== undefined) params.set("limit", String(limit));
   return request<T>(`/api/v1/market/${metric}?${params}`, init);
-}
-
-export function getMarketVolume(market: VolumeMarket, options?: MarketHistoryOptions) {
-  return getMarketHistory<MarketVolumeResponse>("volume", market, options);
 }
 
 export function getMarketTurnover(market: VolumeMarket, options?: MarketHistoryOptions) {

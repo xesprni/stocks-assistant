@@ -69,6 +69,16 @@ _refresh_pool = ThreadPoolExecutor(
 )
 
 
+def shutdown_volume_refresh_pool() -> None:
+    """应用退出时优雅回收市场成交量刷新线程池，并在重启/测试中重建池实例。"""
+    global _refresh_pool
+    pool = _refresh_pool
+    pool.shutdown(wait=True, cancel_futures=True)
+    _refresh_pool = ThreadPoolExecutor(
+        max_workers=len(VolumeMarket) + 1, thread_name_prefix="market-refresh"
+    )
+
+
 class MarketVolumeUnavailableError(RuntimeError):
     """市场成交量来源暂时不可用。"""
 

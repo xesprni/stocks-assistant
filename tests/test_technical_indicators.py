@@ -88,6 +88,66 @@ class TechnicalIndicatorsTest(unittest.TestCase):
                 calculate_technical_indicators(_bars(30), params={"macd_fast": 30, "macd_slow": 20})
             )
 
+    def test_formula_parity_with_frontend_indicators(self):
+        # 平盘序列：RSI=50、WR=-50、MACD=0、EMA=close。
+        flat_bars = [
+            {
+                "timestamp": idx + 1,
+                "open": 10.0,
+                "high": 10.0,
+                "low": 10.0,
+                "close": 10.0,
+                "volume": 100,
+            }
+            for idx in range(20)
+        ]
+        flat = to_payload(
+            calculate_technical_indicators(
+                flat_bars,
+                indicators=["ema", "macd", "rsi", "wr"],
+                params={"ema_periods": [5], "rsi_periods": [6], "wr_periods": [6]},
+            )
+        )
+        self.assertEqual(flat["latest"]["RSI"]["rsi6"], 50.0)
+        self.assertEqual(flat["latest"]["WR"]["wr6"], -50.0)
+        self.assertEqual(flat["latest"]["MACD"]["macd"], 0.0)
+        self.assertEqual(flat["latest"]["EMA"]["ema5"], 10.0)
+
+        # 精确 MACD/WR/EMA 数值与前端 indicators.ts 对齐（histogram = dif - dea，WR ∈ [-100, 0]）。
+        sample_bars = [
+            {
+                "timestamp": idx + 1,
+                "open": price,
+                "high": price,
+                "low": price,
+                "close": price,
+                "volume": 30,
+            }
+            for idx, price in enumerate([10.0, 14.0, 8.0])
+        ]
+        macd_res = to_payload(
+            calculate_technical_indicators(
+                sample_bars,
+                indicators=["macd", "wr", "ema"],
+                params={
+                    "macd_fast": 2,
+                    "macd_slow": 4,
+                    "macd_signal": 2,
+                    "wr_periods": [3],
+                    "ema_periods": [2],
+                },
+                series_limit=3,
+            )
+        )
+        self.assertAlmostEqual(macd_res["series"]["MACD"]["dif"][1], 16 / 15, places=6)
+        self.assertAlmostEqual(macd_res["series"]["MACD"]["macd"][1], 16 / 45, places=6)
+        # WR3 on [10, 14, 8] -> hh=14, ll=8, close=8 -> -100.0
+        self.assertEqual(macd_res["latest"]["WR"]["wr3"], -100.0)
+        # SMA-seeded EMA2: index 0 is None, index 1 is (10+14)/2 = 12, index 2 is 8*(2/3)+12*(1/3)=9.333333
+        self.assertIsNone(macd_res["series"]["EMA"]["ema2"][0])
+        self.assertEqual(macd_res["series"]["EMA"]["ema2"][1], 12.0)
+        self.assertAlmostEqual(macd_res["series"]["EMA"]["ema2"][2], 28 / 3, places=6)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -66,11 +66,13 @@ from app.schemas.tracing import TraceEvent, TraceRun, TraceRunCreated, TraceSess
 class TraceStore:
     """Persist Agent run traces in the chat sessions SQLite database."""
 
-    def __init__(self, workspace_dir: str, repository: TraceRepository | None = None):
+    def __init__(
+        self, workspace_dir: str, repository: TraceRepository | None = None, *, engine=None
+    ):
         root = Path(workspace_dir).expanduser()
         self.db_path = root / "sessions" / "sessions.db"
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.repository = repository or TraceRepository(self.db_path)
+        self.repository = repository or TraceRepository(self.db_path, engine=engine)
 
     def create_run(self, session_id: str, user_message: str) -> TraceRunCreated:
         run_id = _new_id()

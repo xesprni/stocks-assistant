@@ -129,9 +129,6 @@ class QuantTool(BaseTool):
             return ToolResult.fail(str(exc))
 
     def _get_service(self) -> QuantService | None:
-        try:
-            from app.deps import get_quant_service
+        from app.core.tools.service_provider import resolve_tool_service
 
-            return get_quant_service()
-        except Exception:
-            return None
+        return resolve_tool_service("quant")

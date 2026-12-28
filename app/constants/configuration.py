@@ -202,6 +202,7 @@ ALWAYS_USER_CONFIG_KEYS = {
     "ibkr_host",
     "ibkr_port",
     "ibkr_client_id",
+    "ibkr_account",
     "ibkr_paper_trading",
 }
 
@@ -280,6 +281,8 @@ DEFAULT_MULTI_AGENT_ROLES: dict[str, dict[str, Any]] = {
 }
 
 _EFFECTIVE_CONFIG_TTL = 30.0
+MAX_EFFECTIVE_CONFIG_CACHE_ENTRIES = 256
+MAX_LLM_PROVIDER_CACHE_ENTRIES = 128
 
 LLM_KEYS = frozenset(
     {

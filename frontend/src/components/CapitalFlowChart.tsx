@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   NativeStockChart,
   type NativeChartSeries,
-  type NativeChartTheme,
 } from "@/components/charts/NativeStockChart";
+import { useIsDark, useNativeChartTheme } from "@/components/charts/useNativeChartTheme";
 import { Button } from "@/components/ui/button";
 import { localeFor, type AppLanguage } from "@/i18n";
 import { getCapitalFlow } from "@/lib/api";
@@ -20,71 +20,6 @@ type ParsedCapitalFlowPoint = {
 };
 
 type Tone = "up" | "down" | "flat";
-
-function cssHsl(styles: CSSStyleDeclaration, name: string, alpha?: number) {
-  const value = styles.getPropertyValue(name).trim();
-  if (!value) return alpha == null ? "transparent" : `rgb(0 0 0 / ${alpha})`;
-  return alpha == null ? `hsl(${value})` : `hsl(${value} / ${alpha})`;
-}
-
-function useIsDarkTheme() {
-  const [isDark, setIsDark] = useState(() =>
-    typeof document !== "undefined" && document.documentElement.classList.contains("dark"),
-  );
-
-  useEffect(() => {
-    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return undefined;
-    const observer = new MutationObserver(() => {
-      setIsDark(document.documentElement.classList.contains("dark"));
-    });
-    observer.observe(document.documentElement, { attributeFilter: ["class"] });
-    return () => observer.disconnect();
-  }, []);
-
-  return isDark;
-}
-
-function useCapitalFlowChartTheme(): NativeChartTheme {
-  const isDark = useIsDarkTheme();
-  const { upColor, downColor } = useChartColors();
-
-  return useMemo(() => {
-    if (typeof window === "undefined") {
-      return {
-        background: "transparent",
-        text: "#e8eaed",
-        mutedText: "#a6adb7",
-        border: "rgb(255 255 255 / 0.14)",
-        grid: "rgb(255 255 255 / 0.08)",
-        crosshair: "rgb(255 255 255 / 0.5)",
-        axisBackground: "rgb(0 0 0 / 0.9)",
-        up: upColor,
-        down: downColor,
-        blue: "#8ab4f8",
-        orange: "#fdd663",
-        purple: "#c58af9",
-        yellow: "#fdd663",
-      };
-    }
-
-    const styles = window.getComputedStyle(document.documentElement);
-    return {
-      background: cssHsl(styles, "--background", isDark ? 0.82 : 0.72),
-      text: cssHsl(styles, "--foreground"),
-      mutedText: cssHsl(styles, "--muted-foreground"),
-      border: cssHsl(styles, "--border", isDark ? 0.62 : 0.72),
-      grid: styles.getPropertyValue("--grid-line").trim() || cssHsl(styles, "--border", isDark ? 0.24 : 0.32),
-      crosshair: cssHsl(styles, "--muted-foreground", isDark ? 0.72 : 0.62),
-      axisBackground: cssHsl(styles, "--background", isDark ? 0.94 : 0.9),
-      up: upColor,
-      down: downColor,
-      blue: cssHsl(styles, "--chart-blue"),
-      orange: cssHsl(styles, "--secondary"),
-      purple: isDark ? "#c58af9" : "#7e57c2",
-      yellow: isDark ? "#fdd663" : "#b7791f",
-    };
-  }, [isDark, upColor, downColor]);
-}
 
 function parseNumber(value: string | null | undefined): number | null {
   if (!value) return null;
@@ -168,7 +103,8 @@ export function CapitalFlowChart({
   symbol: string;
 }) {
   const labels = getMessages(language).capitalFlow.labels;
-  const theme = useCapitalFlowChartTheme();
+  const { upColor, downColor } = useChartColors();
+  const theme = useNativeChartTheme(useIsDark(), upColor, downColor);
   const requestSeqRef = useRef(0);
   const [points, setPoints] = useState<ParsedCapitalFlowPoint[]>([]);
   const [loading, setLoading] = useState(false);
@@ -216,9 +152,16 @@ export function CapitalFlowChart({
     return () => controller.abort();
   }, [load]);
 
-  const latest = points[points.length - 1]?.inflow ?? null;
-  const high = points.length > 0 ? Math.max(...points.map((point) => point.inflow)) : null;
-  const low = points.length > 0 ? Math.min(...points.map((point) => point.inflow)) : null;
+  const { latest, high, low } = useMemo(() => {
+    if (points.length === 0) return { latest: null, high: null, low: null };
+    let maxVal = -Infinity;
+    let minVal = Infinity;
+    for (const point of points) {
+      if (point.inflow > maxVal) maxVal = point.inflow;
+      if (point.inflow < minVal) minVal = point.inflow;
+    }
+    return { latest: points[points.length - 1].inflow, high: maxVal, low: minVal };
+  }, [points]);
   const latestTone = toneFor(latest);
   const times = useMemo(() => points.map((point) => point.time), [points]);
   const panes = useMemo(() => [{ id: "flow", label: labels.netInflow.toUpperCase(), heightWeight: 1 }], [labels.netInflow]);

@@ -32,15 +32,6 @@ class Evidence(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
-class ClaimCitation(BaseModel):
-    """最终回答中的结论与证据之间的映射。"""
-
-    claim_id: str
-    claim: str = ""
-    evidence_ids: list[str] = Field(default_factory=list)
-    source_ids: list[str] = Field(default_factory=list)
-
-
 class EvidenceMetadata(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
     sources: list[SourceReference] = Field(default_factory=list)

@@ -24,8 +24,8 @@ function formatNumber(value: number | string | null | undefined) {
 }
 
 function signalTone(action: QuantSignal["action"] | string | undefined) {
-  if (action === "buy") return "text-emerald-500";
-  if (action === "sell") return "text-red-500";
+  if (action === "buy") return "text-[var(--color-up)]";
+  if (action === "sell") return "text-[var(--color-down)]";
   return "text-muted-foreground";
 }
 
@@ -150,6 +150,10 @@ export function QuantPage({ language, onOpenConfig }: { language: AppLanguage; o
   }
 
   const equityPoints = useMemo(() => backtest?.equity_curve.slice(-24) ?? [], [backtest]);
+  const maxEquity = useMemo(
+    () => equityPoints.reduce((acc, item) => Math.max(acc, item.equity), 0) || 1,
+    [equityPoints],
+  );
   // API 状态未确认时保持研究操作禁用，避免在设置开关状态未知时发起计算。
   const isDisabled = !status || !status.enabled;
 
@@ -190,7 +194,7 @@ export function QuantPage({ language, onOpenConfig }: { language: AppLanguage; o
             {backtest ? <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4"><MetricTile label={copy.return} value={formatPercent(backtest.total_return_pct)} icon={<Activity className="size-4 text-primary" />} /><MetricTile label={copy.annualizedReturn} value={formatPercent(backtest.annualized_return_pct)} icon={<TrendingUp className="size-4 text-primary" />} /><MetricTile label={copy.drawdown} value={formatPercent(backtest.max_drawdown_pct)} icon={<AlertTriangle className="size-4 text-amber-500" />} /><MetricTile label={copy.finalEquity} value={formatNumber(backtest.final_equity)} icon={<GaugeIcon />} /></div> : null}
           </section>
         </div>
-        <section className="rounded-xl border border-border/70 bg-card/70 p-4"><div className="mb-3 flex items-center gap-2"><Activity className="size-4 text-primary" /><h2 className="font-semibold">{copy.metricsTitle}</h2></div><div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"><MetricTile label={copy.return} value={formatPercent(metrics?.total_return_pct)} icon={<Activity className="size-4 text-primary" />} /><MetricTile label={copy.drawdown} value={formatPercent(metrics?.max_drawdown_pct)} icon={<AlertTriangle className="size-4 text-amber-500" />} /><MetricTile label={copy.winRate} value={formatPercent(metrics?.win_rate_pct)} icon={<CircleCheck className="size-4 text-emerald-500" />} /><MetricTile label={copy.sharpe} value={formatNumber(metrics?.sharpe_ratio)} icon={<TrendingUp className="size-4 text-primary" />} /><MetricTile label={copy.signalCount} value={formatNumber(metrics?.signal_count)} icon={<LineChart className="size-4 text-primary" />} /><MetricTile label={copy.tradesCount} value={formatNumber(metrics?.trade_count)} icon={<History className="size-4 text-primary" />} /></div>{equityPoints.length ? <div className="mt-4"><p className="mb-2 text-xs text-muted-foreground">{copy.equityCurve}</p><div className="flex h-20 items-end gap-1 rounded-md bg-muted/20 p-2">{equityPoints.map((point) => <div key={point.timestamp} className="min-w-1 flex-1 rounded-t bg-primary/70" style={{ height: `${Math.max(8, (point.equity / Math.max(...equityPoints.map((item) => item.equity))) * 100)}%` }} />)}</div></div> : null}<p className="mt-3 text-xs text-muted-foreground">{copy.modelBaselineHint}</p></section>
+        <section className="rounded-xl border border-border/70 bg-card/70 p-4"><div className="mb-3 flex items-center gap-2"><Activity className="size-4 text-primary" /><h2 className="font-semibold">{copy.metricsTitle}</h2></div><div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"><MetricTile label={copy.return} value={formatPercent(metrics?.total_return_pct)} icon={<Activity className="size-4 text-primary" />} /><MetricTile label={copy.drawdown} value={formatPercent(metrics?.max_drawdown_pct)} icon={<AlertTriangle className="size-4 text-amber-500" />} /><MetricTile label={copy.winRate} value={formatPercent(metrics?.win_rate_pct)} icon={<CircleCheck className="size-4 text-emerald-500" />} /><MetricTile label={copy.sharpe} value={formatNumber(metrics?.sharpe_ratio)} icon={<TrendingUp className="size-4 text-primary" />} /><MetricTile label={copy.signalCount} value={formatNumber(metrics?.signal_count)} icon={<LineChart className="size-4 text-primary" />} /><MetricTile label={copy.tradesCount} value={formatNumber(metrics?.trade_count)} icon={<History className="size-4 text-primary" />} /></div>{equityPoints.length ? <div className="mt-4"><p className="mb-2 text-xs text-muted-foreground">{copy.equityCurve}</p><div className="flex h-20 items-end gap-1 rounded-md bg-muted/20 p-2">{equityPoints.map((point) => <div key={point.timestamp} className="min-w-1 flex-1 rounded-t bg-primary/70" style={{ height: `${Math.max(8, (point.equity / maxEquity) * 100)}%` }} />)}</div></div> : null}<p className="mt-3 text-xs text-muted-foreground">{copy.modelBaselineHint}</p></section>
         <section className="rounded-xl border border-border/70 bg-card/70 p-4"><div className="mb-3 flex items-center gap-2"><History className="size-4 text-primary" /><h2 className="font-semibold">{copy.tradesTitle}</h2></div><TradeTable trades={trades} copy={copy} /></section>
         {status ? <div className="rounded-lg border border-border/60 bg-muted/20 p-3 text-xs text-muted-foreground"><div className="flex items-center gap-2 font-medium text-foreground"><ShieldCheck className="size-4 text-primary" />{copy.risk}</div><div className="mt-2 flex flex-wrap gap-x-5 gap-y-1"><span>{copy.maxPosition} {formatPercent(status.max_position_pct * 100)}</span><span>{copy.maxDailyLoss} {formatPercent(status.max_daily_loss_pct * 100)}</span><span>{copy.paperTrading} {status.ibkr_paper_trading ? "ON" : "OFF"}</span></div><p className="mt-2">{copy.autoHint}</p></div> : null}
         {isLoading ? <div className="flex items-center justify-center py-10 text-sm text-muted-foreground"><Loader2 className="mr-2 animate-spin" />{copy.loadFailed}</div> : null}

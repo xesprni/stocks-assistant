@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 
-from croniter import croniter
+from croniter import croniter  # type: ignore[import-untyped]
 
 from app.schemas.notifications import validate_telegram_photos
 from app.schemas.scheduler import (
@@ -183,3 +183,26 @@ def _parse_interval(text: str) -> TaskSchedule | None:
     multiplier = multipliers.get(unit, 1)
     seconds = value * multiplier
     return IntervalSchedule(type="interval", seconds=seconds) if seconds > 0 else None
+
+
+def calculate_next_run(task: dict[str, Any], from_time: datetime | None = None) -> datetime | None:
+    """根据任务调度配置计算下一次执行时间（cron / interval / once 统一逻辑）。"""
+    base_time = from_time or datetime.now()
+    schedule = task.get("schedule") or {}
+    stype = schedule.get("type")
+    if stype == "cron":
+        try:
+            nxt = croniter(schedule["expression"], base_time).get_next(datetime)
+            return nxt if isinstance(nxt, datetime) else None
+        except Exception:
+            return None
+    if stype == "interval":
+        seconds = schedule.get("seconds", 0)
+        return base_time + timedelta(seconds=seconds) if seconds > 0 else None
+    if stype == "once":
+        try:
+            run_at = datetime.fromisoformat(schedule["run_at"])
+            return run_at if run_at > base_time else None
+        except Exception:
+            return None
+    return None

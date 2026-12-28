@@ -7,6 +7,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from app.constants.tools import MAX_WORKSPACE_FILE_BYTES
+from app.core.safe_fs import safe_write_text
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.paths import resolve_workspace_path
 
@@ -37,11 +39,18 @@ class WriteFileTool(BaseTool):
             return ToolResult.fail("Error: path is required")
         try:
             file_path = resolve_workspace_path(self.workspace_dir, path)
-        except ValueError as exc:
-            return ToolResult.fail(str(exc))
-        try:
-            file_path.parent.mkdir(parents=True, exist_ok=True)
-            file_path.write_text(content, encoding="utf-8")
+            rel_path = file_path.relative_to(self.workspace_dir)
+            # 经 dir_fd + O_NOFOLLOW 写入普通文件，阻止软链接重定向写越界。
+            safe_write_text(
+                self.workspace_dir,
+                rel_path,
+                content,
+                max_bytes=MAX_WORKSPACE_FILE_BYTES,
+                create_parents=True,
+                mode=0o644,
+            )
             return ToolResult.success(f"Written {len(content)} chars to {path}")
+        except (ValueError, PermissionError) as exc:
+            return ToolResult.fail(str(exc))
         except Exception as e:
             return ToolResult.fail(f"Error writing file: {e}")

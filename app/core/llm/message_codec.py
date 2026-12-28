@@ -110,3 +110,50 @@ def text_only_chat_payload(payload: dict[str, Any]) -> dict[str, Any] | None:
         )
         messages.append({**message, "content": "\n".join(text)})
     return {**payload, "messages": messages} if omitted else None
+
+
+def extract_text_from_content(content: Any) -> str:
+    """从字符串或内容块列表中提取可读纯文本。"""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "text":
+                parts.append(str(block.get("text") or ""))
+            elif isinstance(block, str):
+                parts.append(block)
+        return "\n".join(part for part in parts if part)
+    return ""
+
+
+def extract_response_text(response: Any, *, raise_on_error: bool = False) -> str:
+    """从非流式 LLM 响应（dict 或 SDK 对象）中统一提取回复文本。"""
+    if not response:
+        return ""
+    if isinstance(response, dict):
+        if response.get("error"):
+            if raise_on_error:
+                raise RuntimeError(str(response.get("message") or "LLM call failed"))
+            return ""
+        content = response.get("content")
+        if isinstance(content, list):
+            text = extract_text_from_content(content)
+            if text:
+                return text
+        choices = response.get("choices") or []
+        if choices:
+            message = choices[0].get("message") or {}
+            msg_content = message.get("content")
+            if isinstance(msg_content, str):
+                return msg_content
+            return extract_text_from_content(msg_content)
+        return ""
+    choices = getattr(response, "choices", None)
+    if choices:
+        message = getattr(choices[0], "message", None)
+        msg_content = getattr(message, "content", None)
+        if isinstance(msg_content, str):
+            return msg_content
+        return extract_text_from_content(msg_content)
+    return ""

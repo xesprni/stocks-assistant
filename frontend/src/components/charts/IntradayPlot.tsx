@@ -24,10 +24,11 @@ export function IntradayPlot({ bars, prevClose, session, selection, theme, langu
     price: copy.price, average: copy.averagePrice, volume: copy.volume, sessions: copy.sessions, showMacd, preferences,
   }), [bars, theme, prevClose, copy, showMacd, preferences]);
   const { times, sessionAxis } = useMemo(() => buildIntradayTimeline(bars, session, selection), [bars, session, selection]);
+  const barByTime = useMemo(() => new Map(bars.map((bar) => [bar.time, bar])), [bars]);
   const renderTooltip = useCallback((state: NativeChartTooltipState) => (
-    <IntradayTooltip bar={bars.find((bar) => bar.time === state.time)} state={state} close={prevClose}
+    <IntradayTooltip bar={barByTime.get(state.time)} state={state} close={prevClose}
       timeZone={session?.time_zone} language={language} />
-  ), [bars, prevClose, session, language]);
+  ), [barByTime, prevClose, session, language]);
 
   return <NativeStockChart times={times} sessionAxis={sessionAxis} panes={model.panes} series={model.series}
     theme={theme} fitKey={fitKey} renderTooltip={renderTooltip} className={className} />;

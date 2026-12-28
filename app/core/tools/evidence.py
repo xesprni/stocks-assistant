@@ -10,7 +10,6 @@ from typing import Any
 from app.constants.tools import (
     LONGBRIDGE_DOCS_URL as LONGBRIDGE_DOCS_URL,
 )
-from app.core.serialization import to_payload
 from app.schemas.evidence import Evidence, EvidenceMetadata, SourceReference
 
 
@@ -99,33 +98,6 @@ def longbridge_evidence(
         symbol=symbol_text,
     )
     return evidence_metadata([evidence_for_source(source)])
-
-
-def merge_evidence_metadata(
-    *metadata_values: dict[str, Any] | EvidenceMetadata | None,
-) -> EvidenceMetadata:
-    evidence: list[dict[str, Any]] = []
-    sources: list[dict[str, Any]] = []
-    seen_evidence: set[str] = set()
-    seen_sources: set[str] = set()
-    for value in metadata_values:
-        metadata = to_payload(value)
-        if not metadata:
-            continue
-        for item in metadata.get("evidence", []):
-            item_id = str(item.get("id") or "") if isinstance(item, dict) else ""
-            if item_id and item_id not in seen_evidence:
-                seen_evidence.add(item_id)
-                evidence.append(item)
-        for item in metadata.get("sources", []):
-            item_id = str(item.get("id") or "") if isinstance(item, dict) else ""
-            if item_id and item_id not in seen_sources:
-                seen_sources.add(item_id)
-                sources.append(item)
-    return EvidenceMetadata(
-        evidence=[Evidence.model_validate(item) for item in evidence],
-        sources=[SourceReference.model_validate(item) for item in sources],
-    )
 
 
 def _string_or_none(value: Any) -> str | None:

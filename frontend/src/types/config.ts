@@ -1,5 +1,5 @@
 import type { AppLanguage } from "@/i18n";
-import type { ThemeColor } from "@/lib/theme-color";
+import type { ThemeColor } from "@/types/ui";
 import type { ChartIndicatorPreferences } from "@/types/market";
 export type ColorScheme = "intl" | "cn";
 

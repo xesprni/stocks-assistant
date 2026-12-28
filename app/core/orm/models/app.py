@@ -95,6 +95,7 @@ class Permission(AppBase):
 
 class RolePermission(AppBase):
     __tablename__ = "role_permissions"
+    __table_args__ = (Index("idx_role_permissions_key", "permission_key"),)
 
     role_id: Mapped[str] = mapped_column(
         Text, ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True
@@ -116,6 +117,7 @@ class PagePermission(AppBase):
 
 class UserRole(AppBase):
     __tablename__ = "user_roles"
+    __table_args__ = (Index("idx_user_roles_role", "role_id"),)
 
     user_id: Mapped[str] = mapped_column(
         Text, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
@@ -171,6 +173,7 @@ class RefreshToken(AppBase):
 
 class AuditEvent(AppBase):
     __tablename__ = "audit_events"
+    __table_args__ = (Index("idx_audit_events_user_created", "user_id", "created_at"),)
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     user_id: Mapped[str | None] = mapped_column(Text, ForeignKey("users.id", ondelete="SET NULL"))
@@ -192,7 +195,10 @@ class MarketDashboardConfig(AppBase):
 
 class SchedulerTask(AppBase):
     __tablename__ = "scheduler_tasks"
-    __table_args__ = (Index("idx_scheduler_tasks_user", "user_id"),)
+    __table_args__ = (
+        Index("idx_scheduler_tasks_user", "user_id"),
+        Index("idx_scheduler_tasks_enabled_next", "enabled", "next_run_at"),
+    )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     user_id: Mapped[str] = mapped_column(
@@ -206,7 +212,10 @@ class SchedulerTask(AppBase):
 
 class SchedulerRun(AppBase):
     __tablename__ = "scheduler_runs"
-    __table_args__ = (Index("idx_scheduler_runs_user_started", "user_id", "started_at"),)
+    __table_args__ = (
+        Index("idx_scheduler_runs_user_started", "user_id", "started_at"),
+        Index("idx_scheduler_runs_user_task_started", "user_id", "task_id", "started_at"),
+    )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     user_id: Mapped[str] = mapped_column(

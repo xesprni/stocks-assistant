@@ -179,13 +179,19 @@ class SkillManager:
         return entries
 
     def build_skills_prompt(self, skill_filter: list[str] | None = None) -> str:
-        eligible = self.filter_skills(skill_filter=skill_filter, include_disabled=False)
+        eligible: list[SkillEntry] = []
+        unavailable: list[SkillEntry] = []
+        # 单次遍历区分满足依赖与缺失依赖的已启用技能，避免重复扫描 $PATH 且原二次过滤恒为空。
+        for entry in self.skills.values():
+            if skill_filter is not None and entry.skill.name not in skill_filter:
+                continue
+            if not self.is_skill_enabled(entry.skill.name):
+                continue
+            if should_include_skill(entry, self.config):
+                eligible.append(entry)
+            else:
+                unavailable.append(entry)
         result = format_skill_entries_for_prompt(eligible)
-        unavailable = [
-            e
-            for e in self.filter_skills(skill_filter=skill_filter)
-            if not should_include_skill(e, self.config)
-        ]
         if unavailable:
             missing_map = {e.skill.name: get_missing_requirements(e) for e in unavailable}
             result += format_unavailable_skills_for_prompt(unavailable, missing_map)

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { calcATR, calcMA, calcOBV, calcROC } from "../src/lib/indicators";
+import { calcATR, calcEMAValues, calcMA, calcMACD, calcOBV, calcROC, calcRSI, calcWR } from "../src/lib/indicators";
 
 test("ATR includes overnight gaps and uses Wilder smoothing after the seed", () => {
   const values = calcATR([11, 15, 14, 16, 17], [9, 12, 11, 13, 14], [10, 14, 12, 15, 16], 3);
@@ -34,4 +34,21 @@ test("MA60, MA120 and MA250 use complete rolling windows and leave short history
     assert.equal(values.at(-1), (501 - period + 500) / 2);
     assert.deepEqual(calcMA(closes.slice(0, period - 1), period), Array(period - 1).fill(null));
   }
+});
+
+test("RSI, WR, MACD, and EMA match backend technical_indicators formulas", () => {
+  const flat = Array.from({ length: 20 }, () => 10);
+  assert.equal(calcRSI(flat, 6).at(-1), 50);
+  assert.equal(calcWR(flat, flat, flat, 6).at(-1), -50);
+  assert.equal(calcMACD(flat, 2, 4, 2).at(-1)?.histogram, 0);
+
+  const prices = [10, 14, 8];
+  const macd = calcMACD(prices, 2, 4, 2);
+  assert.ok(Math.abs(macd[1]!.macd - 16 / 15) < 1e-12);
+  assert.ok(Math.abs(macd[1]!.histogram - 16 / 45) < 1e-12);
+  assert.equal(calcWR(prices, prices, prices, 3)[2], -100);
+  const ema2 = calcEMAValues(prices, 2);
+  assert.equal(ema2[0], null);
+  assert.equal(ema2[1], 12);
+  assert.ok(Math.abs(ema2[2]! - 28 / 3) < 1e-12);
 });

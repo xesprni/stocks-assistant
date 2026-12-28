@@ -1,5 +1,5 @@
 import { Lightbulb, LightbulbOff, Loader2 } from "lucide-react";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { useErrorToast } from "@/components/common/Toast";
 import { useI18n } from "@/i18n/react";
@@ -83,14 +83,21 @@ export function ScreenWakeLockProvider({ userId, children }: { userId: string; c
     };
   }, [enabled, storageKey, supported]);
 
-  function toggle() {
-    const next = !enabled;
-    setStatus(next ? "requesting" : "off");
-    setEnabled(next);
-    writeStoredBoolean(storageKey, next);
-  }
+  const toggle = useCallback(() => {
+    setEnabled((current) => {
+      const next = !current;
+      setStatus(next ? "requesting" : "off");
+      writeStoredBoolean(storageKey, next);
+      return next;
+    });
+  }, [storageKey]);
 
-  return <ScreenWakeLockContext.Provider value={{ supported, enabled, status, toggle }}>{children}</ScreenWakeLockContext.Provider>;
+  const value = useMemo(
+    () => ({ supported, enabled, status, toggle }),
+    [supported, enabled, status, toggle],
+  );
+
+  return <ScreenWakeLockContext.Provider value={value}>{children}</ScreenWakeLockContext.Provider>;
 }
 
 export function ScreenWakeLockButton({ compact = false }: { compact?: boolean }) {

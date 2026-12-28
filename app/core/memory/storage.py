@@ -11,7 +11,9 @@
 """
 
 import hashlib
+import heapq
 import json
+import math
 import re
 import sqlite3
 import threading
@@ -20,7 +22,9 @@ from functools import wraps
 from pathlib import Path
 from typing import Any
 
-from app.constants.common import OperationStatus
+from app.constants.memory import (
+    MAX_CJK_KEYWORD_TOKENS,
+)
 from app.constants.memory import (
     VECTOR_SEARCH_MAX_CANDIDATES as VECTOR_SEARCH_MAX_CANDIDATES,
 )
@@ -87,6 +91,8 @@ class MemoryStorage:
         self.conn: sqlite3.Connection | None = None
         self.fts5_available = False
         self._lock = threading.RLock()
+        # 缓存已解析的 (chunk_hash, vector, norm)，避免每次语义检索重复 json.loads 与算模长。
+        self._vector_cache: dict[str, tuple[str, list[float], float]] = {}
         self._init_db()
 
     def _require_conn(self) -> sqlite3.Connection:
@@ -95,13 +101,12 @@ class MemoryStorage:
         return self.conn
 
     def _check_fts5(self) -> bool:
-        """检测 SQLite 是否支持 FTS5 全文搜索扩展"""
+        """通过 compile_options 检测 FTS5，避免每次启动执行 CREATE/DROP DDL 写盘。"""
         conn = self._require_conn()
         try:
-            conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS fts5_test USING fts5(test)")
-            conn.execute("DROP TABLE IF EXISTS fts5_test")
-            return True
-        except sqlite3.OperationalError:
+            options = {row[0] for row in conn.execute("PRAGMA compile_options").fetchall()}
+            return "ENABLE_FTS5" in options
+        except sqlite3.Error:
             return False
 
     def _init_db(self):
@@ -111,12 +116,8 @@ class MemoryStorage:
             self.conn.row_factory = sqlite3.Row
             self.fts5_available = self._check_fts5()
             try:
-                result = self.conn.execute("PRAGMA integrity_check").fetchone()
-                if result[0] != OperationStatus.OK:
-                    self.conn.close()
-                    self.db_path.unlink(missing_ok=True)
-                    self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
-                    self.conn.row_factory = sqlite3.Row
+                # 轻量探活替代冷启动全库 PRAGMA integrity_check，仅出错时重建损坏索引库。
+                self.conn.execute("SELECT name FROM sqlite_master LIMIT 1").fetchone()
             except sqlite3.DatabaseError:
                 if self.conn:
                     self.conn.close()
@@ -124,6 +125,8 @@ class MemoryStorage:
                 self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
                 self.conn.row_factory = sqlite3.Row
             self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.execute("PRAGMA synchronous=NORMAL")
+            self.conn.execute("PRAGMA temp_store=MEMORY")
             self.conn.execute("PRAGMA busy_timeout=15000")
         except Exception as e:
             raise RuntimeError(f"Database init failed: {e}") from e
@@ -139,6 +142,9 @@ class MemoryStorage:
         """)
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_user ON chunks(user_id)")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_scope ON chunks(scope)")
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_chunks_scope_user ON chunks(scope, user_id)"
+        )
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_hash ON chunks(path, hash)")
 
         if self.fts5_available:
@@ -163,6 +169,7 @@ class MemoryStorage:
                 hash TEXT NOT NULL, mtime INTEGER NOT NULL, size INTEGER NOT NULL,
                 updated_at INTEGER DEFAULT (strftime('%s','now')))
         """)
+        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_files_source ON files(source)")
         self.conn.commit()
 
     @_locked
@@ -189,6 +196,7 @@ class MemoryStorage:
             ],
         )
         conn.commit()
+        self._vector_cache.clear()
 
     @_locked
     def replace_file_chunks(
@@ -232,6 +240,7 @@ class MemoryStorage:
                 (path, source, file_hash, mtime, size),
             )
             conn.commit()
+            self._vector_cache.clear()
         except Exception:
             conn.rollback()
             raise
@@ -242,6 +251,7 @@ class MemoryStorage:
         conn = self._require_conn()
         conn.execute("DELETE FROM chunks WHERE path = ?", (path,))
         conn.commit()
+        self._vector_cache.clear()
 
     @_locked
     def delete_file_metadata(self, path: str) -> int:
@@ -258,6 +268,7 @@ class MemoryStorage:
         chunk_cursor = conn.execute("DELETE FROM chunks WHERE path = ?", (path,))
         file_cursor = conn.execute("DELETE FROM files WHERE path = ?", (path,))
         conn.commit()
+        self._vector_cache.clear()
         return MemoryIndexDeleteResult(
             deleted_chunks=chunk_cursor.rowcount, deleted_index_files=file_cursor.rowcount
         )
@@ -314,28 +325,68 @@ class MemoryStorage:
         scopes: list[str] | None = None,
         limit: int = 10,
     ) -> list[SearchResult]:
-        """向量搜索：基于余弦相似度的语义搜索
+        """向量搜索：预计算查询模长 + math.sumprod，仅按 Top-K 回查正文减少内存与 CPU。"""
+        if not query_embedding or limit <= 0:
+            return []
+        q_norm = math.sqrt(math.sumprod(query_embedding, query_embedding))
+        if not q_norm:
+            return []
+        q_len = len(query_embedding)
 
-        先从数据库加载所有有嵌入的块，再在 Python 中计算相似度排序。
-        加了候选集上限（VECTOR_SEARCH_MAX_CANDIDATES），避免大规模记忆库
-        导致 O(n) 扫描和内存压力。（适合中小规模数据，大规模场景可替换为
-        专用向量数据库）
-        """
         predicate, scope_params = scope_filter(user_id, scopes)
-        q = f"SELECT * FROM chunks WHERE {predicate} AND embedding IS NOT NULL LIMIT ?"
+        q = (
+            f"SELECT id, hash, embedding FROM chunks "
+            f"WHERE {predicate} AND embedding IS NOT NULL "
+            f"ORDER BY updated_at DESC LIMIT ?"
+        )
         params = [*scope_params, VECTOR_SEARCH_MAX_CANDIDATES]
-        # 共享连接只在读取候选行时加锁；最多 5000 个向量的余弦计算在锁外
-        # 完成，避免一次检索长时间阻塞记忆写入和文件索引更新。
         with self._lock:
             rows = self._require_conn().execute(q, params).fetchall()
-        results = []
+            cache_snapshot = dict(self._vector_cache)
+
+        scored: list[tuple[float, str]] = []
+        new_cache_entries: dict[str, tuple[str, list[float], float]] = {}
         for row in rows:
-            emb = json.loads(row["embedding"])
-            sim = self._cosine_sim(query_embedding, emb)
+            chunk_id = row["id"]
+            chunk_hash = row["hash"]
+            cached = cache_snapshot.get(chunk_id)
+            if cached is not None and cached[0] == chunk_hash:
+                emb, emb_norm = cached[1], cached[2]
+            else:
+                emb = json.loads(row["embedding"])
+                if not emb:
+                    continue
+                emb_norm = math.sqrt(math.sumprod(emb, emb))
+                new_cache_entries[chunk_id] = (chunk_hash, emb, emb_norm)
+            if len(emb) != q_len or not emb_norm:
+                continue
+            sim = math.sumprod(query_embedding, emb) / (q_norm * emb_norm)
             if sim > 0:
-                results.append((sim, row))
-        results.sort(key=lambda x: x[0], reverse=True)
-        return [self._search_result(row, score) for score, row in results[:limit]]
+                scored.append((sim, chunk_id))
+
+        if new_cache_entries:
+            with self._lock:
+                if len(self._vector_cache) + len(new_cache_entries) > VECTOR_SEARCH_MAX_CANDIDATES:
+                    self._vector_cache.clear()
+                self._vector_cache.update(new_cache_entries)
+
+        if not scored:
+            return []
+        top_items = heapq.nlargest(limit, scored, key=lambda item: item[0])
+        top_ids = [chunk_id for _, chunk_id in top_items]
+        placeholders = ",".join("?" for _ in top_ids)
+        with self._lock:
+            detail_rows = (
+                self._require_conn()
+                .execute(f"SELECT * FROM chunks WHERE id IN ({placeholders})", top_ids)
+                .fetchall()
+            )
+        by_id = {row["id"]: row for row in detail_rows}
+        return [
+            self._search_result(by_id[chunk_id], score)
+            for score, chunk_id in top_items
+            if chunk_id in by_id
+        ]
 
     @_locked
     def search_keyword(
@@ -353,7 +404,8 @@ class MemoryStorage:
             fts_results = self._search_fts5(query, user_id, scopes, limit)
             if fts_results:
                 return fts_results
-        cjk_words = re.findall(r"[一-鿿]{2,}", query)
+        # 去重并截断 CJK LIKE 词数，避免长查询拼接过多全表扫描条件引发 CPU 抖动。
+        cjk_words = list(dict.fromkeys(re.findall(r"[一-鿿]{2,}", query)))[:MAX_CJK_KEYWORD_TOKENS]
         if not cjk_words:
             return []
         predicate, scope_params = scope_filter(user_id, scopes)
@@ -416,12 +468,11 @@ class MemoryStorage:
 
     @staticmethod
     def _cosine_sim(v1: list[float], v2: list[float]) -> float:
-        if len(v1) != len(v2):
+        if len(v1) != len(v2) or not v1:
             return 0.0
-        dot = sum(a * b for a, b in zip(v1, v2, strict=True))
-        n1 = sum(a * a for a in v1) ** 0.5
-        n2 = sum(b * b for b in v2) ** 0.5
-        return dot / (n1 * n2) if n1 and n2 else 0.0
+        n1 = math.sqrt(math.sumprod(v1, v1))
+        n2 = math.sqrt(math.sumprod(v2, v2))
+        return math.sumprod(v1, v2) / (n1 * n2) if n1 and n2 else 0.0
 
     @staticmethod
     def _truncate(text: str, max_chars: int) -> str:

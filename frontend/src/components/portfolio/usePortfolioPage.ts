@@ -147,7 +147,7 @@ export function usePortfolioPage({
 
   const [lastUpdated, setLastUpdated] = useState("");
 
-  const [countdown, setCountdown] = useState(refreshInterval);
+  const [refreshEpoch, setRefreshEpoch] = useState(0);
 
   const inFlightMarketRef = useRef<PortfolioMarket | null>(null);
 
@@ -342,33 +342,32 @@ export function usePortfolioPage({
   }, [sortState]);
 
   useEffect(() => {
-    setCountdown(effectiveRefreshInterval);
+    setRefreshEpoch((current) => current + 1);
   }, [effectiveRefreshInterval, market]);
 
   useEffect(() => {
     if (!autoRefresh) return;
 
-    setCountdown(effectiveRefreshInterval);
-    const id = window.setInterval(() => {
+    setRefreshEpoch((current) => current + 1);
+    const refreshIfVisible = () => {
+      if (document.hidden) return;
       void loadItems({ quiet: true, syncCapitalDraft: false });
-      setCountdown(effectiveRefreshInterval);
-    }, effectiveRefreshInterval * 1000);
+      setRefreshEpoch((current) => current + 1);
+    };
+    const id = window.setInterval(refreshIfVisible, effectiveRefreshInterval * 1000);
+    const onVisibility = () => {
+      if (!document.hidden) refreshIfVisible();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [autoRefresh, effectiveRefreshInterval, loadItems]);
 
-  useEffect(() => {
-    if (!autoRefresh) return;
-
-    const id = window.setInterval(() => {
-      setCountdown((current) => (current <= 1 ? effectiveRefreshInterval : current - 1));
-    }, 1000);
-
-    return () => window.clearInterval(id);
-  }, [autoRefresh, effectiveRefreshInterval]);
-
   function handleManualRefresh() {
-    setCountdown(effectiveRefreshInterval);
+    setRefreshEpoch((current) => current + 1);
     void loadItems({ syncCapitalDraft: false });
     if (viewMode === "manage") void loadTransactions();
   }
@@ -649,7 +648,7 @@ export function usePortfolioPage({
     confirmAction, language, onOpenFinancials, refreshInterval, portfolioMarkets,
     market, switchMarket, copy, viewMode, setViewMode,
     isLoading, currentMarket, setCapitalDraft, totalCapital, setShowCashSheet,
-    resetForm, setShowForm, autoRefresh, setAutoRefresh, countdown,
+    resetForm, setShowForm, autoRefresh, setAutoRefresh, refreshEpoch, effectiveRefreshInterval,
     handleManualRefresh, isAutoRefreshing, hideToggleLabel, hideSensitive, setHideSensitive,
     lastUpdated, sensitiveValue, totalAssets, valuationComplete, portfolioStats,
     items, cashRatio, capitalDraft, handleSaveCapital, isSavingCapital,

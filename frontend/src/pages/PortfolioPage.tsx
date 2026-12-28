@@ -20,6 +20,7 @@ import {
   type PortfolioSortKey,
 } from "@/components/portfolio/page-model";
 import { PortfolioPieChart, PortfolioPnlChart, PortfolioTrendChart } from "@/components/portfolio/PortfolioCharts";
+import { PortfolioRefreshButton } from "@/components/portfolio/PortfolioRefreshButton";
 import { SortablePortfolioHeader } from "@/components/portfolio/SortablePortfolioHeader";
 import { usePortfolioPage, type PortfolioPageProps } from "@/components/portfolio/usePortfolioPage";
 import { Button } from "@/components/ui/button";
@@ -42,7 +43,6 @@ import {
   Pencil,
   PieChart,
   Plus,
-  RefreshCw,
   Save,
   Search,
   Settings2,
@@ -56,7 +56,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
     language, onOpenFinancials, portfolioMarkets, market, switchMarket,
     copy, viewMode, setViewMode, isLoading, currentMarket,
     setCapitalDraft, totalCapital, setShowCashSheet, resetForm, setShowForm,
-    autoRefresh, setAutoRefresh, countdown, handleManualRefresh, isAutoRefreshing,
+    autoRefresh, setAutoRefresh, refreshEpoch, effectiveRefreshInterval, handleManualRefresh, isAutoRefreshing,
     hideToggleLabel, hideSensitive, setHideSensitive, lastUpdated, sensitiveValue,
     totalAssets, valuationComplete, portfolioStats, items, cashRatio,
     capitalDraft, handleSaveCapital, isSavingCapital, common, loadTransactions,
@@ -136,23 +136,16 @@ export function PortfolioPage(props: PortfolioPageProps) {
             <Switch aria-label={copy.realtimeRefresh} checked={autoRefresh} onCheckedChange={setAutoRefresh} />
             <span className="hidden whitespace-nowrap sm:inline">{copy.realtimeRefresh}</span>
           </label>
-          <Button
-            aria-label={copy.manualRefresh}
-            title={autoRefresh ? formatTemplate(copy.refreshCountdown, { seconds: countdown }) : copy.manualRefresh}
-            size={autoRefresh ? "sm" : "icon"}
-            variant="outline"
-            onClick={handleManualRefresh}
+          <PortfolioRefreshButton
+            autoRefresh={autoRefresh}
             disabled={isLoading || isAutoRefreshing}
-            className={cn(
-              "h-7 shrink-0",
-              autoRefresh
-                ? "min-w-[3.5rem] gap-1 px-1.5 font-mono text-xs tabular-nums sm:min-w-[4.25rem] sm:gap-1.5 sm:px-2"
-                : "w-7",
-            )}
-          >
-            <RefreshCw className={cn((isLoading || isAutoRefreshing) && "animate-spin")} />
-            {autoRefresh ? <span>{countdown}s</span> : null}
-          </Button>
+            intervalSeconds={effectiveRefreshInterval}
+            isSpinning={isLoading || isAutoRefreshing}
+            manualLabel={copy.manualRefresh}
+            onRefresh={handleManualRefresh}
+            refreshEpoch={refreshEpoch}
+            tooltipTemplate={copy.refreshCountdown}
+          />
           <Button
             aria-label={hideToggleLabel}
             aria-pressed={hideSensitive}
@@ -228,11 +221,11 @@ export function PortfolioPage(props: PortfolioPageProps) {
 
         <CashDrawer showCashSheet={showCashSheet} copy={copy} currentMarket={currentMarket} setShowCashSheet={setShowCashSheet} common={common} isSavingCapital={isSavingCapital} handleSaveCapitalSheet={handleSaveCapitalSheet} capitalDraft={capitalDraft} setCapitalDraft={setCapitalDraft} sensitiveValue={sensitiveValue} totalAssets={totalAssets} cashRatio={cashRatio} />
 
-        <HoldingEditor adjustingItem={adjustingItem} copy={copy} closeAdjustmentSheet={closeAdjustmentSheet} common={common} isSaving={isSaving} adjustmentSaveDisabled={adjustmentSaveDisabled} handleSaveAdjustment={handleSaveAdjustment} adjustmentDraft={adjustmentDraft} setAdjustmentDraft={setAdjustmentDraft} adjustmentErrorText={adjustmentErrorText} sensitiveValue={sensitiveValue} adjustmentPreview={adjustmentPreview} />
+        <HoldingEditor showForm={showForm} editingItem={editingItem} copy={copy} resetForm={resetForm} setShowForm={setShowForm} common={common} isSaving={isSaving} form={form} handleSaveItem={handleSaveItem} query={query} setQuery={setQuery} handleSearch={handleSearch} currentMarket={currentMarket} isSearching={isSearching} setForm={setForm} setSelectedQuote={setSelectedQuote} results={results} selectSearchResult={selectSearchResult} sensitiveValue={sensitiveValue} preview={preview} />
 
-        <AdjustmentDrawer sellingItem={sellingItem} copy={copy} closeSellSheet={closeSellSheet} common={common} isSaving={isSaving} sellSaveDisabled={sellSaveDisabled} handleSellItem={handleSellItem} sensitiveValue={sensitiveValue} setSellDraft={setSellDraft} sellInvalid={sellInvalid} sellDraft={sellDraft} sellPreview={sellPreview} hideSensitive={hideSensitive} />
+        <AdjustmentDrawer adjustingItem={adjustingItem} copy={copy} closeAdjustmentSheet={closeAdjustmentSheet} common={common} isSaving={isSaving} adjustmentSaveDisabled={adjustmentSaveDisabled} handleSaveAdjustment={handleSaveAdjustment} adjustmentDraft={adjustmentDraft} setAdjustmentDraft={setAdjustmentDraft} adjustmentErrorText={adjustmentErrorText} sensitiveValue={sensitiveValue} adjustmentPreview={adjustmentPreview} />
 
-        <SellDrawer showForm={showForm} editingItem={editingItem} copy={copy} resetForm={resetForm} setShowForm={setShowForm} common={common} isSaving={isSaving} form={form} handleSaveItem={handleSaveItem} query={query} setQuery={setQuery} handleSearch={handleSearch} currentMarket={currentMarket} isSearching={isSearching} setForm={setForm} setSelectedQuote={setSelectedQuote} results={results} selectSearchResult={selectSearchResult} sensitiveValue={sensitiveValue} preview={preview} />
+        <SellDrawer sellingItem={sellingItem} copy={copy} closeSellSheet={closeSellSheet} common={common} isSaving={isSaving} sellSaveDisabled={sellSaveDisabled} handleSellItem={handleSellItem} sensitiveValue={sensitiveValue} setSellDraft={setSellDraft} sellInvalid={sellInvalid} sellDraft={sellDraft} sellPreview={sellPreview} hideSensitive={hideSensitive} />
 
         <HoldingDetail detailItem={detailItem} copy={copy} setDetailItemId={setDetailItemId} currentMarket={currentMarket} sensitiveValue={sensitiveValue} hideSensitive={hideSensitive} onOpenFinancials={onOpenFinancials} editItem={editItem} language={language} adjustItem={adjustItem} sellItem={sellItem} refreshMs={autoRefresh ? props.refreshInterval * 1000 : 0} />
 

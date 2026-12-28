@@ -27,7 +27,10 @@ from app.core.tools.mcp.config import (
     normalize_mcp_servers,
     normalize_transport,
 )
-from app.core.tools.mcp.errors import MCPErrorFormatterMixin
+from app.core.tools.mcp.errors import (
+    format_call_tool_error_result,
+    format_tool_error,
+)
 from app.core.tools.mcp.image_result import mcp_image_result
 from app.core.tools.mcp.oauth import MCPOAuthMixin
 from app.core.tools.mcp.token_store import MCPTokenStore
@@ -99,12 +102,18 @@ class MCPToolAdapter(BaseTool):
             return ToolResult.fail(f"MCP tool error: {error}")
 
 
-class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
+class MCPManager(MCPOAuthMixin):
     """管理所有 MCP 服务器连接并内居已发现工具。
 
     内部在一个独立守护线程上运行一个持久异步事件循环，
     以实现长连接和工具调用。对外提供同步接口。
     """
+
+    def _format_tool_error(self, exc: BaseException) -> str:
+        return format_tool_error(exc)
+
+    def _format_call_tool_error_result(self, result: Any) -> str:
+        return format_call_tool_error_result(result)
 
     def __init__(
         self,
@@ -162,26 +171,30 @@ class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
     # ------------------------------------------------------------------ loop
 
     def _ensure_loop(self) -> asyncio.AbstractEventLoop:
-        """确保后台事件循环已启动，若未启动则创建守护线程运行之。"""
-        if self._loop and self._loop.is_running():
+        """确保后台事件循环已启动，双检加锁防止并发冷启动泄漏多余线程。"""
+        loop = self._loop
+        if loop and loop.is_running():
+            return loop
+        with self._lock:
+            loop = self._loop
+            if loop and loop.is_running():
+                return loop
+            ready = threading.Event()
+
+            def run_loop():
+                new_loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(new_loop)
+                self._loop = new_loop
+                ready.set()
+                new_loop.run_forever()
+                new_loop.close()
+
+            self._thread = threading.Thread(target=run_loop, name="mcp-manager-loop", daemon=True)
+            self._thread.start()
+            ready.wait(timeout=5)
+            if not self._loop:
+                raise RuntimeError("failed to start MCP event loop")
             return self._loop
-
-        ready = threading.Event()
-
-        def run_loop():
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            self._loop = loop
-            ready.set()
-            loop.run_forever()
-            loop.close()
-
-        self._thread = threading.Thread(target=run_loop, name="mcp-manager-loop", daemon=True)
-        self._thread.start()
-        ready.wait(timeout=5)
-        if not self._loop:
-            raise RuntimeError("failed to start MCP event loop")
-        return self._loop
 
     def _run_sync(self, coro, timeout: float | None = None):
         """在后台循环中运行异步协程，并同步等待结果（限时可选）。"""
@@ -229,14 +242,15 @@ class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
 
     def _replace_servers(self, configs: dict[str, dict[str, Any]]) -> None:
         updated = normalize_mcp_servers(configs)
-        if self.server_configs != updated:
-            self._oauth_tokens.clear()
-            self._oauth_login_tokens.clear()
-            self._oauth_client_infos.clear()
-            self.server_configs = updated
-            if self._token_store:
-                self._token_store.bind_destinations(updated)
-                self._restore_tokens()
+        with self._lock:
+            if self.server_configs != updated:
+                self._oauth_tokens.clear()
+                self._oauth_login_tokens.clear()
+                self._oauth_client_infos.clear()
+                self.server_configs = updated
+                if self._token_store:
+                    self._token_store.bind_destinations(updated)
+                    self._restore_tokens()
 
     def reconnect_sync(
         self,

@@ -10,10 +10,6 @@ import type {
   UserProfileUpdateRequest,
 } from "@/types/app";
 
-export function checkHealth() {
-  return request<{ status: string }>("/api/v1/health");
-}
-
 export function getSetupStatus(signal?: AbortSignal) {
   return request<SetupStatusResponse>("/api/v1/auth/setup/status", { signal });
 }

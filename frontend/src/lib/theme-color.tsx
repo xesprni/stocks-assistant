@@ -1,7 +1,8 @@
 import { useLayoutEffect } from "react";
+import type { ThemeColor } from "@/types/ui";
 
-export const THEME_COLORS = ["blue", "violet", "teal", "green", "orange", "rose"] as const;
-export type ThemeColor = typeof THEME_COLORS[number];
+export type { ThemeColor };
+export const THEME_COLORS = ["blue", "violet", "teal", "green", "orange", "rose"] as const satisfies readonly ThemeColor[];
 export const DEFAULT_THEME_COLOR: ThemeColor = "blue";
 
 export function normalizeThemeColor(value: unknown): ThemeColor {

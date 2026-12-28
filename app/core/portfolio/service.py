@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,12 @@ from app.core.market.quote_adapter import fetch_static_info, serialize_quote
 from app.core.orm.repositories.portfolio import PortfolioRepository
 from app.core.portfolio.names import PortfolioNames
 from app.core.portfolio.symbols import canonical_portfolio_symbol
-from app.core.portfolio.valuation import CostBasisValuation, portfolio_quote, value_portfolio
+from app.core.portfolio.valuation import (
+    CostBasisValuation,
+    decimal_value,
+    portfolio_quote,
+    value_portfolio,
+)
 from app.core.portfolio.valuation import money as _money
 from app.core.portfolio.valuation import ratio as _ratio
 from app.core.watchlist.service import LongbridgeSearchClient
@@ -40,16 +45,7 @@ def _now() -> str:
 
 
 def _decimal(value: Any) -> Decimal | None:
-    if value is None:
-        return None
-    text = str(value).replace(",", "").strip()
-    if not text:
-        return None
-    try:
-        number = Decimal(text)
-        return number if number.is_finite() else None
-    except (InvalidOperation, TypeError, ValueError):
-        return None
+    return decimal_value(value)
 
 
 def _decimal_text(value: Any) -> str | None:

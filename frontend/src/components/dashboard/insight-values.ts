@@ -1,5 +1,8 @@
 import { getMessages, localeFor, type AppLanguage } from "@/i18n";
+import { publicHttpUrl } from "@/lib/url";
 import type { DashboardSymbolInsightSection } from "@/types/app";
+
+export { publicHttpUrl };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -51,17 +54,6 @@ export function dateInsightText(value: unknown, language: AppLanguage): string {
     }
   }
   return text.replace(/^(\d{4}-\d{2}-\d{2})T(?=\d{2}:\d{2})/, "$1 ");
-}
-
-export function publicHttpUrl(value: unknown): string | undefined {
-  if (typeof value !== "string" || !/^https?:\/\//i.test(value.trim())) return undefined;
-  try {
-    const url = new URL(value.trim());
-    if (!url.username && !url.password) return url.href;
-  } catch {
-    // 部分历史公告只带文件名，没有可以打开的原文地址。
-  }
-  return undefined;
 }
 
 export function sectionHasInsightContent(section: DashboardSymbolInsightSection | undefined): boolean {

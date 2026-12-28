@@ -1,19 +1,21 @@
 import { Check, ChevronDown, ChevronRight, CircleDot, Loader2, MessageSquareText, RefreshCw, Search, Settings2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 
 import { useErrorToast } from "@/components/common/Toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formatTemplate } from "@/i18n";
+import { useI18n } from "@/i18n/react";
 import { getSessionTraces, listChatSessionPage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { AgentTraceEvent, Conversation, TraceSessionResponse } from "@/types/app";
 
-function formatDateTime(iso?: string | null) {
+function formatDateTime(iso: string | null | undefined, locale: string) {
   if (!iso) return "-";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString("zh-CN", {
+  return date.toLocaleString(locale, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -93,6 +95,8 @@ export function TracingPage({
   onOpenConfig: () => void;
   tracingEnabled: boolean;
 }) {
+  const { locale, messages } = useI18n();
+  const copy = messages.tracing;
   const [sessions, setSessions] = useState<Conversation[]>([]);
   const [sessionPage, setSessionPage] = useState(1);
   const [sessionTotal, setSessionTotal] = useState(0);
@@ -105,11 +109,11 @@ export function TracingPage({
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [traceError, setTraceError] = useState("");
-  useErrorToast(sessionError, "Tracing");
-  useErrorToast(traceError, "Tracing");
+  useErrorToast(sessionError, copy.title);
+  useErrorToast(traceError, copy.title);
 
   useEffect(() => {
-    loadSessionPage(sessionPage);
+    void loadSessionPage(sessionPage);
   }, [sessionPage]);
 
   async function loadSessionPage(page = sessionPage) {
@@ -121,7 +125,7 @@ export function TracingPage({
       setSessions(next.sessions);
       setSessionTotal(next.total);
     } catch (caught) {
-      setSessionError(caught instanceof Error ? caught.message : "会话加载失败");
+      setSessionError(caught instanceof Error ? caught.message : copy.loadSessionsFailed);
       setSessions([]);
       setSessionTotal(0);
     } finally {
@@ -132,7 +136,7 @@ export function TracingPage({
   async function loadTraces(targetSessionId = selectedSession?.id ?? sessionIdInput) {
     const clean = targetSessionId.trim();
     if (!clean) {
-      setTraceError("请输入 session id");
+      setTraceError(copy.sessionIdRequired);
       return;
     }
     setIsLoading(true);
@@ -144,7 +148,7 @@ export function TracingPage({
       setSelectedRunId(firstRun?.id ?? null);
       setExpandedEventId(null);
     } catch (caught) {
-      setTraceError(caught instanceof Error ? caught.message : "调用链加载失败");
+      setTraceError(caught instanceof Error ? caught.message : copy.loadTracesFailed);
       setTraceData(null);
       setSelectedRunId(null);
       setExpandedEventId(null);
@@ -158,19 +162,19 @@ export function TracingPage({
     setTraceData(null);
     setSelectedRunId(null);
     setExpandedEventId(null);
-    loadTraces(session.id);
+    void loadTraces(session.id);
   }
 
   function openSessionById() {
     const clean = sessionIdInput.trim();
     if (!clean) {
-      setSessionError("请输入 session id");
+      setSessionError(copy.sessionIdRequired);
       return;
     }
     const existing = sessions.find((item) => item.id === clean);
     setSelectedSession(existing ?? {
       id: clean,
-      title: "Session",
+      title: copy.sessionDefaultTitle,
       messages: [],
       createdAt: "",
       updatedAt: "",
@@ -178,7 +182,7 @@ export function TracingPage({
     setTraceData(null);
     setSelectedRunId(null);
     setExpandedEventId(null);
-    loadTraces(clean);
+    void loadTraces(clean);
   }
 
   function backToSessions() {
@@ -199,13 +203,13 @@ export function TracingPage({
       <div className="page-toolbar flex flex-wrap items-center justify-end gap-2">
         {selectedSession ? (
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={backToSessions}>
+            <Button size="sm" type="button" variant="outline" onClick={backToSessions}>
               <ChevronRight className="rotate-180" />
-              Sessions
+              {copy.sessions}
             </Button>
-            <Button size="sm" disabled={isLoading} onClick={() => loadTraces(selectedSession.id)}>
+            <Button size="sm" type="button" disabled={isLoading} onClick={() => void loadTraces(selectedSession.id)}>
               {isLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-              Refresh
+              {copy.refresh}
             </Button>
           </div>
         ) : (
@@ -218,13 +222,13 @@ export function TracingPage({
           >
             <Input
               className="min-w-0 md:w-[340px]"
-              placeholder="Session ID"
+              placeholder={copy.sessionIdPlaceholder}
               value={sessionIdInput}
               onChange={(event) => setSessionIdInput(event.target.value)}
             />
             <Button size="sm" disabled={!sessionIdInput.trim()} type="submit">
               <Search />
-              Open
+              {copy.open}
             </Button>
             {activeSessionId ? (
               <Button
@@ -235,7 +239,7 @@ export function TracingPage({
                   const current = sessions.find((item) => item.id === activeSessionId);
                   openSession(current ?? {
                     id: activeSessionId,
-                    title: "当前会话",
+                    title: copy.current,
                     messages: [],
                     createdAt: "",
                     updatedAt: "",
@@ -243,12 +247,12 @@ export function TracingPage({
                 }}
               >
                 <MessageSquareText />
-                Current
+                {copy.current}
               </Button>
             ) : null}
-            <Button size="sm" type="button" variant="outline" disabled={isSessionLoading} onClick={() => loadSessionPage(sessionPage)}>
+            <Button size="sm" type="button" variant="outline" disabled={isSessionLoading} onClick={() => void loadSessionPage(sessionPage)}>
               {isSessionLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-              Refresh
+              {copy.refresh}
             </Button>
           </form>
         )}
@@ -256,10 +260,10 @@ export function TracingPage({
 
       {!tracingEnabled ? (
         <div className="mx-3 mt-3 flex flex-col gap-2 rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300 md:flex-row md:items-center md:justify-between">
-          <span>调用追踪未开启，新的 Agent 会话不会写入 trace。开启并保存配置后，请重新发起一次对话。</span>
-          <Button size="sm" variant="outline" onClick={onOpenConfig}>
+          <span>{copy.disabledNotice}</span>
+          <Button size="sm" type="button" variant="outline" onClick={onOpenConfig}>
             <Settings2 />
-            Open Config
+            {copy.openConfig}
           </Button>
         </div>
       ) : null}
@@ -270,12 +274,12 @@ export function TracingPage({
             {isSessionLoading ? (
               <div className="grid place-items-center py-14 text-sm text-muted-foreground">
                 <Loader2 className="mb-2 size-5 animate-spin text-primary" />
-                加载会话...
+                {copy.loadingSessions}
               </div>
             ) : null}
             {!isSessionLoading && sessions.length === 0 ? (
               <div className="rounded-md border border-dashed border-border/80 px-3 py-10 text-center text-sm text-muted-foreground">
-                暂无会话。
+                {copy.emptySessions}
               </div>
             ) : null}
             <div className="space-y-1.5">
@@ -288,11 +292,11 @@ export function TracingPage({
                 >
                   <div className="flex min-w-0 items-center justify-between gap-2">
                     <span className="truncate text-xs font-semibold">{session.title}</span>
-                    {session.id === activeSessionId ? <Badge variant="outline" className="h-5 px-1.5 text-[10px]">Current</Badge> : null}
+                    {session.id === activeSessionId ? <Badge variant="outline" className="h-5 px-1.5 text-[10px]">{copy.currentBadge}</Badge> : null}
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-4 text-muted-foreground">
-                    <span>{formatDateTime(session.updatedAt)}</span>
-                    <span>{session.messageCount ?? session.messages.length} messages</span>
+                    <span>{formatDateTime(session.updatedAt, locale)}</span>
+                    <span>{formatTemplate(copy.messagesCount, { count: session.messageCount ?? session.messages.length })}</span>
                     <span className="truncate">{session.id}</span>
                   </div>
                 </button>
@@ -304,21 +308,23 @@ export function TracingPage({
             <div className="flex items-center gap-2">
               <Button
                 size="sm"
+                type="button"
                 variant="outline"
                 disabled={sessionPage <= 1 || isSessionLoading}
                 onClick={() => setSessionPage((page) => Math.max(1, page - 1))}
               >
                 <ChevronRight className="rotate-180" />
-                Prev
+                {copy.prevPage}
               </Button>
               <Badge variant="outline">{sessionPage} / {pageCount}</Badge>
               <Button
                 size="sm"
+                type="button"
                 variant="outline"
                 disabled={sessionPage >= pageCount || isSessionLoading}
                 onClick={() => setSessionPage((page) => Math.min(pageCount, page + 1))}
               >
-                Next
+                {copy.nextPage}
                 <ChevronRight />
               </Button>
             </div>
@@ -337,12 +343,12 @@ export function TracingPage({
             {!traceError && isLoading ? (
               <div className="grid place-items-center py-10 text-sm text-muted-foreground">
                 <Loader2 className="mb-2 size-5 animate-spin text-primary" />
-                加载调用链...
+                {copy.loadingTraces}
               </div>
             ) : null}
             {!traceError && !isLoading && traceData && traceData.runs.length === 0 ? (
               <div className="rounded-md border border-dashed border-border/80 px-3 py-8 text-center text-sm text-muted-foreground">
-                当前 session 暂无 trace。请确认已开启调用追踪并发起新的对话。
+                {copy.emptyTraces}
               </div>
             ) : null}
             <div className="space-y-1.5">
@@ -362,11 +368,11 @@ export function TracingPage({
                   )}
                 >
                   <div className="mb-0.5 flex items-center justify-between gap-2">
-                    <span className="truncate font-medium">{formatDateTime(run.started_at)}</span>
+                    <span className="truncate font-medium">{formatDateTime(run.started_at, locale)}</span>
                     <Badge variant={statusTone(run.status)} className="h-5 px-1.5 text-[10px]">{run.status}</Badge>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[10px]">
-                    <span>{run.events.length} nodes</span>
+                    <span>{formatTemplate(copy.nodesCount, { count: run.events.length })}</span>
                     <span>{formatDurationMs(run.duration_ms)}</span>
                   </div>
                   {run.final_response_preview ? (
@@ -380,8 +386,8 @@ export function TracingPage({
           <div className="min-h-0 rounded-md border border-border/80 bg-background/35 p-3 lg:overflow-y-auto">
             <div className="mb-4 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="font-semibold">Timeline</p>
-                <p className="truncate text-xs text-muted-foreground">{selectedRun?.id ?? "未选择 run"}</p>
+                <p className="font-semibold">{copy.timeline}</p>
+                <p className="truncate text-xs text-muted-foreground">{selectedRun?.id ?? copy.noRunSelected}</p>
               </div>
               {selectedRun ? <Badge variant={statusTone(selectedRun.status)}>{selectedRun.status}</Badge> : null}
             </div>
@@ -393,7 +399,7 @@ export function TracingPage({
               />
             ) : (
               <div className="rounded-md border border-dashed border-border/80 px-3 py-8 text-center text-sm text-muted-foreground">
-                选择一个 run 后查看 timeline。
+                {copy.selectRunHint}
               </div>
             )}
           </div>
@@ -412,10 +418,12 @@ function TraceTimeline({
   expandedEventId: string | null;
   onToggleEvent: (eventId: string) => void;
 }) {
+  const { locale, messages } = useI18n();
+  const copy = messages.tracing;
   if (!events.length) {
     return (
       <div className="rounded-md border border-dashed border-border/80 px-3 py-8 text-center text-sm text-muted-foreground">
-        暂无 timeline 节点。
+        {copy.emptyTimeline}
       </div>
     );
   }
@@ -466,7 +474,7 @@ function TraceTimeline({
                   <span className="text-xs text-muted-foreground">{formatDurationMs(event.duration_ms)}</span>
                 </div>
                 <div className="mt-1 flex min-w-0 items-center justify-between gap-3">
-                  <span className="truncate text-xs text-muted-foreground">{event.summary || formatDateTime(event.started_at)}</span>
+                  <span className="truncate text-xs text-muted-foreground">{event.summary || formatDateTime(event.started_at, locale)}</span>
                   <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", expanded ? "rotate-180" : "")} />
                 </div>
               </button>
@@ -480,13 +488,15 @@ function TraceTimeline({
 }
 
 function TraceNodeDetail({ event }: { event: AgentTraceEvent }) {
+  const { locale, messages } = useI18n();
+  const copy = messages.tracing;
   return (
     <div className="mt-2 rounded-md border border-border/75 bg-background/55 p-3">
       <div className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-        <span>Seq {event.seq}</span>
-        <span>{formatDateTime(event.started_at)} · {formatDurationMs(event.duration_ms)}</span>
-        <span className="truncate">Event {event.id}</span>
-        <span className="truncate">Parent {event.parent_id ?? "-"}</span>
+        <span>{formatTemplate(copy.seqLabel, { seq: event.seq })}</span>
+        <span>{formatDateTime(event.started_at, locale)} · {formatDurationMs(event.duration_ms)}</span>
+        <span className="truncate">{formatTemplate(copy.eventLabel, { id: event.id })}</span>
+        <span className="truncate">{formatTemplate(copy.parentLabel, { id: event.parent_id ?? "-" })}</span>
       </div>
       <TracePayloadViewer value={event.payload} />
     </div>
@@ -511,7 +521,7 @@ function TracePayloadViewer({ value }: { value: unknown }) {
   );
 }
 
-function JsonTreeNode({
+const JsonTreeNode = memo(function JsonTreeNode({
   value,
   name,
   depth = 0,
@@ -522,6 +532,8 @@ function JsonTreeNode({
   depth?: number;
   defaultExpanded?: boolean;
 }) {
+  const { messages } = useI18n();
+  const copy = messages.tracing;
   const parsedString = typeof value === "string" ? parseJsonContainerString(value) : null;
   const displayValue = parsedString ?? value;
   const [expanded, setExpanded] = useState(defaultExpanded || depth < 2);
@@ -542,8 +554,8 @@ function JsonTreeNode({
             type="button"
             onClick={() => setExpanded((current) => !current)}
             className="grid size-5 shrink-0 place-items-center rounded border border-transparent text-muted-foreground hover:border-border hover:bg-background/70 hover:text-foreground"
-            aria-label={expanded ? "Collapse JSON node" : "Expand JSON node"}
-            title={expanded ? "Collapse" : "Expand"}
+            aria-label={expanded ? copy.collapseNode : copy.expandNode}
+            title={expanded ? copy.collapse : copy.expand}
           >
             {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
           </button>
@@ -583,4 +595,4 @@ function JsonTreeNode({
       </span>
     </div>
   );
-}
+});

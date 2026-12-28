@@ -104,20 +104,31 @@ export function IntradayCharts({
   const prevClose = selection === "all" || selection === "intraday" ? regularClose :
     positivePrice(quote?.[sessionQuoteField[selection]]?.prev_close);
 
+  const abortControllerRef = useRef<AbortController | null>(null);
+
   const load = useCallback((mode: "full" | "incremental" = "incremental") => {
     if (!symbol) return;
     if (mode === "incremental" && inFlightRef.current) return;
 
     const requestId = requestSeqRef.current + 1;
     requestSeqRef.current = requestId;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     const requestSymbol = symbol;
     const since = mode === "incremental" ? lastTimestampRef.current : null;
 
     inFlightRef.current = true;
     setLoading(true);
-    getIntraday(requestSymbol, since, requestSessions, fromRegularOpen ? "regular_open" : "trading_day")
+    getIntraday(
+      requestSymbol,
+      since,
+      requestSessions,
+      fromRegularOpen ? "regular_open" : "trading_day",
+      { signal: controller.signal },
+    )
       .then((res) => {
-        if (requestSeqRef.current !== requestId || symbolRef.current !== requestSymbol) return;
+        if (controller.signal.aborted || requestSeqRef.current !== requestId || symbolRef.current !== requestSymbol) return;
         if (fromRegularOpen && since != null && !res.trading_date) return;
         const bars = parseIntraday(res.bars);
         if (res.trading_date && tradingDateRef.current && res.trading_date < tradingDateRef.current) return;
@@ -139,6 +150,7 @@ export function IntradayCharts({
         }));
       })
       .catch((caught) => {
+        if (controller.signal.aborted) return;
         if (requestSeqRef.current === requestId) setError(caught instanceof Error ? caught.message : copy.noData);
       })
       .finally(() => {
@@ -148,6 +160,10 @@ export function IntradayCharts({
         }
       });
   }, [applyBars, copy.noData, fromRegularOpen, language, requestSessions, session, symbol]);
+
+  useEffect(() => () => {
+    abortControllerRef.current?.abort();
+  }, []);
 
   useEffect(() => {
     barsRef.current = [];
@@ -160,12 +176,19 @@ export function IntradayCharts({
     tradingDateRef.current = null;
     setLastUpdated("");
     load("full");
-  }, [symbol, requestSessions, fromRegularOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [symbol, requestSessions, fromRegularOpen]);
 
   useEffect(() => {
     if (!autoRefresh) return;
-    const timer = window.setInterval(() => load("incremental"), refreshSeconds * 1000);
-    return () => window.clearInterval(timer);
+    const tick = () => {
+      if (!document.hidden) load("incremental");
+    };
+    const timer = window.setInterval(tick, refreshSeconds * 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [autoRefresh, load, refreshSeconds]);
 
   return (

@@ -109,12 +109,17 @@ class WatchlistRepository:
             return [self._item_to_dict(row) for row in rows]
 
     def reorder_items(self, ordered_ids: list[int], user_id: str | None = None) -> None:
+        if not ordered_ids:
+            return
         with session_scope(self.session_factory) as session:
+            stmt = select(WatchlistItem).where(WatchlistItem.id.in_(ordered_ids))
+            if user_id:
+                stmt = stmt.where(WatchlistItem.user_id == user_id)
+            by_id = {item.id: item for item in session.scalars(stmt).all()}
             for position, item_id in enumerate(ordered_ids):
-                item = session.get(WatchlistItem, item_id)
-                if not item or (user_id and item.user_id != user_id):
-                    continue
-                item.sort_order = position
+                item = by_id.get(item_id)
+                if item is not None:
+                    item.sort_order = position
 
     def add_item(self, payload: dict[str, Any]) -> dict[str, Any]:
         with session_scope(self.session_factory) as session:

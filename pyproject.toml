@@ -112,6 +112,17 @@ files = [
     "app/core/llm/client_pool.py",
     "app/core/agent/run_resources.py",
     "app/core/market/config_repository.py",
+    "app/core/safe_fs.py",
+    "app/core/async_utils.py",
+    "app/core/tools/service_provider.py",
+    "app/core/tools/mcp/errors.py",
+    "app/core/tools/scheduler/helpers.py",
+    "app/core/quant/ibkr.py",
+    "app/core/quant/model.py",
+    "app/core/quant/records.py",
+    "app/core/quant/runner.py",
+    "app/core/configuration/lifecycle.py",
+    "app/core/configuration/service.py",
 ]
 
 [tool.pytest.ini_options]

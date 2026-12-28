@@ -262,7 +262,9 @@ def test_sync_chat_response_keeps_artifact_references(tmp_path, monkeypatch):
             permissions=frozenset(),
             is_active=True,
         )
-        response = api.chat(ChatRequest(message="draw"), alice)
+        import asyncio
+
+        response = asyncio.run(api.chat(ChatRequest(message="draw"), alice))
         assert response.rendered_images == artifacts
         assert (
             to_payload(store.get_messages(session["id"]))[-1]["metadata"]["rendered_images"]

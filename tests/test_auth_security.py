@@ -729,7 +729,11 @@ class AuthSecurityTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/roles", headers=headers).status_code, 403)
         duplicate = self.client.post(
             "/api/v1/users",
-            json={"username": "manager", "password": "Another123!"},
+            json={
+                "username": "manager",
+                "password": "Another123!",
+                "roles": ["account-manager"],
+            },
             headers=headers,
         )
         self.assertEqual(duplicate.status_code, 409)

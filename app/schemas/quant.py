@@ -7,22 +7,14 @@ from pydantic import Field, field_validator
 
 from app.constants.quant import (
     DEFAULT_QUANT_INITIAL_CAPITAL,
-    DEFAULT_QUANT_MAX_DAILY_LOSS_PCT,
-    DEFAULT_QUANT_MAX_POSITION_PCT,
     MAX_QUANT_AUTO_SYMBOLS,
     MAX_QUANT_INITIAL_CAPITAL,
-    MAX_QUANT_MAX_DAILY_LOSS_PCT,
-    MAX_QUANT_MAX_POSITION_PCT,
     MAX_QUANT_SYMBOL_LENGTH,
     MIN_QUANT_INITIAL_CAPITAL,
-    MIN_QUANT_MAX_DAILY_LOSS_PCT,
-    MIN_QUANT_MAX_POSITION_PCT,
     MIN_QUANT_SYMBOL_LENGTH,
     QUANT_DEFAULT_BARS,
-    QUANT_DEFAULT_RECORD_LIMIT,
     QUANT_MAX_BARS,
     QUANT_MAX_ORDER_QUANTITY,
-    QUANT_MAX_RECORD_LIMIT,
     QUANT_MIN_BARS,
     QUANT_PERCENT_MAX,
 )
@@ -250,26 +242,3 @@ class QuantOverviewResponse(AppModel):
     latest_signal: QuantSignalResponse | None = None
     latest_backtest: QuantBacktestResponse | None = None
     trades: list[QuantTradeRecord] = Field(default_factory=list)
-
-
-class QuantRecordQuery(AppModel):
-    limit: int = Field(default=QUANT_DEFAULT_RECORD_LIMIT, ge=1, le=QUANT_MAX_RECORD_LIMIT)
-    symbol: str | None = Field(
-        default=None, min_length=MIN_QUANT_SYMBOL_LENGTH, max_length=MAX_QUANT_SYMBOL_LENGTH
-    )
-
-
-class QuantConfigurationDefaults(AppModel):
-    """供前端设置页展示的风险默认值，避免重复硬编码。"""
-
-    initial_capital: float = DEFAULT_QUANT_INITIAL_CAPITAL
-    max_position_pct: float = Field(
-        DEFAULT_QUANT_MAX_POSITION_PCT,
-        ge=MIN_QUANT_MAX_POSITION_PCT,
-        le=MAX_QUANT_MAX_POSITION_PCT,
-    )
-    max_daily_loss_pct: float = Field(
-        DEFAULT_QUANT_MAX_DAILY_LOSS_PCT,
-        ge=MIN_QUANT_MAX_DAILY_LOSS_PCT,
-        le=MAX_QUANT_MAX_DAILY_LOSS_PCT,
-    )

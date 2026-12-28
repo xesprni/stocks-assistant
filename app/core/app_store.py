@@ -7,6 +7,7 @@ helpers, tests, and tool integrations.
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from app.core.app_store_defs import (
@@ -58,16 +59,20 @@ class AppStore(AppStoreRepository):
 
 
 _app_store: AppStore | None = None
+_app_store_lock = threading.Lock()
 
 
 def get_app_store() -> AppStore:
     global _app_store
     if _app_store is None:
-        _app_store = AppStore()
+        with _app_store_lock:
+            if _app_store is None:
+                _app_store = AppStore()
     return _app_store
 
 
 def reset_app_store_for_tests(db_path: str | Path | None = None) -> AppStore:
     global _app_store
-    _app_store = AppStore(db_path)
-    return _app_store
+    with _app_store_lock:
+        _app_store = AppStore(db_path)
+        return _app_store

@@ -630,7 +630,11 @@ def change_password(
 ) -> StatusResponse:
     with _two_factor_errors():
         TwoFactorService().change_password(
-            current_user.id, request.current_password, request.new_password, request.two_factor_code
+            current_user.id,
+            request.current_password,
+            request.new_password,
+            request.two_factor_code,
+            session_id=current_user.session_id,
         )
     return StatusResponse()
 

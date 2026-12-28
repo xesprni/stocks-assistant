@@ -17,8 +17,9 @@ class PriceAlertsTool(BaseTool):
     )
     params = PriceAlertToolRequest.model_json_schema()
 
-    def __init__(self, user_id: str | None = None):
+    def __init__(self, user_id: str | None = None, price_alert_service: Any = None):
         self.user_id = user_id
+        self.price_alert_service = price_alert_service
 
     def is_read_only(self, params: dict[str, Any]) -> bool:
         return params.get("action") == "list"
@@ -27,13 +28,15 @@ class PriceAlertsTool(BaseTool):
         return self.execute_tool(params)
 
     def invoke(self, params: dict[str, Any], context: ToolCallContext) -> ToolResult:
-        from app.deps import get_price_alert_service
+        from app.core.tools.service_provider import resolve_tool_service
 
         # 规则归属只取经过鉴权的调用上下文，模型参数不能指定账户。
         if not context.user_id:
             return ToolResult.fail("Price alerts require an authenticated user")
         request = PriceAlertToolRequest.model_validate(params)
-        service = get_price_alert_service()
+        service = self.price_alert_service or resolve_tool_service("price_alerts")
+        if service is None:
+            return ToolResult.fail("Price alert service is not available")
         if request.action == "set":
             rule = PriceAlertWrite.model_validate(request)
             service.save(context.user_id, rule, partial=True)

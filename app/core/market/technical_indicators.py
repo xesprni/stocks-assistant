@@ -211,7 +211,7 @@ def _calc_ma(closes: list[float], periods: list[int]) -> dict[str, list[float | 
 
 
 def _calc_ema_group(closes: list[float], periods: list[int]) -> dict[str, list[float | None]]:
-    return {f"ema{period}": _ema(closes, period) for period in periods}
+    return {f"ema{period}": _ema_sma_seeded(closes, period) for period in periods}
 
 
 def _calc_macd(
@@ -223,8 +223,9 @@ def _calc_macd(
         _none_if_missing(a, b, lambda x, y: x - y) for a, b in zip(ema_fast, ema_slow, strict=False)
     ]
     dea = _ema([value or 0.0 for value in dif], signal)
+    # 与前端图表统一采用标准 MACD 柱状图口径 (DIF - DEA)。
     macd = [
-        _none_if_missing(dif_value, dea_value, lambda x, y: (x - y) * 2)
+        _none_if_missing(dif_value, dea_value, lambda x, y: x - y)
         for dif_value, dea_value in zip(dif, dea, strict=False)
     ]
     return {"dif": dif, "dea": dea, "macd": macd}
@@ -313,7 +314,8 @@ def _calc_wr(
         for index in range(period - 1, len(closes)):
             high = max(highs[index - period + 1 : index + 1])
             low = min(lows[index - period + 1 : index + 1])
-            values[index] = 0.0 if high == low else (high - closes[index]) / (high - low) * 100
+            # 与前端图表统一采用标准 Williams %R 口径 [-100, 0]，平盘中位 -50。
+            values[index] = -50.0 if high == low else (high - closes[index]) / (high - low) * -100
         result[f"wr{period}"] = values
     return result
 
@@ -462,6 +464,20 @@ def _ema(values: list[float], period: int) -> list[float | None]:
     for value in values:
         previous = value if previous is None else (value - previous) * alpha + previous
         result.append(previous)
+    return result
+
+
+def _ema_sma_seeded(values: list[float], period: int) -> list[float | None]:
+    """与前端 calcEMAValues 对齐：以前 period 根 SMA 为种子，收敛后再按指数平滑递推。"""
+    result: list[float | None] = [None] * len(values)
+    if period <= 0 or len(values) < period:
+        return result
+    previous = sum(values[:period]) / period
+    result[period - 1] = previous
+    alpha = 2 / (period + 1)
+    for index in range(period, len(values)):
+        previous = values[index] * alpha + previous * (1 - alpha)
+        result[index] = previous
     return result
 
 

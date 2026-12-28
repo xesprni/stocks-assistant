@@ -20,6 +20,9 @@ from app.config import Settings, get_effective_settings, get_settings
 from app.constants.configuration import (
     _LLM_PROVIDER_CACHE_TTL as _LLM_PROVIDER_CACHE_TTL,
 )
+from app.constants.configuration import (
+    MAX_LLM_PROVIDER_CACHE_ENTRIES,
+)
 from app.core.configuration.resources import ManagedResource
 from app.schemas.scheduler import ScheduledAgentOutput
 
@@ -118,7 +121,18 @@ def get_memory_manager():
 
 _user_memory_managers: dict[str, Any] = {}
 _user_memory_lock = RLock()
+_user_memory_creation_locks: dict[str, Lock] = {}
 _memory_manager_signatures: dict[int, str] = {}
+
+
+def _memory_creation_lock(user_id: str) -> Lock:
+    with _user_memory_lock:
+        if user_id not in _user_memory_creation_locks and len(_user_memory_creation_locks) >= 512:
+            # 清理已不再缓存的用户创建锁，避免长期运行无界增长。
+            for stale_uid in list(_user_memory_creation_locks):
+                if stale_uid not in _user_memory_managers:
+                    _user_memory_creation_locks.pop(stale_uid, None)
+        return _user_memory_creation_locks.setdefault(user_id, Lock())
 
 
 def _own_memory_manager(manager, settings: Settings):
@@ -142,9 +156,19 @@ def _get_memory_manager_for_user(user_id: str | None):
     if not user_id:
         return get_memory_manager()
     with _user_memory_lock:
-        if user_id not in _user_memory_managers:
-            _user_memory_managers[user_id] = _create_user_memory_manager(user_id)
-        return _user_memory_managers[user_id]
+        cached = _user_memory_managers.get(user_id)
+        if cached is not None:
+            return cached
+    # 冷启动 SQLite 移出全局锁，按用户细粒度串行化，避免单用户初始化阻塞全站。
+    with _memory_creation_lock(user_id):
+        with _user_memory_lock:
+            cached = _user_memory_managers.get(user_id)
+            if cached is not None:
+                return cached
+        manager = _create_user_memory_manager(user_id)
+        with _user_memory_lock:
+            _user_memory_managers[user_id] = manager
+        return manager
 
 
 def clear_user_memory_managers(user_id: str | None = None) -> None:
@@ -306,7 +330,7 @@ def get_llm_provider():
     return create_llm_provider(get_settings())
 
 
-def create_llm_provider(settings: Settings):
+def create_llm_provider(settings: Settings, *, user_id: str | None = None):
     """Create an LLM provider from a concrete Settings object.
 
     带签名 + TTL 缓存。每次 chat 请求都会调用此函数，缓存可避免重复创建
@@ -317,6 +341,8 @@ def create_llm_provider(settings: Settings):
     with _llm_provider_cache_lock:
         entry = _llm_provider_cache.get(sig)
         if entry is not None and entry[0] > now:
+            if user_id is not None:
+                _llm_provider_user_sigs.setdefault(user_id, set()).add(sig)
             return entry[1]
         generation = _llm_provider_cache_generation
 
@@ -328,30 +354,51 @@ def create_llm_provider(settings: Settings):
         completed_at = datetime.now(UTC).timestamp()
         entry = _llm_provider_cache.get(sig)
         if entry is not None and entry[0] > completed_at:
+            if user_id is not None:
+                _llm_provider_user_sigs.setdefault(user_id, set()).add(sig)
             return entry[1]
+        if (
+            sig not in _llm_provider_cache
+            and len(_llm_provider_cache) >= MAX_LLM_PROVIDER_CACHE_ENTRIES
+        ):
+            expired = [k for k, (exp, _) in _llm_provider_cache.items() if exp <= completed_at]
+            for k in expired or [next(iter(_llm_provider_cache))]:
+                _llm_provider_cache.pop(k, None)
         _llm_provider_cache[sig] = (completed_at + _LLM_PROVIDER_CACHE_TTL, provider)
+        if user_id is not None:
+            _llm_provider_user_sigs.setdefault(user_id, set()).add(sig)
     return provider
 
 
 # --- LLM Provider 签名缓存 ---
 _llm_provider_cache: dict[str, tuple[float, Any]] = {}
+_llm_provider_user_sigs: dict[str, set[str]] = {}
 _llm_provider_cache_lock = Lock()
 _llm_provider_cache_generation = 0
 
 
 def _llm_provider_signature(settings: Settings) -> str:
-    """根据影响 Provider 的配置字段生成缓存签名。"""
-    fields = (
-        "llm_provider",
-        "llm_auth_mode",
-        "llm_api_key",
-        "llm_api_base",
-        "llm_model",
-        "llm_codex_auth_file",
-        "llm_codex_api_base",
-        "llm_codex_model",
+    """根据影响 Provider 的配置字段生成 SHA-256 缓存摘要，避免在字典键中留存明文密钥。"""
+    return _resource_signature(
+        settings,
+        (
+            "llm_provider",
+            "llm_auth_mode",
+            "llm_api_key",
+            "llm_api_base",
+            "llm_model",
+            "llm_codex_auth_file",
+            "llm_codex_api_base",
+            "llm_codex_model",
+        ),
     )
-    return "\0".join(str(getattr(settings, f, "") or "") for f in fields)
+
+
+def track_llm_provider_user(user_id: str, settings: Settings) -> None:
+    """记录用户使用过的 LLM Provider 签名，供个人配置变更时精确失效旧缓存。"""
+    sig = _llm_provider_signature(settings)
+    with _llm_provider_cache_lock:
+        _llm_provider_user_sigs.setdefault(user_id, set()).add(sig)
 
 
 def clear_llm_provider_cache() -> None:
@@ -360,6 +407,7 @@ def clear_llm_provider_cache() -> None:
     with _llm_provider_cache_lock:
         _llm_provider_cache_generation += 1
         _llm_provider_cache.clear()
+        _llm_provider_user_sigs.clear()
 
 
 def invalidate_llm_providers(user_id: str | None) -> None:
@@ -367,10 +415,14 @@ def invalidate_llm_providers(user_id: str | None) -> None:
     if user_id is None:
         clear_llm_provider_cache()
     else:
-        signature = _llm_provider_signature(get_effective_settings(user_id))
+        # 记录该用户曾命中的历史签名，避免配置更新后再用新签名 pop 踢不掉旧 Provider。
+        current_sig = _llm_provider_signature(get_effective_settings(user_id))
         with _llm_provider_cache_lock:
             _llm_provider_cache_generation += 1
-            _llm_provider_cache.pop(signature, None)
+            stale_sigs = _llm_provider_user_sigs.pop(user_id, set())
+            stale_sigs.add(current_sig)
+            for sig in stale_sigs:
+                _llm_provider_cache.pop(sig, None)
 
 
 def _create_llm_provider_impl(settings: Settings):
@@ -490,19 +542,6 @@ def _run_scheduled_agent(
     return ScheduledAgentOutput(text=text, rendered_images=images) if images else text
 
 
-def _get_agent_tools(settings: Settings, user_id: str | None = None):
-    """兼容旧调用方，工具装配集中在 Agent 工厂。"""
-    from app.core.agent.factory import create_agent_tools
-
-    return create_agent_tools(settings, user_id)
-
-
-def _format_scheduled_telegram_message(task: dict, body: str) -> str:
-    from app.core.tools.scheduler.execution import format_scheduled_telegram_message
-
-    return format_scheduled_telegram_message(task, body)
-
-
 @lru_cache
 def get_watchlist_service():
     """获取本地自选股服务单例。"""
@@ -600,15 +639,31 @@ def get_portfolio_snapshot_scheduler():
     return PortfolioSnapshotScheduler(_capture_portfolio_snapshots)
 
 
+_price_alert_service_lock = Lock()
+_price_alert_service_cache: tuple[int, Any] | None = None
+
+
 def get_price_alert_service():
+    """按当前 AppStore 实例复用 PriceAlertService，避免后台轮询高频重复构造。"""
+    global _price_alert_service_cache
     from app.core.app_store import get_app_store
     from app.core.orm.repositories.price_alerts import PriceAlertRepository
     from app.core.price_alerts.service import PriceAlertService
 
     store = get_app_store()
-    return PriceAlertService(
-        PriceAlertRepository(store.session_factory, store.config.cipher), get_market_service
-    )
+    store_key = id(store)
+    cached = _price_alert_service_cache
+    if cached is not None and cached[0] == store_key:
+        return cached[1]
+    with _price_alert_service_lock:
+        cached = _price_alert_service_cache
+        if cached is not None and cached[0] == store_key:
+            return cached[1]
+        service = PriceAlertService(
+            PriceAlertRepository(store.session_factory, store.config.cipher), get_market_service
+        )
+        _price_alert_service_cache = (store_key, service)
+        return service
 
 
 def _poll_price_alerts(stop: Event) -> None:
@@ -672,18 +727,35 @@ def get_session_store():
 
 @lru_cache
 def get_trace_store():
-    """获取 Agent 调用追踪存储单例。"""
+    """获取 Agent 调用追踪存储单例，与 ChatSessionStore 共享同一 sessions.db 引擎。"""
     from app.core.tracing import TraceStore
 
     settings = get_settings()
-    return TraceStore(workspace_dir=settings.workspace_dir)
+    session_store = get_session_store()
+    shared_engine = (
+        session_store.repository.engine
+        if Path(session_store.db_path).resolve()
+        == (Path(settings.workspace_dir).expanduser() / "sessions" / "sessions.db").resolve()
+        else None
+    )
+    return TraceStore(workspace_dir=settings.workspace_dir, engine=shared_engine)
 
 
 # MCP manager 持有线程和连接，必须显式关闭，不能只丢弃 lru_cache 引用。
 _mcp_managers: dict[str | None, Any] = {}
 _mcp_managers_lock = RLock()
+_mcp_creation_locks: dict[str | None, Lock] = {}
 _mcp_resources: dict[int, ManagedResource[Any]] = {}
 _mcp_manager_signatures: dict[int, str] = {}
+
+
+def _mcp_creation_lock(user_id: str | None) -> Lock:
+    with _mcp_managers_lock:
+        if user_id not in _mcp_creation_locks and len(_mcp_creation_locks) >= 512:
+            for stale_uid in list(_mcp_creation_locks):
+                if stale_uid not in _mcp_managers:
+                    _mcp_creation_locks.pop(stale_uid, None)
+        return _mcp_creation_locks.setdefault(user_id, Lock())
 
 
 def _get_mcp_manager():
@@ -691,20 +763,33 @@ def _get_mcp_manager():
     return get_mcp_manager_for_user(None)
 
 
-def _get_mcp_manager_for_user(user_id: str | None):
-    """获取当前用户的 MCP manager，冷启动也只创建一个实例。"""
+def _get_mcp_manager_for_user(user_id: str | None) -> Any:
+    """获取当前用户的 MCP manager，连接创建与旧实例关闭均在全局锁外执行。"""
+    settings = _authorized_mcp_settings(user_id, _settings_for_resource(user_id))
+    target_sig = _mcp_resource_signature(settings)
     with _mcp_managers_lock:
+        existing = _mcp_managers.get(user_id)
+        if existing is not None and _mcp_manager_signatures.get(id(existing)) == target_sig:
+            return existing
+
+    retire_resource: ManagedResource[Any] | None = None
+    with _mcp_creation_lock(user_id):
         settings = _authorized_mcp_settings(user_id, _settings_for_resource(user_id))
-        previous = _mcp_managers.get(user_id)
-        if previous is None or _mcp_manager_signatures.get(id(previous)) != _mcp_resource_signature(
-            settings
-        ):
-            manager = _create_mcp_manager(user_id, settings)
+        target_sig = _mcp_resource_signature(settings)
+        with _mcp_managers_lock:
+            existing = _mcp_managers.get(user_id)
+            if existing is not None and _mcp_manager_signatures.get(id(existing)) == target_sig:
+                return existing
+        manager = _create_mcp_manager(user_id, settings)
+        with _mcp_managers_lock:
+            previous = _mcp_managers.get(user_id)
             _mcp_managers[user_id] = manager
-            _mcp_manager_signatures[id(manager)] = _mcp_resource_signature(settings)
+            _mcp_manager_signatures[id(manager)] = target_sig
             if previous is not None:
-                _managed_mcp(previous).retire()
-        return _mcp_managers[user_id]
+                retire_resource = _managed_mcp(previous)
+    if retire_resource is not None:
+        retire_resource.retire()
+    return manager
 
 
 def _authorized_mcp_settings(user_id: str | None, settings: Settings) -> Settings:
@@ -834,3 +919,22 @@ def get_earnings_radar_service():
     from app.core.earnings.service import EarningsRadarService
 
     return EarningsRadarService(get_market_service())
+
+
+def _register_tool_services() -> None:
+    """在组合根向工具注册表提供服务工厂，单向依赖消除 tools -> deps 循环导入。"""
+    from app.core.tools.service_provider import register_tool_service_provider
+
+    # 通过 lambda 动态查找模块属性，保持测试中 monkeypatch app.deps.get_* 的兼容性。
+    register_tool_service_provider("fundamental", lambda: get_fundamental_service())
+    register_tool_service_provider("market", lambda: get_market_service())
+    register_tool_service_provider("news", lambda: get_news_service())
+    register_tool_service_provider("portfolio", lambda: get_portfolio_service())
+    register_tool_service_provider("price_alerts", lambda: get_price_alert_service())
+    register_tool_service_provider("quant", lambda: get_quant_service())
+    register_tool_service_provider("scheduler", lambda: get_scheduler_service())
+    register_tool_service_provider("skills", lambda: get_skill_manager())
+    register_tool_service_provider("watchlist", lambda: get_watchlist_service())
+
+
+_register_tool_services()

@@ -206,8 +206,10 @@ def test_quant_service_submits_only_after_all_guards_pass():
             self.calls.append("connect")
             return True
 
-        def place_market_order(self, symbol: str, action: str, quantity: int) -> IBKROrderResult:
-            self.calls.append((symbol, action, quantity))
+        def place_limit_order(
+            self, symbol: str, action: str, quantity: int, limit_price: Decimal | float
+        ) -> IBKROrderResult:
+            self.calls.append((symbol, action, quantity, Decimal(str(limit_price))))
             return IBKROrderResult(order_id="42", status="Submitted")
 
         def disconnect(self) -> None:
@@ -223,4 +225,4 @@ def test_quant_service_submits_only_after_all_guards_pass():
     )
     assert result.accepted is True
     assert result.order_id == "42"
-    assert adapter.calls == ["connect", ("AAPL.US", "buy", 2), "disconnect"]
+    assert adapter.calls == ["connect", ("AAPL.US", "buy", 2, Decimal(100)), "disconnect"]

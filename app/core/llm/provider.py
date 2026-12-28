@@ -37,10 +37,6 @@ from app.core.llm.model_defaults import is_openai_reasoning_model, model_id
 logger = logging.getLogger("stocks-assistant.llm")
 
 
-def _get_shared_httpx_client(api_base: str, timeout: int) -> httpx.Client:
-    return default_llm_client_pool.get(api_base, timeout)
-
-
 def _response_error_detail(resp: httpx.Response) -> str:
     """Extract a concise upstream API error message without exposing request secrets."""
     try:
@@ -53,28 +49,22 @@ def _response_error_detail(resp: httpx.Response) -> str:
     try:
         body = resp.json()
     except Exception:
-        try:
-            text = resp.text.strip()
-        except httpx.ResponseNotRead:
-            return resp.reason_phrase
-        return text[:2000] if text else resp.reason_phrase
+        # 非 JSON 响应（如内网管理页 HTML）不回显正文，只返回状态短语。
+        return resp.reason_phrase or "non-JSON upstream error"
 
     if isinstance(body, dict):
         error = body.get("error")
         if isinstance(error, dict):
             message = error.get("message") or error.get("detail") or error.get("code")
             if message:
-                return str(message)[:2000]
+                return str(message)[:400]
         if isinstance(error, str):
-            return error[:2000]
+            return error[:400]
         for key in ("message", "detail", "msg"):
             if body.get(key):
-                return str(body[key])[:2000]
+                return str(body[key])[:400]
 
-    try:
-        return json.dumps(body, ensure_ascii=False)[:2000]
-    except Exception:
-        return str(body)[:2000]
+    return resp.reason_phrase or "upstream error"
 
 
 def _raise_for_llm_status(resp: httpx.Response, provider: str) -> None:
@@ -142,7 +132,44 @@ def _apply_generation_parameters(
         payload["reasoning_effort"] = effort
 
 
-class OpenAICompatibleProvider(LLMModel):
+class BaseHTTPProvider(LLMModel):
+    """共享 HTTP 连接池借用与请求头构建的 LLM Provider 基类。"""
+
+    def __init__(
+        self,
+        api_key: str,
+        api_base: str = DEFAULT_LLM_API_BASE,
+        model: str = DEFAULT_LLM_MODEL,
+        timeout: int = 180,
+        extra_headers: dict[str, str] | None = None,
+        client_pool: LLMClientPool | None = None,
+    ):
+        super().__init__(model=model)
+        self.api_key = api_key  # API 密钥
+        self.api_base = api_base.rstrip("/")  # API 基础地址
+        self.timeout = timeout  # 请求超时（秒）
+        self.extra_headers = extra_headers or {}
+        self._client_pool = client_pool if client_pool is not None else default_llm_client_pool
+        self.client = self._client_pool.get(self.api_base, timeout)
+        self._pooled_client = self.client
+
+    def _borrow_client(self):
+        # 测试/外部调用方替换 client 时只借用，不接管其生命周期。
+        if self.client is not self._pooled_client:
+            return nullcontext(self.client)
+        return self._client_pool.lease(self.api_base, self.timeout)
+
+    def _headers(self) -> dict[str, str]:
+        """构建 API 请求头"""
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.api_key}",
+        }
+        headers.update(self.extra_headers)
+        return headers
+
+
+class OpenAICompatibleProvider(BaseHTTPProvider):
     """OpenAI 兼容 LLM 提供商
 
     通过 OpenAI Chat Completions API 与大语言模型交互，
@@ -157,13 +184,13 @@ class OpenAICompatibleProvider(LLMModel):
         timeout: int = 180,
         client_pool: LLMClientPool | None = None,
     ):
-        super().__init__(model=model)
-        self.api_key = api_key  # API 密钥
-        self.api_base = api_base.rstrip("/")  # API 基础地址
-        self.timeout = timeout  # 请求超时（秒）
-        self._client_pool = client_pool if client_pool is not None else default_llm_client_pool
-        self.client = self._client_pool.get(self.api_base, timeout)
-        self._pooled_client = self.client
+        super().__init__(
+            api_key=api_key,
+            api_base=api_base,
+            model=model,
+            timeout=timeout,
+            client_pool=client_pool,
+        )
 
     def call(self, request: LLMRequest) -> dict:
         """同步调用 LLM，返回完整响应"""
@@ -330,21 +357,8 @@ class OpenAICompatibleProvider(LLMModel):
 
         return openai_messages
 
-    def _borrow_client(self):
-        # 测试/外部调用方替换 client 时只借用，不接管其生命周期。
-        if self.client is not self._pooled_client:
-            return nullcontext(self.client)
-        return self._client_pool.lease(self.api_base, self.timeout)
 
-    def _headers(self) -> dict:
-        """构建 API 请求头"""
-        return {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.api_key}",
-        }
-
-
-class OpenAIResponsesProvider(LLMModel):
+class OpenAIResponsesProvider(BaseHTTPProvider):
     """OpenAI Responses API provider for Codex and reasoning models.
 
     The rest of the agent stack consumes Chat Completions style deltas. This
@@ -363,15 +377,15 @@ class OpenAIResponsesProvider(LLMModel):
         store_response: bool | None = None,
         client_pool: LLMClientPool | None = None,
     ):
-        super().__init__(model=model)
-        self.api_key = api_key
-        self.api_base = api_base.rstrip("/")
-        self.timeout = timeout
-        self.extra_headers = extra_headers or {}
+        super().__init__(
+            api_key=api_key,
+            api_base=api_base,
+            model=model,
+            timeout=timeout,
+            extra_headers=extra_headers,
+            client_pool=client_pool,
+        )
         self.store_response = store_response
-        self._client_pool = client_pool if client_pool is not None else default_llm_client_pool
-        self.client = self._client_pool.get(self.api_base, timeout)
-        self._pooled_client = self.client
 
     def call(self, request: LLMRequest) -> dict:
         """Call the Responses API and return a Chat Completions shaped response."""
@@ -670,17 +684,3 @@ class OpenAIResponsesProvider(LLMModel):
         if call_id:
             tool_call["id"] = call_id
         return {"choices": [{"delta": {"tool_calls": [tool_call]}}]}
-
-    def _borrow_client(self):
-        # 测试/外部调用方替换 client 时只借用，不接管其生命周期。
-        if self.client is not self._pooled_client:
-            return nullcontext(self.client)
-        return self._client_pool.lease(self.api_base, self.timeout)
-
-    def _headers(self) -> dict:
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.api_key}",
-        }
-        headers.update(self.extra_headers)
-        return headers

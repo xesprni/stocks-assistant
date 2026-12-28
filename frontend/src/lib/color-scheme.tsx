@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { readStoredValue, writeStoredValue } from "@/lib/local-storage";
 import type { ColorScheme } from "@/types/app";
 
@@ -32,11 +32,6 @@ const ColorSchemeContext = createContext<{
   downColor: CHART_COLOR_FALLBACKS.down,
 });
 
-const TAILWIND_CLASSES: Record<ColorScheme, { up: string; down: string }> = {
-  intl: { up: "text-[var(--color-up)]", down: "text-[var(--color-down)]" },
-  cn:   { up: "text-[var(--color-up)]", down: "text-[var(--color-down)]" },
-};
-
 export function ColorSchemeProvider({ children }: { children: ReactNode }) {
   const [scheme, setSchemeState] = useState<ColorScheme>(() => {
     return readStoredValue(STORAGE_KEY, ["cn", "intl"], "intl");
@@ -64,19 +59,22 @@ export function ColorSchemeProvider({ children }: { children: ReactNode }) {
     return () => observer.disconnect();
   }, [scheme]);
 
-  function setScheme(s: ColorScheme) {
+  const setScheme = useCallback((s: ColorScheme) => {
     setSchemeState(s);
-  }
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      scheme,
+      setScheme,
+      upColor: chartColors.up,
+      downColor: chartColors.down,
+    }),
+    [scheme, setScheme, chartColors.up, chartColors.down],
+  );
 
   return (
-    <ColorSchemeContext.Provider
-      value={{
-        scheme,
-        setScheme,
-        upColor: chartColors.up,
-        downColor: chartColors.down,
-      }}
-    >
+    <ColorSchemeContext.Provider value={value}>
       {children}
     </ColorSchemeContext.Provider>
   );
@@ -89,10 +87,4 @@ export function useColorScheme() {
 export function useChartColors() {
   const { upColor, downColor } = useContext(ColorSchemeContext);
   return { upColor, downColor };
-}
-
-/** Get tailwind text color classes for the current scheme */
-export function useToneClasses() {
-  const { scheme } = useContext(ColorSchemeContext);
-  return TAILWIND_CLASSES[scheme];
 }

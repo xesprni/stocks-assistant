@@ -27,6 +27,7 @@ class EarningsCalendarClient:
         symbols: list[str] | None = None,
     ) -> None:
         self._client_factory = client_factory
+        self._client: CalendarHttpClient | None = None
         self._language = "en" if language == "en" else "zh-CN"
         self._symbols = list(dict.fromkeys(symbols or []))
 
@@ -71,12 +72,18 @@ class EarningsCalendarClient:
                 doseq=True,
             )
             # 5.2 的 Python 响应类型仍遗漏 next_date；用 SDK HTTP 客户端保留游标。
-            # 每页新建 HTTP 客户端，规避上游关闭连接后的复用失败。
-            raw = self._client_factory().request(
-                "GET",
-                f"{RADAR_CALENDAR_PATH}?{query}",
-                headers={"Accept-Language": self._language},
-            )
+            # 单次扫描内复用同一 HTTP 客户端避免重复建连，异常时清空以便后续窗口重建。
+            if self._client is None:
+                self._client = self._client_factory()
+            try:
+                raw = self._client.request(
+                    "GET",
+                    f"{RADAR_CALENDAR_PATH}?{query}",
+                    headers={"Accept-Language": self._language},
+                )
+            except Exception:
+                self._client = None
+                raise
             return EarningsCalendarPage.model_validate(raw)
 
         cursor, offset = start, 0

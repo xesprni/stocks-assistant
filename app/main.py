@@ -129,6 +129,11 @@ def _is_public_api_path(path: str) -> bool:
 async def enforce_api_auth(request: Request, call_next):
     """Require JWT auth for all API routes except explicit public endpoints."""
     path = request.scope["path"]
+    # 非 debug 模式下动态隐藏 Swagger/OpenAPI 文档路由，避免暴露内部接口结构。
+    if path in {"/docs", "/redoc", "/openapi.json"} or path.startswith("/docs/"):
+        if not await run_in_threadpool(lambda: get_settings().debug):
+            return JSONResponse({"detail": "Not Found"}, status_code=HTTPStatus.NOT_FOUND)
+        return await call_next(request)
     if request.method == "OPTIONS" or not path.startswith("/api/") or _is_public_api_path(path):
         return await call_next(request)
 

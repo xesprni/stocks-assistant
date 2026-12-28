@@ -5,7 +5,6 @@ import type {
   ChatInput,
   ChatInputRequest,
   ChatMessage,
-  ChatResponse,
   ChatRunSummary,
   ChatSessionDetail,
   ChatSessionListResponse,
@@ -18,7 +17,10 @@ import type {
 export function formatChatTime(iso: string) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  const locale = typeof document !== "undefined" && document.documentElement.lang
+    ? document.documentElement.lang
+    : undefined;
+  return date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 }
 
 export function mapChatMessage(message: ChatSessionMessage): ChatMessage {
@@ -58,18 +60,6 @@ export function mapConversation(session: ChatSessionSummary | ChatSessionDetail)
     inputs: "inputs" in session ? session.inputs : undefined,
     inputQueuePaused: "input_queue_paused" in session ? session.input_queue_paused : undefined,
   };
-}
-
-export function sendChat(message: string, sessionId?: string | null, clearHistory = false, thinkingEnabled = false) {
-  return request<ChatResponse>("/api/v1/agent/chat", {
-    method: "POST",
-    body: JSON.stringify({
-      message,
-      session_id: sessionId ?? undefined,
-      clear_history: clearHistory,
-      thinking_enabled: thinkingEnabled,
-    }),
-  });
 }
 
 export async function fetchChatStream(path: string, init: RequestInit): Promise<Response> {
@@ -178,13 +168,13 @@ export async function createChatSession(title?: string) {
 }
 
 export async function getChatSession(sessionId: string, beforeSeq?: number) {
-  const query = beforeSeq === undefined ? "" : `?before_seq=${beforeSeq}`;
-  const response = await request<ChatSessionDetail>(`/api/v1/agent/sessions/${sessionId}${query}`);
+  const query = beforeSeq === undefined ? "" : `?before_seq=${encodeURIComponent(String(beforeSeq))}`;
+  const response = await request<ChatSessionDetail>(`/api/v1/agent/sessions/${encodeURIComponent(sessionId)}${query}`);
   return mapConversation(response);
 }
 
 export async function updateChatSessionTitle(sessionId: string, title: string) {
-  const response = await request<ChatSessionSummary>(`/api/v1/agent/sessions/${sessionId}`, {
+  const response = await request<ChatSessionSummary>(`/api/v1/agent/sessions/${encodeURIComponent(sessionId)}`, {
     method: "PATCH",
     body: JSON.stringify({ title }),
   });
@@ -192,7 +182,7 @@ export async function updateChatSessionTitle(sessionId: string, title: string) {
 }
 
 export function deleteChatSession(sessionId: string) {
-  return request<{ status: string }>(`/api/v1/agent/sessions/${sessionId}`, {
+  return request<{ status: string }>(`/api/v1/agent/sessions/${encodeURIComponent(sessionId)}`, {
     method: "DELETE",
   });
 }
@@ -204,7 +194,7 @@ export function deleteAllChatSessions() {
 }
 
 export function clearChatSessionMessages(sessionId: string) {
-  return request<{ status: string; deleted: number }>(`/api/v1/agent/sessions/${sessionId}/messages`, {
+  return request<{ status: string; deleted: number }>(`/api/v1/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
     method: "DELETE",
   });
 }

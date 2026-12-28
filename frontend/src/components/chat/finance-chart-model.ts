@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { safeHexColor } from "@/lib/url";
 
 export type FinanceChartMarker = "circle" | "square" | "triangle" | "pentagon";
 
@@ -95,7 +96,7 @@ export function parseFinanceChart(raw: string): FinanceChartPayload | null {
         return {
           symbol,
           name: toText(item.name),
-          color: toText(item.color),
+          color: safeHexColor(toText(item.color)),
           marker: normalizeMarker(item.marker),
           points,
         };
@@ -117,7 +118,7 @@ export function parseFinanceChart(raw: string): FinanceChartPayload | null {
             change: toText(item.change ?? item.changeValue),
             changeRate: toText(item.changeRate ?? item.change_rate),
             previousClose: toText(item.previousClose ?? item.previous_close),
-            color: toText(item.color),
+            color: safeHexColor(toText(item.color)),
             marker: normalizeMarker(item.marker),
           };
         })

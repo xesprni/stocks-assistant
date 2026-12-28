@@ -1,4 +1,3 @@
-import { ChatMarkdown } from "@/components/chat/ChatMarkdown";
 import { ChatSources } from "@/components/chat/ChatSources";
 import { ChatTraceList } from "@/components/chat/ChatTraceList";
 import { CopyButton } from "@/components/chat/CopyButton";
@@ -33,8 +32,12 @@ import {
   X
 } from "lucide-react";
 import type { FormEvent, RefObject } from "react";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+
+const ChatMarkdown = lazy(() =>
+  import("@/components/chat/ChatMarkdown").then((module) => ({ default: module.ChatMarkdown })),
+);
 
 export function ChatPage({
   chatScrollRef,
@@ -225,11 +228,8 @@ export function ChatPage({
   }
 
   function toggleThinkingEnabled() {
-    setThinkingEnabled((current) => {
-      const next = !current;
-      persistChatThinkingEnabled(next);
-      return next;
-    });
+    // 持久化交由 useEffect([thinkingEnabled]) 统一执行，避免状态 updater 产生副作用。
+    setThinkingEnabled((current) => !current);
   }
 
   function handleClearCurrent() {
@@ -685,11 +685,14 @@ const MessageRow = memo(function MessageRow({ message, language, embedded }: {
         ) : null}
         <div className="chat-message-content prose prose-sm dark:prose-invert max-w-none break-words prose-headings:my-2 prose-p:my-1 prose-p:text-inherit prose-pre:my-2 prose-pre:rounded-md prose-code:text-primary prose-strong:text-inherit prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5 prose-li:text-inherit prose-table:my-2">
           {assistant ? (
-            <ChatMarkdown
-              content={showStatus && message.content === message.status ? "" : message.content}
-              images={message.renderedImages}
-              language={language}
-            />
+            <Suspense fallback={<p className="whitespace-pre-wrap">{showStatus && message.content === message.status ? "" : message.content}</p>}>
+              <ChatMarkdown
+                content={showStatus && message.content === message.status ? "" : message.content}
+                images={message.renderedImages}
+                language={language}
+                pending={Boolean(message.pending)}
+              />
+            </Suspense>
           ) : (
             <p className="whitespace-pre-wrap">{message.content}</p>
           )}

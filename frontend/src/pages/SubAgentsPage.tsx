@@ -196,6 +196,29 @@ export function SubAgentsPage({
     return "";
   }
 
+  async function handleSaveGlobalSettings() {
+    if (!config) return;
+    setIsSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      const next = await saveConfig({
+        multi_agent_enabled: enabled,
+        multi_agent_max_parallel_agents: Number(maxParallel),
+        multi_agent_max_tasks_per_batch: Number(maxTasksPerBatch),
+        multi_agent_task_timeout_seconds: Number(taskTimeoutSeconds),
+        multi_agent_default_max_steps: Number(defaultMaxSteps),
+        multi_agent_max_depth: Number(maxDepth),
+      });
+      onSaved(next);
+      setMessage(copy.savedMessage);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : copy.saveFailed);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   async function handleSaveRole() {
     if (!config) return;
     const validation = validateForm();
@@ -322,6 +345,10 @@ export function SubAgentsPage({
                     <Input min={0} max={1} type="number" value={maxDepth} onChange={(e) => setMaxDepth(Number(e.target.value))} />
                   </Field>
                 </div>
+                <Button size="sm" type="button" variant="outline" disabled={isSaving} onClick={() => void handleSaveGlobalSettings()}>
+                  {isSaving ? <Loader2 className="animate-spin" /> : <Save />}
+                  {common.save}
+                </Button>
               </div>
 
               <div className="flex items-center justify-between gap-2">

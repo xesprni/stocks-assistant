@@ -13,6 +13,7 @@ import logging
 import threading
 import time as _time
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -23,6 +24,9 @@ from app.constants.memory import (
     DREAM_USER_PROMPT as DREAM_USER_PROMPT,
 )
 from app.constants.memory import (
+    MAX_FLUSHED_HASH_CACHE,
+)
+from app.constants.memory import (
     SUMMARIZE_SYSTEM_PROMPT as SUMMARIZE_SYSTEM_PROMPT,
 )
 from app.constants.memory import (
@@ -31,6 +35,16 @@ from app.constants.memory import (
 from app.schemas.memory import MemorySummaryStatus
 
 logger = logging.getLogger("stocks-assistant.memory")
+
+_memory_flush_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="memory-flush")
+
+
+def shutdown_memory_flush_pool() -> None:
+    """应用关闭时等待在途记忆摘要落盘并重置线程池。"""
+    global _memory_flush_pool
+    pool = _memory_flush_pool
+    pool.shutdown(wait=True, cancel_futures=False)
+    _memory_flush_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="memory-flush")
 
 
 class MemoryFlushManager:
@@ -53,10 +67,12 @@ class MemoryFlushManager:
         self.memory_dir.mkdir(parents=True, exist_ok=True)
 
         self.last_flush_timestamp: datetime | None = None
-        self._trim_flushed_hashes: set = set()
+        self._trim_flushed_hashes: dict[str, None] = {}
+        self._flush_hash_lock = threading.Lock()
         self._last_flushed_content_hash: str = ""
         self._last_dream_input_hash: str = ""
         self._last_flush_thread: threading.Thread | None = None
+        self._last_flush_future: Future[None] | None = None
 
     def get_today_memory_file(
         self, user_id: str | None = None, ensure_exists: bool = False
@@ -101,30 +117,36 @@ class MemoryFlushManager:
     ) -> bool:
         try:
             deduped = []
-            for m in messages:
-                text = _extract_text_from_content(m.get("content", ""))
-                if not text or not text.strip():
-                    continue
-                h = hashlib.md5(text.encode("utf-8")).hexdigest()
-                if h not in self._trim_flushed_hashes:
-                    self._trim_flushed_hashes.add(h)
-                    deduped.append(m)
+            with self._flush_hash_lock:
+                for m in messages:
+                    text = _extract_text_from_content(m.get("content", ""))
+                    if not text or not text.strip():
+                        continue
+                    h = hashlib.md5(text.encode("utf-8")).hexdigest()
+                    if h not in self._trim_flushed_hashes:
+                        if len(self._trim_flushed_hashes) >= MAX_FLUSHED_HASH_CACHE:
+                            self._trim_flushed_hashes.pop(next(iter(self._trim_flushed_hashes)))
+                        self._trim_flushed_hashes[h] = None
+                        deduped.append(m)
             if not deduped:
                 return False
 
             import copy
 
             snapshot = copy.deepcopy(deduped)
-            thread = threading.Thread(
-                target=self._flush_worker,
-                args=(snapshot, user_id, reason, max_messages, context_summary_callback),
-                daemon=True,
+            # 复用共享有界线程池，避免高频上下文裁剪无限创建线程。
+            future = _memory_flush_pool.submit(
+                self._flush_worker,
+                snapshot,
+                user_id,
+                reason,
+                max_messages,
+                context_summary_callback,
             )
-            thread.start()
             logger.info(
                 "[MemoryFlush] Async flush dispatched (reason=%s, msgs=%s)", reason, len(snapshot)
             )
-            self._last_flush_thread = thread
+            self._last_flush_future = future
             return True
         except Exception as e:
             logger.warning("[MemoryFlush] Failed to dispatch flush (reason=%s): %s", reason, e)
@@ -387,37 +409,15 @@ def _parse_dream_output(raw: str) -> tuple:
 
 
 def _extract_response_text(response) -> str:
-    if not response:
-        return ""
-    if isinstance(response, dict):
-        if response.get("error"):
-            raise RuntimeError(response.get("message", "LLM call failed"))
-        content = response.get("content")
-        if isinstance(content, list):
-            for block in content:
-                if isinstance(block, dict) and block.get("type") == "text":
-                    return block.get("text", "")
-        choices = response.get("choices", [])
-        if choices:
-            return choices[0].get("message", {}).get("content", "")
-        return ""
-    if hasattr(response, "choices") and response.choices:
-        return response.choices[0].message.content or ""
-    return ""
+    from app.core.llm.message_codec import extract_response_text
+
+    return extract_response_text(response, raise_on_error=True)
 
 
 def _extract_text_from_content(content) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts = []
-        for block in content:
-            if isinstance(block, dict) and block.get("type") == "text":
-                parts.append(block.get("text", ""))
-            elif isinstance(block, str):
-                parts.append(block)
-        return "\n".join(parts)
-    return ""
+    from app.core.llm.message_codec import extract_text_from_content
+
+    return extract_text_from_content(content)
 
 
 def _format_conversation_for_summary(messages: list[dict], max_messages: int = 0) -> str:

@@ -34,15 +34,6 @@ def setup_logging(debug: bool = False) -> logging.Logger:
     return logger
 
 
-def get_logger(name: str = "") -> logging.Logger:
-    """获取子模块 logger
-
-    Args:
-        name: 子模块名称，如 ".agent" -> "stocks-assistant.agent"
-    """
-    return logging.getLogger(f"stocks-assistant{name}")
-
-
 class OAuthAccessFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args

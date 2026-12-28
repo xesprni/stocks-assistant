@@ -3,15 +3,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { clearChatSessionMessages, createChatSession, deleteAllChatSessions, deleteChatSession, getChatSession, listChatSessions, updateChatSessionTitle } from "@/lib/api";
 import { mergeChatInputs, upsertChatInput } from "@/lib/chat-inputs";
 import { reconcileConversationClear } from "@/lib/conversation-reconciliation";
+import { readStoredText, removeStoredValue, writeStoredValue } from "@/lib/local-storage";
+import { getMessages, type AppLanguage } from "@/i18n";
 import type { ChatInput, ChatMessage, ChatRunSummary, Conversation } from "@/types/app";
 
 const ACTIVE_SESSION_KEY = "stocks-assistant-active-session";
 const MAX_CONVERSATIONS = 50;
 export const CHAT_AUTO_SCROLL_THRESHOLD = 96;
 
-function titleFromMessage(message?: ChatMessage): string {
+function titleFromMessage(message?: ChatMessage, language: AppLanguage = "zh"): string {
   const title = message?.content.trim().replace(/\s+/g, " ") ?? "";
-  if (!title) return "新对话";
+  if (!title) return getMessages(language).ui.common.newChat;
   return title.slice(0, 30) + (title.length > 30 ? "..." : "");
 }
 
@@ -20,12 +22,12 @@ function isEmptyConversation(conversation: Conversation | null | undefined): boo
   return conversation.messages.length === 0 && !conversation.lastMessage && (conversation.messageCount ?? 0) === 0;
 }
 
-export function useConversations(visible = true) {
+export function useConversations(visible = true, language: AppLanguage = "zh") {
   const initialized = useRef(false);
   const [earlierError, setEarlierError] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem(ACTIVE_SESSION_KEY));
+  const [activeId, setActiveId] = useState<string | null>(() => readStoredText(ACTIVE_SESSION_KEY, "") || null);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreatingConversation, setIsCreatingConversation] = useState(false);
   const [loadingConversationId, setLoadingConversationId] = useState<string | null>(null);
@@ -61,9 +63,9 @@ export function useConversations(visible = true) {
     setActiveId(id);
     activeIdRef.current = id;
     if (id) {
-      localStorage.setItem(ACTIVE_SESSION_KEY, id);
+      writeStoredValue(ACTIVE_SESSION_KEY, id);
     } else {
-      localStorage.removeItem(ACTIVE_SESSION_KEY);
+      removeStoredValue(ACTIVE_SESSION_KEY);
     }
   }
 
@@ -183,7 +185,7 @@ export function useConversations(visible = true) {
       return "";
     }
 
-    const title = titleFromMessage(firstMessage);
+    const title = titleFromMessage(firstMessage, language);
     setIsCreatingConversation(true);
     try {
       const conv = await createChatSession(title);

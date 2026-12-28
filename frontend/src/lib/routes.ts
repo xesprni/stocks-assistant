@@ -1,6 +1,5 @@
 import type { MouseEvent } from "react";
-import type { ConfigTab } from "@/pages/ConfigPage";
-import type { Page } from "@/types/ui";
+import type { ConfigTab, Page } from "@/types/ui";
 
 export const DEFAULT_PAGE_PERMISSION: Partial<Record<Page, string>> = {
   overview: "config:read",

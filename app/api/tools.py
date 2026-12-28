@@ -62,24 +62,39 @@ def list_tools(
     current_user: CurrentUser = Depends(require_permissions(Permission.TOOLS_READ)),
 ) -> ToolListResponse:
     settings = get_effective_settings(current_user.id)
-    mgr = _tool_manager_for_user(current_user, settings)
-    tools = mgr.get_all_tools()
-    if settings.mcp_servers:
-        tools.extend(get_mcp_manager_for_user(current_user.id).get_tools())
-    return ToolListResponse(
-        tools=[
-            ToolInfo(
-                name=t.name,
-                description=t.description,
-                parameters=t.params,
-                source="mcp" if t.name.startswith("mcp_") else "builtin",
-                server_name=getattr(t, "server_name", None) or mcp_server_name_from_tool(t.name),
-                enabled=is_tool_allowed_for_agent(t.name, settings),
-            )
-            for t in tools
-        ],
-        total=len(tools),
+    # 仅列举工具元数据，直接读取类属性 schema，不冷启动 MemoryManager 也不实例化全部内置工具。
+    manager = ToolManager(user_id=current_user.id)
+    manager.load_builtin_tools(
+        memory_manager=None,
+        user_id=current_user.id,
+        settings=settings,
+        include_memory_tools=settings.memory_enabled,
     )
+    items = [
+        ToolInfo(
+            name=name,
+            description=meta["description"],
+            parameters=meta["parameters"].get("parameters", {}),
+            source="builtin",
+            server_name=None,
+            enabled=is_tool_allowed_for_agent(name, settings),
+        )
+        for name, meta in manager.list_tools().items()
+    ]
+    if settings.mcp_servers:
+        for tool in get_mcp_manager_for_user(current_user.id).get_tools():
+            items.append(
+                ToolInfo(
+                    name=tool.name,
+                    description=tool.description,
+                    parameters=tool.params,
+                    source="mcp",
+                    server_name=getattr(tool, "server_name", None)
+                    or mcp_server_name_from_tool(tool.name),
+                    enabled=is_tool_allowed_for_agent(tool.name, settings),
+                )
+            )
+    return ToolListResponse(tools=items, total=len(items))
 
 
 @router.post("/{name}/execute", response_model=ToolExecuteResponse)

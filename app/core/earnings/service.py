@@ -1,6 +1,11 @@
 """组合共享长桥连接、市场服务和纯计算，保留每个数据板块的缺失状态。"""
 
+from __future__ import annotations
+
 import logging
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from statistics import median
@@ -16,8 +21,11 @@ from app.constants.earnings import (
     RADAR_CALENDAR_FAILURE_LIMIT,
     RADAR_EVENT_DATE_PATTERN,
     RADAR_EXPIRY_PROBES,
+    RADAR_HISTORY_CACHE_MAX_ENTRIES,
+    RADAR_HISTORY_CACHE_TTL_SECONDS,
     RADAR_HISTORY_DAYS,
     RADAR_HISTORY_SAMPLES,
+    RADAR_MAX_CONCURRENT_SYMBOLS,
     RADAR_MISSING_VALUES,
     RADAR_OPTION_PERMISSION_DENIED_CODE,
     RADAR_OPTION_TRANSIENT_ERROR_CODES,
@@ -42,7 +50,9 @@ from app.core.market.errors import (
 from app.core.market.longbridge_context import (
     content_language,
     create_http_client,
+    credential_signature,
     get_cached_context,
+    longbridge_quote_limiter,
 )
 from app.core.market.service import MarketService
 from app.schemas.earnings import (
@@ -99,6 +109,33 @@ def _stale(timestamp: str | None, now: datetime) -> bool:
 class EarningsRadarService:
     def __init__(self, market_service: MarketService):
         self.market = market_service
+        self._cache_lock = threading.Lock()
+        # 历史财报日历与历史日线（< today）属于已结算数据，按凭据/语言/日期窗口缓存避免重复分页。
+        self._history_calendar_cache: dict[
+            tuple[str, str, tuple[str, ...], date, date],
+            tuple[float, dict[str, list[EarningsEvent]], dict[str, str]],
+        ] = {}
+        self._history_bars_cache: dict[
+            tuple[str, str, date, date],
+            tuple[float, list[DailyClose]],
+        ] = {}
+
+    def _put_bounded(self, cache: dict, key: Any, value: Any) -> None:
+        if key not in cache and len(cache) >= RADAR_HISTORY_CACHE_MAX_ENTRIES:
+            cache.pop(next(iter(cache)))
+        cache[key] = value
+
+    def _batch_quotes(self, symbols: list[str], settings: Any) -> dict[str, Any]:
+        """单次批量拉取全部扫描标的实时报价，替代每标的单独调用一次 QuoteContext。"""
+        if not symbols:
+            return {}
+        try:
+            with longbridge_quote_limiter():
+                response = self.market.get_realtime_quotes(list(symbols), settings=settings)
+            return {q.symbol: q for q in response.quotes}
+        except Exception as exc:
+            raise_if_token_expired(exc)
+            return {}
 
     def scan(self, request: EarningsRadarRequest, settings: Any = None) -> EarningsRadarResponse:
         now = datetime.now(UTC)
@@ -107,9 +144,11 @@ class EarningsRadarService:
         end = today + timedelta(days=request.days_ahead)
         # 凭据与内容语言隔离沿用共享 Context；不创建第二条行情长连接。
         try:
+            lang = content_language(settings)
+            cred_sig = credential_signature(settings)
             calendar = EarningsCalendarClient(
                 lambda: create_http_client(settings=settings),
-                content_language(settings),
+                lang,
                 request.symbols,
             )
             quote = get_cached_context("QuoteContext", settings=settings)
@@ -117,10 +156,19 @@ class EarningsRadarService:
             raise_if_token_expired(exc)
             raise LongbridgeUnavailableError("Longbridge connection unavailable") from exc
         events, names, calendar_issues = self._calendar(
-            calendar, request.symbols, start, end, today
+            calendar,
+            request.symbols,
+            start,
+            end,
+            today,
+            cache_scope=(cred_sig, lang),
+            history_cache=self._history_calendar_cache,
+            cache_lock=self._cache_lock,
         )
-        items = [
-            self._analyze(
+        prefetched_quotes = self._batch_quotes(request.symbols, settings)
+
+        def run_one(symbol: str) -> EarningsRadarItem:
+            return self._analyze(
                 symbol,
                 names.get(symbol, ""),
                 events[symbol],
@@ -130,9 +178,19 @@ class EarningsRadarService:
                 start,
                 end,
                 settings,
+                prefetched_quote=prefetched_quotes.get(symbol),
+                use_prefetched_quote=True,
+                cred_sig=cred_sig,
             )
-            for symbol in request.symbols
-        ]
+
+        if len(request.symbols) <= 1:
+            items = [run_one(symbol) for symbol in request.symbols]
+        else:
+            workers = min(RADAR_MAX_CONCURRENT_SYMBOLS, len(request.symbols))
+            with ThreadPoolExecutor(
+                max_workers=workers, thread_name_prefix="earnings-radar"
+            ) as pool:
+                items = list(pool.map(run_one, request.symbols))
         # 全部板块失败时不能以“成功扫描”的空卡片掩盖连接或行情权限问题。
         if all(item.status == "unavailable" for item in items):
             raise LongbridgeUnavailableError("No earnings radar data available")
@@ -151,10 +209,19 @@ class EarningsRadarService:
         start: date,
         end: date,
         today: date,
+        *,
+        cache_scope: tuple[str, str] | None = None,
+        history_cache: dict[
+            tuple[str, str, tuple[str, ...], date, date],
+            tuple[float, dict[str, list[EarningsEvent]], dict[str, str]],
+        ]
+        | None = None,
+        cache_lock: threading.Lock | None = None,
     ) -> tuple[dict[str, list[EarningsEvent]], dict[str, str], list[str]]:
         events: dict[str, list[EarningsEvent]] = {symbol: [] for symbol in symbols}
         names: dict[str, str] = {}
         issues: list[str] = []
+        symbol_key = tuple(sorted(symbols))
         # 先取未来，再从最近历史回溯；两个窗口分别熔断，旧日历不可用不影响未来财报。
         windows = [
             (max(start, today), end, "upcoming_calendar_unavailable"),
@@ -173,12 +240,37 @@ class EarningsRadarService:
                     0, (window_end - window_start).days + 1, RADAR_CALENDAR_CHUNK_DAYS
                 )
             ]
-            if window_end < today:
+            is_historical_window = window_end < today
+            if is_historical_window:
                 ranges.reverse()
             consecutive_failures = 0
             # 标的分批过滤后共用每段分页；仍读取完整游标，不能只取第一页。
             for cursor, chunk_end in ranges:
+                seg_key = (
+                    (cache_scope[0], cache_scope[1], symbol_key, cursor, chunk_end)
+                    if is_historical_window and cache_scope and history_cache is not None
+                    else None
+                )
+                if seg_key is not None and history_cache is not None and cache_lock is not None:
+                    now_mono = time.monotonic()
+                    with cache_lock:
+                        cached_seg = history_cache.get(seg_key)
+                    if cached_seg is not None and cached_seg[0] > now_mono:
+                        _, seg_events, seg_names = cached_seg
+                        names.update(seg_names)
+                        for sym, ev_list in seg_events.items():
+                            for ev in ev_list:
+                                if not any(
+                                    (e.date, e.period) == (ev.date, ev.period) for e in events[sym]
+                                ):
+                                    events[sym].append(ev)
+                        consecutive_failures = 0
+                        continue
                 try:
+                    seg_events_collected: dict[str, list[EarningsEvent]] = {
+                        symbol: [] for symbol in symbols
+                    }
+                    seg_names_collected: dict[str, str] = {}
                     for response in ctx.pages(cursor, chunk_end):
                         for group in response.groups:
                             for info in group.infos:
@@ -190,6 +282,7 @@ class EarningsRadarService:
                                     continue
                                 values = {item.value_type: item.value for item in info.data_kv}
                                 names[symbol] = info.counter_name
+                                seg_names_collected[symbol] = info.counter_name
                                 # SDK 提供独立披露时段字段；日期标签为空时仍可识别盘前/盘后。
                                 timing = _timing(info.financial_market_time)
                                 if timing == "unknown":
@@ -211,6 +304,23 @@ class EarningsRadarService:
                                     for e in events[symbol]
                                 ):
                                     events[symbol].append(event)
+                                if not any(
+                                    (e.date, e.period) == (event.date, event.period)
+                                    for e in seg_events_collected[symbol]
+                                ):
+                                    seg_events_collected[symbol].append(event)
+                    if seg_key is not None and history_cache is not None and cache_lock is not None:
+                        with cache_lock:
+                            if (
+                                seg_key not in history_cache
+                                and len(history_cache) >= RADAR_HISTORY_CACHE_MAX_ENTRIES
+                            ):
+                                history_cache.pop(next(iter(history_cache)))
+                            history_cache[seg_key] = (
+                                time.monotonic() + RADAR_HISTORY_CACHE_TTL_SECONDS,
+                                seg_events_collected,
+                                seg_names_collected,
+                            )
                     consecutive_failures = 0
                 except Exception as exc:
                     raise_if_token_expired(exc)
@@ -238,6 +348,10 @@ class EarningsRadarService:
         start: date,
         end: date,
         settings: Any,
+        *,
+        prefetched_quote: Any = None,
+        use_prefetched_quote: bool = False,
+        cred_sig: str | None = None,
     ) -> EarningsRadarItem:
         today = now.astimezone(ZoneInfo(RADAR_TIMEZONE)).date()
         item = EarningsRadarItem(symbol=symbol, name=name, issues=list(calendar_issues))
@@ -255,8 +369,12 @@ class EarningsRadarService:
         # 日线失败也要保留日历记录，明确区分“没有事件”与“无法计算反应”。
         item.history_events = earnings_history([], past)
         try:
-            quotes = self.market.get_realtime_quotes([symbol], settings=settings).quotes
-            current = next((q for q in quotes if q.symbol == symbol), None)
+            if use_prefetched_quote:
+                current = prefetched_quote
+            else:
+                with longbridge_quote_limiter():
+                    quotes = self.market.get_realtime_quotes([symbol], settings=settings).quotes
+                current = next((q for q in quotes if q.symbol == symbol), None)
             if current is not None and positive_decimal(current.last_done) is not None:
                 item.spot = current.last_done
                 item.spot_timestamp = (
@@ -272,22 +390,44 @@ class EarningsRadarService:
             raise_if_token_expired(exc)
             item.issues.append("quote_unavailable")
         try:
-            response = self.market.get_history_candlesticks(
-                symbol,
-                start=start.isoformat(),
-                end=(today - timedelta(days=1)).isoformat(),
-                adjust_type="forward",
-                trade_sessions="intraday",
-                settings=settings,
-            )
-            bars = []
-            for bar in response.bars:
-                close = positive_decimal(bar.close)
-                if bar.timestamp is None or close is None:
-                    continue
-                bar_date = datetime.fromtimestamp(bar.timestamp, ZoneInfo(RADAR_TIMEZONE)).date()
-                if start <= bar_date < today:
-                    bars.append(DailyClose(bar_date, close))
+            history_end = today - timedelta(days=1)
+            bars_key = (cred_sig, symbol, start, history_end) if cred_sig is not None else None
+            cached_bars: list[DailyClose] | None = None
+            if bars_key is not None:
+                now_mono = time.monotonic()
+                with self._cache_lock:
+                    entry = self._history_bars_cache.get(bars_key)
+                if entry is not None and entry[0] > now_mono:
+                    cached_bars = entry[1]
+            if cached_bars is not None:
+                bars = cached_bars
+            else:
+                with longbridge_quote_limiter():
+                    response = self.market.get_history_candlesticks(
+                        symbol,
+                        start=start.isoformat(),
+                        end=history_end.isoformat(),
+                        adjust_type="forward",
+                        trade_sessions="intraday",
+                        settings=settings,
+                    )
+                bars = []
+                for bar in response.bars:
+                    close = positive_decimal(bar.close)
+                    if bar.timestamp is None or close is None:
+                        continue
+                    bar_date = datetime.fromtimestamp(
+                        bar.timestamp, ZoneInfo(RADAR_TIMEZONE)
+                    ).date()
+                    if start <= bar_date < today:
+                        bars.append(DailyClose(bar_date, close))
+                if bars_key is not None and bars:
+                    with self._cache_lock:
+                        self._put_bounded(
+                            self._history_bars_cache,
+                            bars_key,
+                            (time.monotonic() + RADAR_HISTORY_CACHE_TTL_SECONDS, bars),
+                        )
             item.history_events = earnings_history(bars, past)
             item.history = [entry.move for entry in item.history_events if entry.move is not None]
             item.sample_count = len(item.history)
@@ -305,9 +445,10 @@ class EarningsRadarService:
             item.issues.append("hv_unavailable")
         spot = positive_decimal(item.spot)
         if item.next_event and spot is not None:
-            options = self._options(
-                quote, symbol, spot, item.next_event.date, today, settings=settings
-            )
+            with longbridge_quote_limiter():
+                options = self._options(
+                    quote, symbol, spot, item.next_event.date, today, settings=settings
+                )
             item.option = options.pricing
             item.option_diagnostics = options.diagnostics
             if item.option is None:

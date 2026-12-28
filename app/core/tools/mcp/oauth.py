@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import AnyUrl
 
+from app.core.public_http import validate_oauth_authorize_url, validate_outbound_url
 from app.core.tools.mcp.config import (
     LEGACY_SSE_TRANSPORT,
     STANDARD_HTTP_TRANSPORT,
@@ -255,21 +256,22 @@ class MCPOAuthMixin:
         timeout = float(auth.get("timeout") or config.get("oauth_timeout") or 300)
 
         async def redirect_handler(authorization_url: str) -> None:
-            """收到授权 URL 后更新内部状态并解除 authorization_ready 封锁。"""
+            """收到授权 URL 后校验协议并更新内部状态，再解除 authorization_ready 封锁。"""
+            safe_url = validate_oauth_authorize_url(authorization_url)
             callback_future = self._oauth_callback_futures.get(server_name)
             if not callback_future or callback_future.done():
                 self._oauth_callback_futures[server_name] = (
                     asyncio.get_running_loop().create_future()
                 )
             with self._lock:
-                self._oauth_authorization_urls[server_name] = authorization_url
+                self._oauth_authorization_urls[server_name] = safe_url
                 self._states[server_name] = "auth_required"
                 self._errors[server_name] = (
                     "OAuth authorization required. Open the login URL to continue."
                 )
             authorization_ready = self._oauth_authorization_ready.get(server_name)
             if authorization_ready and not authorization_ready.done():
-                authorization_ready.set_result(authorization_url)
+                authorization_ready.set_result(safe_url)
             if not ready.done():
                 ready.set_result(None)
 
@@ -325,6 +327,7 @@ class MCPOAuthMixin:
         client_secret = auth.get("client_secret")
         if not isinstance(token_url, str) or not token_url:
             raise ValueError("OAuth client credentials auth requires token_url")
+        validate_outbound_url(token_url, allow_local=True, resolve_dns=False)
         if not isinstance(client_id, str) or not client_id:
             raise ValueError("OAuth client credentials auth requires client_id")
         if client_secret is not None and not isinstance(client_secret, str):
@@ -360,9 +363,7 @@ class MCPOAuthMixin:
                 auth=request_auth if request_auth is not None else httpx.USE_CLIENT_DEFAULT,
             )
         if response.status_code >= 400:
-            raise RuntimeError(
-                f"OAuth token request failed with HTTP {response.status_code}: {response.text[:200]}"
-            )
+            raise RuntimeError(f"OAuth token request failed with HTTP {response.status_code}")
         payload = response.json()
         token = payload.get("access_token")
         if not isinstance(token, str) or not token:

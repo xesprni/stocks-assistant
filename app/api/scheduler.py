@@ -15,6 +15,7 @@ from app.constants.common import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from app.constants.security import Permission
 from app.core.security import CurrentUser, require_permissions
 from app.core.tools.scheduler.helpers import (
+    calculate_next_run,
     notification_metadata,
     parse_schedule_expression,
     run_to_response,
@@ -86,7 +87,7 @@ def create_task(
         "run_count": 0,
         "metadata": metadata,
     }
-    next_run = service._calculate_next(task, datetime.now())
+    next_run = calculate_next_run(task, datetime.now())
     if next_run:
         task["next_run_at"] = next_run.isoformat()
 
@@ -152,7 +153,7 @@ def update_task(
 
     if "schedule" in updates or "enabled" in updates:
         next_task = {**task, **updates}
-        next_run = service._calculate_next(next_task, datetime.now())
+        next_run = calculate_next_run(next_task, datetime.now())
         updates["next_run_at"] = next_run.isoformat() if next_run else None
 
     try:

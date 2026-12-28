@@ -83,9 +83,11 @@ class GetSecurityNewsTool(BaseTool):
         limit = min(max(int(params.get("limit") or 20), 1), 50)
         try:
             if self.service is None:
-                from app.deps import get_news_service
+                from app.core.tools.service_provider import resolve_tool_service
 
-                self.service = get_news_service()
+                self.service = resolve_tool_service("news")
+            if self.service is None:
+                return ToolResult.fail("Error: News service is not available")
             payload = to_payload(
                 self.service.get_security_news(symbol, limit=limit, settings=self.settings)
             )
@@ -133,9 +135,11 @@ class GetSecurityInsightsTool(BaseTool):
             return ToolResult.fail("Error: symbol is required")
         try:
             if self.service is None:
-                from app.deps import get_fundamental_service
+                from app.core.tools.service_provider import resolve_tool_service
 
-                self.service = get_fundamental_service()
+                self.service = resolve_tool_service("fundamental")
+            if self.service is None:
+                return ToolResult.fail("Error: Fundamental service is not available")
             payload = to_payload(self.service.get_security_insights(symbol, settings=self.settings))
             evidence = _linked_record_evidence(
                 payload, symbol=symbol, source_type="company_profile"

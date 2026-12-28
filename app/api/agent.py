@@ -4,6 +4,7 @@
 Agent 实例仍按请求创建，对话历史由后端 session store 持久化。
 """
 
+import asyncio
 import json
 import logging
 import threading
@@ -48,6 +49,14 @@ logger = logging.getLogger("stocks-assistant.agent.api")
 # 队列满时直接跳过（记忆整理是尽力而为的后台任务）。
 _memory_curator_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="memory-curator")
 _memory_curator_slots = threading.BoundedSemaphore(13)  # 3 个执行中 + 10 个待执行
+
+
+def shutdown_memory_curator_pool() -> None:
+    """应用退出时回收记忆自动整理线程池。"""
+    global _memory_curator_pool
+    pool = _memory_curator_pool
+    pool.shutdown(wait=True, cancel_futures=True)
+    _memory_curator_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="memory-curator")
 
 
 def _schedule_memory_curate(
@@ -152,7 +161,8 @@ def _assert_session_owner(
     session: StoredChatSession | ChatSessionDetail, user: CurrentUser
 ) -> None:
     owner = session.user_id
-    if owner and owner != user.id and not user.is_admin:
+    # 无主旧会话仅允许管理员访问，避免普通用户枚举或读取遗留会话数据。
+    if not user.is_admin and (not owner or owner != user.id):
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Session not found")
 
 
@@ -305,8 +315,10 @@ def _complete_exchange(
     rendered_images: list[dict] | None = None,
     applied_inputs: list[dict] | None = None,
     on_persisted: Callable[[], None] | None = None,
-) -> str:
-    """落库成功后完成追踪和记忆整理，终止事件由传输层随后发送。"""
+    *,
+    defer_post_work: bool = False,
+) -> tuple[str, str]:
+    """落库成功后完成追踪和记忆整理；流式结束路径可延迟锁外执行追踪收尾。"""
     user_message_id, message_id = _persist_exchange(
         session_id,
         request.message,
@@ -318,6 +330,29 @@ def _complete_exchange(
     )
     if on_persisted:
         on_persisted()
+    if not defer_post_work:
+        _finalize_exchange_side_effects(
+            request=request,
+            session_id=session_id,
+            response=response,
+            recorder=recorder,
+            user_message_id=user_message_id,
+            message_id=message_id,
+            applied_inputs=applied_inputs,
+        )
+    return user_message_id, message_id
+
+
+def _finalize_exchange_side_effects(
+    *,
+    request: ChatRequest,
+    session_id: str,
+    response: str,
+    recorder,
+    user_message_id: str,
+    message_id: str,
+    applied_inputs: list[dict] | None = None,
+) -> None:
     _finish_trace(
         recorder,
         status="done",
@@ -335,17 +370,16 @@ def _complete_exchange(
         assistant_message_id=message_id,
         user_id=request.user_id,
     )
-    return message_id
 
 
 @router.post("/chat", response_model=ChatResponse)
-def chat(
+async def chat(
     request: ChatRequest,
     current_user: CurrentUser = Depends(require_permissions(Permission.CHAT_WRITE)),
 ) -> ChatResponse:
-    # 同步与 SSE 共用运行槽位；请求线程等待结果，其他请求仍可排队、补充或停止。
-    run = _start_chat_run(request, current_user)
-    result = run.wait_result()
+    # 同步与 SSE 共用运行槽位；通过 asyncio.Event 非阻塞等待结果，不占满全局线程池。
+    run = await asyncio.to_thread(_start_chat_run, request, current_user)
+    result = await run.wait_result_async()
     if run.status != "done":
         raise HTTPException(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
@@ -412,11 +446,12 @@ def _run_stream_chat(
             cancel_event=run.cancel_event,
             thinking_enabled=request.thinking_enabled,
         )
-        # 会话快照与完成状态原子切换，刷新不会漏掉刚落库的最终回复。
+        # 会话快照与完成状态原子切换；追踪收尾与记忆整理移出全局锁，并在发布终止事件前完成落库。
+        applied_inputs = run.input_channel.applied if run.input_channel else []
         with chat_runs.lock:
             if run.cancel_event.is_set():
                 raise AgentCancelledError("Agent run cancelled")
-            message_id = _complete_exchange(
+            user_message_id, message_id = _complete_exchange(
                 request,
                 run.session_id,
                 response,
@@ -424,9 +459,20 @@ def _run_stream_chat(
                 history_messages,
                 recorder,
                 getattr(agent, "last_rendered_images", []),
-                run.input_channel.applied if run.input_channel else [],
+                applied_inputs,
                 lambda: service.finish_run(run, success=True),
+                defer_post_work=True,
             )
+        _finalize_exchange_side_effects(
+            request=request,
+            session_id=run.session_id,
+            response=response,
+            recorder=recorder,
+            user_message_id=user_message_id,
+            message_id=message_id,
+            applied_inputs=applied_inputs,
+        )
+        with chat_runs.lock:
             run.publish(
                 {
                     "type": "agent_end",
@@ -450,7 +496,8 @@ def _run_stream_chat(
         cancelled = _is_agent_cancelled(exc)
         with chat_runs.lock:
             service.finish_run(run, success=False, error=str(exc))
-            _finish_trace(recorder, status="cancelled" if cancelled else "error", error=str(exc))
+        _finish_trace(recorder, status="cancelled" if cancelled else "error", error=str(exc))
+        with chat_runs.lock:
             run.publish(
                 {
                     "type": "agent_stopped" if cancelled else "error",

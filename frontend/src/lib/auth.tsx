@@ -226,6 +226,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(await getMe());
     },
     async logout() {
+      // 显式登出时清理共享设备上的 Web Push 订阅，避免其他使用者收到原账号股价提醒。
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        try {
+          const registration = await navigator.serviceWorker.getRegistration();
+          const subscription = await registration?.pushManager?.getSubscription();
+          if (subscription) {
+            await subscription.unsubscribe().catch(() => {});
+          }
+        } catch {
+          // 浏览器不支持或未启用 Push 时忽略。
+        }
+      }
       const pending = apiLogout();
       setReauthRequired(false);
       setReauthMessage("");

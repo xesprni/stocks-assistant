@@ -219,7 +219,7 @@ with sqlite3.connect(source_path) as source:
         source.backup(backup)
 PY
   chown "$APP_USER:$APP_USER" "$DB_BACKUP_PATH"
-  chmod 640 "$DB_BACKUP_PATH"
+  chmod 600 "$DB_BACKUP_PATH"
 }
 
 update_source() {
@@ -234,7 +234,8 @@ update_source() {
     return
   fi
 
-  dirty="$(git -C "$APP_DIR" status --short | grep -vE '^[ MADRCU?!]{2} scripts/update_vps\.sh$' || true)"
+  # 任何本地未提交修改（含更新脚本本身）都必须显式报错或由管理员传 FORCE=1 重置。
+  dirty="$(git -C "$APP_DIR" status --short || true)"
   if [[ -n "$dirty" && "$FORCE" != "1" ]]; then
     printf '%s\n' "$dirty"
     die "$APP_DIR has local changes. Commit/remove them or rerun with FORCE=1 to reset to origin/$REPO_REF."
@@ -264,7 +265,10 @@ build_frontend() {
 
 fix_permissions() {
   log "Fixing file ownership"
-  chown -R "$APP_USER:$APP_USER" "$APP_DIR" "$DATA_DIR"
+  # 保持应用目录归 root 只读拥有，防止低权服务用户篡改代码或更新脚本提权。
+  chown -R root:root "$APP_DIR"
+  chmod -R a+rX,go-w "$APP_DIR"
+  chown -R "$APP_USER:$APP_USER" "$DATA_DIR"
   chmod 750 "$DATA_DIR"
 }
 

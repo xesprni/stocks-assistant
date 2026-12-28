@@ -46,8 +46,8 @@ from app.constants.longbridge import (
 )
 from app.constants.security import Permission
 from app.core.app_store import AppStore, get_app_store
+from app.core.market.errors import LongbridgeUnavailableError
 from app.core.security import CurrentUser, to_current_user
-from app.core.watchlist.service import LongbridgeUnavailableError
 from app.schemas.longbridge_oauth import (
     LongbridgeOAuthCallback,
     LongbridgeOAuthStatus,
@@ -603,6 +603,25 @@ class LongbridgeOAuthService:
         _refresh_caches()
         _forget_client(str(stored.get("longbridge_oauth_client_id") or ""))
         return self.status(current)
+
+    async def shutdown(self) -> None:
+        """应用退出时中止所有进行中的长桥 OAuth 会话并清理句柄。"""
+        sessions = list(self._sessions.values())
+        self._sessions.clear()
+        for session in sessions:
+            try:
+                await session.abort()
+            except Exception:
+                logger.warning("Failed to abort pending Longbridge OAuth session", exc_info=True)
+            if session.task and not session.task.done():
+                await asyncio.wait({session.task}, timeout=3)
+        with _handles_lock:
+            for future in list(_restorations.values()):
+                future.cancel()
+            _restorations.clear()
+            _handles.clear()
+            if len(_revoked_clients) > 256:
+                _revoked_clients.clear()
 
 
 def _refresh_caches() -> None:

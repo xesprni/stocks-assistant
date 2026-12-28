@@ -27,6 +27,13 @@ _context_cache_lock = threading.Lock()
 # Context 构造可能建立长连接。按凭据和类型串行冷启动，避免并发 miss 时
 # 为同一账户创建多个 QuoteContext，并泄漏竞争失败的连接。
 _context_creation_locks: dict[tuple[str, str], threading.Lock] = {}
+# 长桥 Quote API 限流：单账户并发请求不超过 5 个，全局信号量协调并发扫描与面板查询。
+_longbridge_quote_semaphore = threading.BoundedSemaphore(5)
+
+
+def longbridge_quote_limiter() -> threading.BoundedSemaphore:
+    """返回共享长桥 Quote 并发限流信号量（上限 5）。"""
+    return _longbridge_quote_semaphore
 
 
 def content_language(settings: Any = None) -> str:
@@ -124,7 +131,6 @@ def credential_signature(settings: Any = None) -> str:
 
 
 def create_http_client(settings: Any = None) -> HttpClient:
-    """复用应用认证方式访问 SDK 未完整暴露的 HTTP 字段，不创建行情连接。"""
     try:
         from longbridge.openapi import HttpClient
     except ImportError as exc:
@@ -213,6 +219,8 @@ def clear_context_cache() -> None:
     with _context_cache_lock:
         old_contexts = [ctx for slot in _context_cache.values() for ctx in slot.values()]
         _context_cache.clear()
+        if len(_context_creation_locks) > 64:
+            _context_creation_locks.clear()
     # 在锁外尝试关闭旧连接
     for ctx in old_contexts:
         close = getattr(ctx, "close", None)

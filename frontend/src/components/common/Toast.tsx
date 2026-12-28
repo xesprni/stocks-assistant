@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, CircleAlert, Info, X } from "lucide-react";
 
+import { useI18n } from "@/i18n/react";
 import { cn } from "@/lib/utils";
 
 type ToastKind = "success" | "error" | "info";
@@ -41,6 +42,7 @@ function ToastIcon({ kind }: { kind: ToastKind }) {
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { messages } = useI18n();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const timersRef = useRef(new Map<number, number>());
   const exitTimersRef = useRef(new Map<number, number>());
@@ -116,7 +118,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <p className="break-words leading-5">{toast.message}</p>
             </div>
             <button
-              aria-label="Close"
+              aria-label={messages.shell.close}
               className="apple-pressable grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => dismissToast(toast.id)}
               type="button"

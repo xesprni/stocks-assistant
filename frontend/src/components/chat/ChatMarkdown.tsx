@@ -19,6 +19,99 @@ const markdownPlugins = [remarkGfm];
 const noImages: RenderedImage[] = [];
 type ArtifactReference = NonNullable<ReturnType<typeof renderedImageReference>>;
 
+/**
+ * 将 Markdown 按顶层块切分，保证流式输出期间已闭合段落/代码块被 memo 复用，
+ * 避免长研报逐帧 O(N²) 全量重解析。
+ */
+function splitMarkdownBlocks(content: string): string[] {
+  if (!content) return [];
+  const lines = content.split("\n");
+  const blocks: string[] = [];
+  let current: string[] = [];
+  let openFence: { marker: string; length: number } | null = null;
+  let openHtmlTagDepth = 0;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const fenceMatch = /^(?: {0,3})(`{3,}|~{3,})/.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1][0];
+      const length = fenceMatch[1].length;
+      if (!openFence) {
+        openFence = { marker, length };
+      } else if (openFence.marker === marker && length >= openFence.length && trimmed === fenceMatch[1]) {
+        openFence = null;
+      }
+      current.push(line);
+      continue;
+    }
+
+    if (!openFence) {
+      if (/^<(?:div|table|details|section|article|blockquote|figure|ul|ol)\b[^>]*>$/i.test(trimmed) && !trimmed.endsWith("/>")) {
+        openHtmlTagDepth += 1;
+      } else if (/^<\/(?:div|table|details|section|article|blockquote|figure|ul|ol)>$/i.test(trimmed) && openHtmlTagDepth > 0) {
+        openHtmlTagDepth -= 1;
+      }
+    }
+
+    if (!openFence && openHtmlTagDepth === 0 && trimmed === "") {
+      if (current.length > 0) {
+        blocks.push(current.join("\n"));
+        current = [];
+      }
+      continue;
+    }
+    current.push(line);
+  }
+  if (current.length > 0) {
+    blocks.push(current.join("\n"));
+  }
+  return blocks;
+}
+
+function hasUnclosedFence(block: string): boolean {
+  let openFence: { marker: string; length: number } | null = null;
+  for (const line of block.split("\n")) {
+    const fenceMatch = /^(?: {0,3})(`{3,}|~{3,})/.exec(line);
+    if (!fenceMatch) continue;
+    const marker = fenceMatch[1][0];
+    const length = fenceMatch[1].length;
+    if (!openFence) openFence = { marker, length };
+    else if (openFence.marker === marker && length >= openFence.length && line.trim() === fenceMatch[1]) {
+      openFence = null;
+    }
+  }
+  return openFence !== null;
+}
+
+const MarkdownBlock = memo(function MarkdownBlock({
+  block,
+  components,
+  images,
+  language,
+  allowRawHtml,
+}: {
+  block: string;
+  components: Components;
+  images: RenderedImage[];
+  language: AppLanguage;
+  allowRawHtml: boolean;
+}) {
+  const hasHtml = allowRawHtml && block.includes("<");
+  const plugins = useMemo<Options["rehypePlugins"]>(() => [
+    [previewHtmlFences, i18n[language].chat.htmlSource],
+    ...(hasHtml ? [rehypeRaw] : []),
+    [rehypeSanitize, chatHtmlSchema],
+    separateImageLinks,
+    [placeImageArtifacts, images],
+  ], [hasHtml, language, images]);
+  return (
+    <ReactMarkdown components={components} rehypePlugins={plugins} remarkPlugins={markdownPlugins} urlTransform={chatUrlTransform}>
+      {block}
+    </ReactMarkdown>
+  );
+});
+
 function InlineImage({ src, alt, title, language }: {
   src?: string;
   alt?: string;
@@ -63,19 +156,12 @@ function ArtifactMedia({ reference, language, children }: {
   return preview.url ? children(preview.url) : <span className="text-muted-foreground" role="status">{copy.imageLoading}</span>;
 }
 
-export const ChatMarkdown = memo(function ChatMarkdown({ content, images = noImages, language }: {
+export const ChatMarkdown = memo(function ChatMarkdown({ content, images = noImages, language, pending = false }: {
   content: string;
   images?: RenderedImage[];
   language: AppLanguage;
+  pending?: boolean;
 }) {
-  const hasHtml = content.includes("<");
-  const plugins = useMemo<Options["rehypePlugins"]>(() => [
-    [previewHtmlFences, i18n[language].chat.htmlSource],
-    ...(hasHtml ? [rehypeRaw] : []),
-    [rehypeSanitize, chatHtmlSchema],
-    separateImageLinks,
-    [placeImageArtifacts, images],
-  ], [hasHtml, language, images]);
   const components = useMemo<Components>(() => ({
     pre({ node, children }) {
       const code = fencedCode(node);
@@ -124,12 +210,32 @@ export const ChatMarkdown = memo(function ChatMarkdown({ content, images = noIma
           </ArtifactMedia>
         );
       }
-      return <a {...props} href={href} rel="noreferrer" target="_blank">{children}</a>;
+      return <a {...props} href={href} rel="noopener noreferrer" target="_blank">{children}</a>;
     },
   }), [language]);
+  // 含有引用定义（如 [1]: https://...）时整体解析，避免跨块链接定义失效。
+  const hasReferenceDefs = useMemo(() => /^ {0,3}\[[^\]]+\]:\s+/m.test(content), [content]);
+  const blocks = useMemo(
+    () => (hasReferenceDefs ? (content ? [content] : []) : splitMarkdownBlocks(content)),
+    [content, hasReferenceDefs],
+  );
   return (
-    <ReactMarkdown components={components} rehypePlugins={plugins} remarkPlugins={markdownPlugins} urlTransform={chatUrlTransform}>
-      {content}
-    </ReactMarkdown>
+    <>
+      {blocks.map((block, index) => {
+        const isTrailingStreamBlock = pending && index === blocks.length - 1;
+        // 流式尾部存在未闭合代码围栏时暂缓 rehypeRaw，避免半截 HTML 反复重建 DOM。
+        const allowRawHtml = !(isTrailingStreamBlock && hasUnclosedFence(block));
+        return (
+          <MarkdownBlock
+            key={index}
+            allowRawHtml={allowRawHtml}
+            block={block}
+            components={components}
+            images={images}
+            language={language}
+          />
+        );
+      })}
+    </>
   );
 });

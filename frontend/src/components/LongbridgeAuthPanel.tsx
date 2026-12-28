@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { i18n, type AppLanguage } from "@/i18n";
 import { disconnectLongbridgeOAuth, getLongbridgeOAuthStatus, startLongbridgeOAuth } from "@/lib/api";
+import { publicHttpUrl } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import type { ConfigDraft, LongbridgeOAuthStatus } from "@/types/app";
 
@@ -125,8 +126,8 @@ export function LongbridgeAuthPanel({ draft, language, patchDraft, onAuthChanged
           {pending && status?.callback_url ? <p className="break-all text-xs leading-5 text-muted-foreground">{copy.callback}：<code>{status.callback_url}</code></p> : null}
           {pending && status?.expires_at ? <p className="text-xs text-muted-foreground">{copy.expires} {new Date(status.expires_at).toLocaleTimeString(localeFor(language))}</p> : null}
           <div className="flex flex-wrap gap-2">
-            {pending && status?.authorization_url ? (
-              <Button asChild><a href={status.authorization_url} rel="noopener noreferrer" target="_blank">{copy.openAuthorization}<ArrowUpRight className="size-4" /></a></Button>
+            {pending && publicHttpUrl(status?.authorization_url) ? (
+              <Button asChild><a href={publicHttpUrl(status?.authorization_url)} rel="noopener noreferrer" target="_blank">{copy.openAuthorization}<ArrowUpRight className="size-4" /></a></Button>
             ) : !connected && !pending ? (
               <Button disabled={Boolean(busy) || !status} onClick={() => void perform("connect")} type="button">
                 {busy === "connect" ? <Loader2 className="size-4 animate-spin" /> : <Link2 className="size-4" />}{busy === "connect" ? copy.connecting : copy.connect}

@@ -6,12 +6,15 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from app.core.tools.base_tool import BaseTool
+from app.core.tools.service_provider import resolve_tool_service
 
 if TYPE_CHECKING:
     from app.core.tools.tool_manager import ToolManager
 
 
-def builtin_factories(manager: ToolManager) -> dict[type[BaseTool], Callable[[], BaseTool]]:
+def builtin_factories(
+    manager: ToolManager, *, include_memory_tools: bool | None = None
+) -> dict[type[BaseTool], Callable[[], BaseTool]]:
     from app.config import Settings
     from app.core.image_models.service import ImageModelService
     from app.core.tools.bash import BashTool
@@ -63,9 +66,10 @@ def builtin_factories(manager: ToolManager) -> dict[type[BaseTool], Callable[[],
         return ImageModelService(manager.workspace_dir or ".", manager.settings or Settings())
 
     def scheduler() -> BaseTool:
-        from app.deps import get_scheduler_service
-
-        return SchedulerTool(scheduler_service=get_scheduler_service(), user_id=manager.user_id)
+        return SchedulerTool(
+            scheduler_service=resolve_tool_service("scheduler"),
+            user_id=manager.user_id,
+        )
 
     # 按原顺序注册；工厂真正调用时才读取用户依赖，列出 schema 不初始化运行服务。
     factories: dict[type[BaseTool], Callable[[], BaseTool]] = {
@@ -111,7 +115,7 @@ def builtin_factories(manager: ToolManager) -> dict[type[BaseTool], Callable[[],
         PriceAlertsTool: lambda: PriceAlertsTool(user_id=manager.user_id),
         DelegateAgentTool: DelegateAgentTool,
     }
-    if manager.memory_manager:
+    if include_memory_tools if include_memory_tools is not None else bool(manager.memory_manager):
         for cls in (MemorySearchTool, MemoryGetTool, KnowledgeSearchTool, KnowledgeGetTool):
             factories[cls] = with_memory(cls)
     factories[SchedulerTool] = scheduler

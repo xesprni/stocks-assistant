@@ -14,12 +14,15 @@ from pathlib import Path
 from typing import Any
 
 from app.constants.tools import (
+    BASH_MAX_FILE_BYTES,
+    SHELL_MAX_TIMEOUT_SECONDS,
+)
+from app.constants.tools import (
     MAX_BYTES as MAX_BYTES,
 )
 from app.constants.tools import (
     MAX_LINES as MAX_LINES,
 )
-from app.constants.tools import SHELL_MAX_TIMEOUT_SECONDS
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.call_context import AgentCancelledError, ToolCallContext
 from app.core.tools.process_sandbox import sandboxed_argv
@@ -72,6 +75,21 @@ class BashTool(BaseTool):
             context.raise_if_cancelled()
             cwd = str(Path(self.cwd).resolve(strict=True))
             argv = sandboxed_argv(["/bin/bash", "--noprofile", "--norc", "-c", command], cwd)
+            cpu_limit = max(1, int(math.ceil(timeout)) + 5)
+
+            def _apply_child_limits() -> None:
+                if os.name != "posix":
+                    return
+                try:
+                    import resource
+
+                    resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit))
+                    resource.setrlimit(
+                        resource.RLIMIT_FSIZE, (BASH_MAX_FILE_BYTES, BASH_MAX_FILE_BYTES)
+                    )
+                except (ImportError, OSError, ValueError):
+                    pass
+
             process = subprocess.Popen(
                 argv,
                 cwd=cwd,
@@ -80,6 +98,7 @@ class BashTool(BaseTool):
                 stderr=subprocess.STDOUT,
                 env={"HOME": cwd, "PATH": "/usr/bin:/bin", "LANG": "C"},
                 start_new_session=True,
+                preexec_fn=_apply_child_limits if os.name == "posix" else None,
             )
             deadline = time.monotonic() + timeout
             retained = bytearray()

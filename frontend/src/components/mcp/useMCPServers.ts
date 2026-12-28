@@ -3,8 +3,9 @@ import { emptyMcpAddForm, type MCPServersPanelProps, type MCPTransport } from "@
 import { formatTemplate } from "@/i18n";
 import { deleteMcpOAuth, getMcpStatus, getMcpTools, reconnectMcpServers, startMcpOAuthAuthorization } from "@/lib/api";
 import { parseJsonObject } from "@/lib/json";
+import { validateOAuthUrl } from "@/lib/url";
 import type { MCPServerStatus, MCPToolInfo } from "@/types/app";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export function useMCPServers({ copy, mcpServersText, setMcpServersText, onServersChange }: MCPServersPanelProps) {
 
@@ -121,14 +122,14 @@ export function useMCPServers({ copy, mcpServersText, setMcpServersText, onServe
     return normalized;
   }
 
-  function loadStatus() {
+  const loadStatus = useCallback(() => {
     setOauthError("");
     setIsLoadingStatus(true);
     getMcpStatus()
       .then((res) => setServerStatuses(res.servers))
       .catch(() => setServerStatuses([]))
       .finally(() => setIsLoadingStatus(false));
-  }
+  }, []);
 
   function reconnectServers() {
     setOauthError("");
@@ -141,14 +142,24 @@ export function useMCPServers({ copy, mcpServersText, setMcpServersText, onServe
 
   useEffect(() => {
     loadStatus();
-  }, []);
+  }, [loadStatus]);
+
+  const hasPendingServer = serverStatuses.some(
+    (status) => status.status === "connecting" || status.status === "auth_required",
+  );
 
   useEffect(() => {
-    const hasPendingServer = serverStatuses.some((status) => status.status === "connecting" || status.status === "auth_required");
     if (!hasPendingServer) return;
-    const timer = window.setInterval(loadStatus, 3000);
-    return () => window.clearInterval(timer);
-  }, [serverStatuses]);
+    const tick = () => {
+      if (!document.hidden) loadStatus();
+    };
+    const timer = window.setInterval(tick, 3000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [hasPendingServer, loadStatus]);
 
   function handleViewTools(serverName: string) {
     setShowToolsFor(serverName);
@@ -328,10 +339,12 @@ export function useMCPServers({ copy, mcpServersText, setMcpServersText, onServe
     }
     try {
       const response = await startMcpOAuthAuthorization(serverName);
+      // 严格校验上游 OAuth 授权地址协议，防止 about:blank 同源弹窗触发 DOM XSS。
+      const safeUrl = validateOAuthUrl(response.authorization_url);
       if (popup) {
-        popup.location.href = response.authorization_url;
+        popup.location.href = safeUrl;
       } else {
-        window.open(response.authorization_url, "_blank", "noopener,noreferrer");
+        window.open(safeUrl, "_blank", "noopener,noreferrer");
       }
       loadStatus();
     } catch (error) {

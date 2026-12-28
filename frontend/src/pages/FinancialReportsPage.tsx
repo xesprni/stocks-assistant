@@ -27,7 +27,6 @@ import type {
   FinancialReportRow,
   FinancialReportsResponse,
   FinancialStatementTable,
-  WatchlistCategory,
   WatchlistItem,
 } from "@/types/app";
 
@@ -58,8 +57,6 @@ function getPeriodOptions(language: AppLanguage): Array<{ value: FinancialReport
     { value: "", label: copy.defaultPeriod },
   ];
 }
-
-const WATCHLIST_CATEGORIES: WatchlistCategory[] = ["US", "A", "H"];
 
 interface FinancialReportsPageProps {
   initialSymbol?: string;
@@ -407,10 +404,13 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
   useEffect(() => {
     let alive = true;
     setIsLoadingWatchlist(true);
-    Promise.allSettled(WATCHLIST_CATEGORIES.map((category) => listWatchlist(category)))
-      .then((results) => {
+    listWatchlist("all")
+      .then((result) => {
         if (!alive) return;
-        setWatchlistItems(results.flatMap((result) => (result.status === "fulfilled" ? result.value.items : [])));
+        setWatchlistItems(result.items);
+      })
+      .catch(() => {
+        if (alive) setWatchlistItems([]);
       })
       .finally(() => {
         if (alive) setIsLoadingWatchlist(false);
@@ -434,7 +434,6 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
       return;
     }
     load(initial, restoring);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [normalizedInitialSymbol]);
 
   function handleSubmit(event: FormEvent) {

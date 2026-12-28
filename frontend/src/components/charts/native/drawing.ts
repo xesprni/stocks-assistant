@@ -359,6 +359,7 @@ export function drawChart(
   crosshair: (NativeCrosshairState & { y: number }) | null,
   formatCrosshairValueLabel?: (state: NativeCrosshairValueState) => string | null | undefined,
   sessionAxis?: NativeSessionAxis,
+  outPaneRanges?: Map<string, { min: number; max: number }>,
 ) {
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = theme.background;
@@ -386,7 +387,8 @@ export function drawChart(
   ctx.font = "11px Inter, ui-sans-serif, system-ui, sans-serif";
   ctx.textBaseline = "middle";
 
-  const paneRanges = new Map<string, { min: number; max: number }>();
+  const paneRanges = outPaneRanges ?? new Map<string, { min: number; max: number }>();
+  paneRanges.clear();
   for (const layout of layouts) {
     const range = visiblePaneRange(series, layout, Math.max(0, Math.floor(normalized.from)), Math.min(times.length - 1, Math.ceil(normalized.to)));
     paneRanges.set(layout.id, range);
@@ -457,10 +459,19 @@ export function drawChart(
   ctx.strokeStyle = theme.grid;
   ctx.lineWidth = verticalStroke;
   const fullSession = sessionAxis?.ticks.length && normalized.from === 0 && normalized.to === times.length - 1;
-  const tickIndices = fullSession
-    ? sessionAxis.ticks.map((time) => times.indexOf(time)).filter((i) => i >= 0)
-    : Array.from({ length: verticalTicks + 1 }, (_, tick) =>
+  let tickIndices: number[];
+  if (fullSession) {
+    const timeIndexMap = new Map<number, number>();
+    for (let i = 0; i < times.length; i += 1) {
+      if (!timeIndexMap.has(times[i])) timeIndexMap.set(times[i], i);
+    }
+    tickIndices = sessionAxis.ticks
+      .map((time) => timeIndexMap.get(time) ?? -1)
+      .filter((i) => i >= 0);
+  } else {
+    tickIndices = Array.from({ length: verticalTicks + 1 }, (_, tick) =>
       Math.round(normalized.from + ((viewportCount(normalized) - 1) * tick) / verticalTicks));
+  }
   for (const index of new Set(tickIndices)) {
     const x = alignedStroke(xForIndex(index), scaleX, verticalStroke);
     for (const layout of layouts) {

@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
-from hashlib import sha256
-from threading import RLock
+from decimal import Decimal
+from threading import Lock, RLock
 from time import monotonic
 from typing import Any, Literal
 
@@ -28,6 +27,7 @@ from app.constants.dashboard import (
 from app.constants.market import STOCK_METRIC_INDEXES
 from app.constants.security import Permission
 from app.core.market.errors import LongbridgeUnavailableError
+from app.core.market.longbridge_context import credential_signature, longbridge_quote_limiter
 from app.core.market.utils import (
     canonical_symbol,
     market_time_zone,
@@ -36,6 +36,7 @@ from app.core.market.utils import (
 )
 from app.core.portfolio.valuation import (
     HistoricalDisplayValuation,
+    decimal_value,
     portfolio_quote,
     value_portfolio,
 )
@@ -73,15 +74,9 @@ def _iso_now() -> str:
 
 
 def _decimal(value: Any) -> Decimal | None:
-    if value is None:
-        return None
-    text = str(value).replace(",", "").replace("%", "").strip()
-    if not text:
-        return None
-    try:
-        return Decimal(text)
-    except (InvalidOperation, TypeError, ValueError):
-        return None
+    if isinstance(value, str):
+        value = value.replace(",", "").replace("%", "")
+    return decimal_value(value)
 
 
 def _static_quote_row(symbol: str, name: str = "", category: str = "") -> QuoteItem:
@@ -193,17 +188,7 @@ def _estimated_float_value(quote: StockMetricsQuote, info: SecurityStaticInfo | 
 
 
 def _settings_signature(settings: Any) -> str:
-    keys = (
-        "longbridge_auth_mode",
-        "longbridge_oauth_client_id",
-        "longbridge_app_key",
-        "longbridge_app_secret",
-        "longbridge_access_token",
-        "longbridge_http_url",
-        "longbridge_quote_ws_url",
-    )
-    parts = [f"{key}={getattr(settings, key, '') or ''}" for key in keys]
-    return sha256("|".join(parts).encode("utf-8")).hexdigest()
+    return credential_signature(settings)
 
 
 @dataclass
@@ -243,9 +228,18 @@ class DashboardQuoteCache:
         self.static_ttl_seconds = static_ttl_seconds
         self.max_entries = max(1, max_entries)
         self._lock = RLock()
+        self._inflight_locks: dict[tuple[str, str], Lock] = {}
         self._quotes: dict[tuple[str, str, str], QuoteCacheEntry[QuoteItem]] = {}
         self._failures: dict[tuple[str, str, tuple[str, ...]], QuoteFailureEntry] = {}
         self._static_info: dict[tuple[str, str], QuoteCacheEntry[SecurityStaticInfo]] = {}
+
+    def inflight_lock(self, user_key: str, settings_key: str) -> Lock:
+        """按用户与凭据合并突发同批报价拉取，防止并发面板刷新击穿长桥限流。"""
+        key = (user_key, settings_key)
+        with self._lock:
+            if key not in self._inflight_locks and len(self._inflight_locks) >= self.max_entries:
+                self._inflight_locks.pop(next(iter(self._inflight_locks)))
+            return self._inflight_locks.setdefault(key, Lock())
 
     def _prune_locked(self, cache: dict, now: float) -> None:
         for key in [key for key, entry in cache.items() if entry.expires_at <= now]:
@@ -576,38 +570,62 @@ class DashboardService:
                 stale=True,
             )
 
-        try:
-            normalized_name_map = normalize_symbol_map(name_map)
-            normalized_category_map = normalize_symbol_map(category_map)
-            fetched_rows = self.market_service._fetch_quotes(
-                missing,
-                name_map={symbol: normalized_name_map.get(symbol, "") for symbol in missing},
-                category_map={
-                    symbol: normalized_category_map.get(symbol, "") for symbol in missing
-                },
-                settings=settings,
+        # 同用户同凭据突发刷新通过 singleflight 合并，第二次进入可直接命中刚写入的缓存。
+        with _QUOTE_CACHE.inflight_lock(user_key, settings_key):
+            cached, missing, cache_fetched_at = _QUOTE_CACHE.get_many(
+                user_key, settings_key, normalized_symbols
             )
-            fetched_rows = [QuoteItem.model_validate(row) for row in fetched_rows]
-            fetched_at = _iso_now()
-            _QUOTE_CACHE.set_many(user_key, settings_key, fetched_rows, fetched_at)
-            quote_map = dict(cached)
-            for row in fetched_rows:
-                symbol = canonical_symbol(row.symbol)
-                if symbol:
-                    quote_map[symbol] = row
-            return QuoteFetchResult(
-                quotes=quote_map, fetched_at=fetched_at, source="live", stale=False
-            )
-        except Exception as exc:
-            error = str(exc)
-            _QUOTE_CACHE.set_failure(user_key, settings_key, missing, error, fetched_at)
-            return QuoteFetchResult(
-                quotes=cached,
-                error=error,
-                fetched_at=cache_fetched_at or fetched_at,
-                source="cache" if cached else "local",
-                stale=True,
-            )
+            if not missing:
+                return QuoteFetchResult(
+                    quotes=cached,
+                    fetched_at=cache_fetched_at or fetched_at,
+                    source="cache",
+                    stale=False,
+                )
+            failure = _QUOTE_CACHE.get_failure(user_key, settings_key, missing)
+            if failure:
+                return QuoteFetchResult(
+                    quotes=cached,
+                    error=failure.error,
+                    fetched_at=cache_fetched_at or failure.fetched_at,
+                    source="cache" if cached else "local",
+                    stale=True,
+                )
+            try:
+                normalized_name_map = normalize_symbol_map(name_map)
+                normalized_category_map = normalize_symbol_map(category_map)
+                with longbridge_quote_limiter():
+                    fetched_rows = self.market_service._fetch_quotes(
+                        missing,
+                        name_map={
+                            symbol: normalized_name_map.get(symbol, "") for symbol in missing
+                        },
+                        category_map={
+                            symbol: normalized_category_map.get(symbol, "") for symbol in missing
+                        },
+                        settings=settings,
+                    )
+                fetched_rows = [QuoteItem.model_validate(row) for row in fetched_rows]
+                fetched_at = _iso_now()
+                _QUOTE_CACHE.set_many(user_key, settings_key, fetched_rows, fetched_at)
+                quote_map = dict(cached)
+                for row in fetched_rows:
+                    symbol = canonical_symbol(row.symbol)
+                    if symbol:
+                        quote_map[symbol] = row
+                return QuoteFetchResult(
+                    quotes=quote_map, fetched_at=fetched_at, source="live", stale=False
+                )
+            except Exception as exc:
+                error = str(exc)
+                _QUOTE_CACHE.set_failure(user_key, settings_key, missing, error, fetched_at)
+                return QuoteFetchResult(
+                    quotes=cached,
+                    error=error,
+                    fetched_at=cache_fetched_at or fetched_at,
+                    source="cache" if cached else "local",
+                    stale=True,
+                )
 
     def _fetch_static_info(
         self, *, settings: Any, symbols: list[str], allow_remote: bool

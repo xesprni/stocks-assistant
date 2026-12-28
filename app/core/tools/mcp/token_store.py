@@ -75,16 +75,16 @@ class MCPTokenStore:
             return obj
         return str(obj)
 
-    def _save(self, data: dict[str, Any]) -> None:
-        """Persist cached entries to SQLite."""
+    def _save_entry(self, server_name: str, entry: dict[str, Any]) -> None:
+        """仅回写变更的单条服务器 OAuth 记录，避免全量覆写其他服务器。"""
         from app.core.app_store import get_app_store
 
-        sanitized = self._sanitize(data)
-        for server_name, entry in sanitized.items():
-            if isinstance(entry, dict):
-                destination = self._destinations.get(server_name) or server_name
-                get_app_store().set_mcp_oauth_entry(destination, entry, user_id=self._user_id)
-        self._cache = sanitized
+        sanitized = self._sanitize(entry)
+        if isinstance(sanitized, dict):
+            destination = self._destinations.get(server_name) or server_name
+            get_app_store().set_mcp_oauth_entry(destination, sanitized, user_id=self._user_id)
+            if self._cache is not None:
+                self._cache[server_name] = sanitized
 
     def _entry(self, server_name: str) -> dict[str, Any]:
         data = self._load()
@@ -106,10 +106,9 @@ class MCPTokenStore:
     def set_tokens(self, server_name: str, tokens: dict[str, Any]) -> None:
         """保存指定服务器的 OAuth 令牌。"""
         with self._lock:
-            data = self._load()
-            entry = data.setdefault(server_name, {})
+            entry = dict(self._entry(server_name))
             entry["tokens"] = tokens
-            self._save(data)
+            self._save_entry(server_name, entry)
 
     def get_client_info(self, server_name: str) -> dict[str, Any] | None:
         """获取指定服务器的 OAuth 客户端注册信息。"""
@@ -121,10 +120,9 @@ class MCPTokenStore:
     def set_client_info(self, server_name: str, client_info: dict[str, Any]) -> None:
         """保存指定服务器的 OAuth 客户端注册信息。"""
         with self._lock:
-            data = self._load()
-            entry = data.setdefault(server_name, {})
+            entry = dict(self._entry(server_name))
             entry["client_info"] = client_info
-            self._save(data)
+            self._save_entry(server_name, entry)
 
     def get_client_credentials_token(self, server_name: str) -> tuple[str, float] | None:
         """获取指定服务器的 Client Credentials 令牌和过期时间。"""
@@ -142,10 +140,9 @@ class MCPTokenStore:
     def set_client_credentials_token(self, server_name: str, token: str, expires_at: float) -> None:
         """保存指定服务器的 Client Credentials 令牌和过期时间。"""
         with self._lock:
-            data = self._load()
-            entry = data.setdefault(server_name, {})
+            entry = dict(self._entry(server_name))
             entry["client_credentials_token"] = {"token": token, "expires_at": expires_at}
-            self._save(data)
+            self._save_entry(server_name, entry)
 
     def clear(self, server_name: str) -> None:
         """清除指定服务器的所有令牌数据。"""

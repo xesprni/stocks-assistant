@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -22,8 +22,10 @@ from app.core.app_store_defs import (
 from app.core.orm.database import session_scope
 from app.core.orm.models.app import (
     AuditEvent,
+    LoginSession,
     PagePermission,
     Permission,
+    RefreshToken,
     Role,
     RolePermission,
     User,
@@ -167,6 +169,48 @@ class IdentityRepository:
                 "permissions": sorted(permissions),
             }
 
+    def get_auth_identity_for_token(
+        self, user_id: str, session_id: str | None
+    ) -> tuple[dict[str, Any] | None, bool, bool]:
+        """单次数据库会话完成用户权限、2FA 状态和登录会话有效性核验，减少每请求会话往返。"""
+        with session_scope(self.session_factory) as session:
+            rows = session.execute(
+                select(User.username, User.display_name, Role.name, RolePermission.permission_key)
+                .select_from(User)
+                .outerjoin(UserRole, User.id == UserRole.user_id)
+                .outerjoin(Role, Role.id == UserRole.role_id)
+                .outerjoin(RolePermission, RolePermission.role_id == Role.id)
+                .where(User.id == user_id, User.is_active == 1)
+            ).all()
+            if not rows:
+                return None, False, False
+            permissions = {permission for _, _, _, permission in rows if permission}
+            if "*" in permissions:
+                permissions.update(PERMISSION_DESCRIPTIONS)
+            identity = {
+                "id": user_id,
+                "is_active": True,
+                "username": rows[0][0],
+                "display_name": rows[0][1],
+                "roles": sorted({role for _, _, role, _ in rows if role}),
+                "permissions": sorted(permissions),
+            }
+            if session_id:
+                session_active = bool(
+                    session.scalar(
+                        select(LoginSession.id).where(
+                            LoginSession.id == session_id,
+                            LoginSession.user_id == user_id,
+                            LoginSession.revoked_at.is_(None),
+                            LoginSession.expires_at > utc_now(),
+                        )
+                    )
+                )
+                return identity, False, session_active
+            factor = session.get(UserTwoFactor, user_id)
+            two_factor_enabled = bool(factor and factor.secret_encrypted)
+            return identity, two_factor_enabled, True
+
     def get_user_by_username(self, username: str) -> dict[str, Any] | None:
         with session_scope(self.session_factory) as session:
             row = session.scalar(select(User).where(User.username == username.strip()))
@@ -178,9 +222,64 @@ class IdentityRepository:
             return self._user_to_dict(session, row) if row else None
 
     def list_users(self) -> list[dict[str, Any]]:
+        """批量预取角色、权限和 2FA 状态，将 4N+2 次查询收敛为固定 4 条查询。"""
         with session_scope(self.session_factory) as session:
-            rows = session.scalars(select(User).order_by(User.created_at.asc())).all()
-            return [self._user_to_dict(session, row) for row in rows]
+            users = session.scalars(select(User).order_by(User.created_at.asc())).all()
+            if not users:
+                return []
+            user_ids = [user.id for user in users]
+            role_rows = session.execute(
+                select(UserRole.user_id, Role.id, Role.name)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(UserRole.user_id.in_(user_ids))
+                .order_by(Role.name.asc())
+            ).all()
+            role_ids = sorted({role_id for _, role_id, _ in role_rows})
+            perms_by_role: dict[str, set[str]] = {}
+            if role_ids:
+                for role_id, perm_key in session.execute(
+                    select(RolePermission.role_id, RolePermission.permission_key).where(
+                        RolePermission.role_id.in_(role_ids)
+                    )
+                ).all():
+                    perms_by_role.setdefault(role_id, set()).add(perm_key)
+            two_factor_users = set(
+                session.scalars(
+                    select(UserTwoFactor.user_id).where(
+                        UserTwoFactor.user_id.in_(user_ids),
+                        UserTwoFactor.secret_encrypted.is_not(None),
+                        UserTwoFactor.secret_encrypted != "",
+                    )
+                ).all()
+            )
+            roles_by_user: dict[str, list[str]] = {}
+            perms_by_user: dict[str, set[str]] = {}
+            for uid, role_id, role_name in role_rows:
+                roles_by_user.setdefault(uid, []).append(role_name)
+                perms_by_user.setdefault(uid, set()).update(perms_by_role.get(role_id, ()))
+
+            result: list[dict[str, Any]] = []
+            for row in users:
+                perms = perms_by_user.get(row.id, set())
+                if "*" in perms:
+                    perms = perms | set(PERMISSION_DESCRIPTIONS.keys())
+                result.append(
+                    {
+                        "id": row.id,
+                        "username": row.username,
+                        "password_hash": row.password_hash,
+                        "display_name": row.display_name,
+                        "avatar_base64": row.avatar_base64,
+                        "is_active": bool(row.is_active),
+                        "roles": roles_by_user.get(row.id, []),
+                        "permissions": sorted(perms),
+                        "two_factor_enabled": row.id in two_factor_users,
+                        "created_at": row.created_at,
+                        "updated_at": row.updated_at,
+                        "last_login_at": row.last_login_at,
+                    }
+                )
+            return result
 
     def update_user(
         self,
@@ -213,7 +312,20 @@ class IdentityRepository:
                         "Use account security to change a password protected by two-factor authentication"
                     )
                 user.password_hash = password_hash
-            user.updated_at = utc_now()
+            now = utc_now()
+            user.updated_at = now
+            # 停用账号或管理员重置密码时立即撤销既有会话与刷新令牌，防止旧凭据继续访问。
+            if password_hash is not None or is_active is False:
+                session.execute(
+                    update(LoginSession)
+                    .where(LoginSession.user_id == user_id, LoginSession.revoked_at.is_(None))
+                    .values(revoked_at=now)
+                )
+                session.execute(
+                    update(RefreshToken)
+                    .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
+                    .values(revoked_at=now)
+                )
             if role_names is not None:
                 session.execute(delete(UserRole).where(UserRole.user_id == user_id))
                 for role_name in role_names:
@@ -275,12 +387,62 @@ class IdentityRepository:
         with session_scope(self.session_factory) as session:
             return list(session.scalars(select(Role.name).order_by(Role.name)))
 
+    def get_role_by_name(self, name: str) -> dict[str, Any] | None:
+        clean = name.strip()
+        with session_scope(self.session_factory) as session:
+            row = session.scalar(select(Role).where(Role.name == clean))
+            return self._role_to_dict(session, row) if row else None
+
+    def get_roles_permissions(self, role_names: Iterable[str]) -> set[str]:
+        """解析一组角色对应的全部权限，存在未注册角色时抛出 ValueError。"""
+        clean_names = [name.strip() for name in role_names if name and name.strip()]
+        if not clean_names:
+            return set()
+        with session_scope(self.session_factory) as session:
+            roles = session.scalars(select(Role).where(Role.name.in_(clean_names))).all()
+            found = {role.name: role.id for role in roles}
+            for name in clean_names:
+                if name not in found:
+                    raise ValueError(f"Role not found: {name}")
+            role_ids = list(found.values())
+            perms = set(
+                session.scalars(
+                    select(RolePermission.permission_key).where(
+                        RolePermission.role_id.in_(role_ids)
+                    )
+                ).all()
+            )
+            if "*" in perms:
+                perms.update(PERMISSION_DESCRIPTIONS.keys())
+            return perms
+
     def list_roles(self) -> list[dict[str, Any]]:
         with session_scope(self.session_factory) as session:
             rows = session.scalars(
                 select(Role).order_by(Role.builtin.desc(), Role.name.asc())
             ).all()
-            return [self._role_to_dict(session, row) for row in rows]
+            if not rows:
+                return []
+            role_ids = [row.id for row in rows]
+            perms_by_role: dict[str, list[str]] = {}
+            for role_id, perm_key in session.execute(
+                select(RolePermission.role_id, RolePermission.permission_key)
+                .where(RolePermission.role_id.in_(role_ids))
+                .order_by(RolePermission.permission_key.asc())
+            ).all():
+                perms_by_role.setdefault(role_id, []).append(perm_key)
+            return [
+                {
+                    "id": row.id,
+                    "name": row.name,
+                    "description": row.description,
+                    "builtin": bool(row.builtin),
+                    "permissions": perms_by_role.get(row.id, []),
+                    "created_at": row.created_at,
+                    "updated_at": row.updated_at,
+                }
+                for row in rows
+            ]
 
     def upsert_role(
         self, name: str, description: str, permissions: list[str], *, create_only: bool = False

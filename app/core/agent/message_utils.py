@@ -24,14 +24,9 @@ def _has_block_type(content: list, block_type: str) -> bool:
 
 
 def _extract_text_from_content(content) -> str:
-    if isinstance(content, str):
-        return content.strip()
-    if isinstance(content, list):
-        parts = [
-            b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"
-        ]
-        return "\n".join(p for p in parts if p).strip()
-    return ""
+    from app.core.llm.message_codec import extract_text_from_content
+
+    return extract_text_from_content(content).strip()
 
 
 def _repair_tool_use_adjacency(messages: list[dict]) -> int:

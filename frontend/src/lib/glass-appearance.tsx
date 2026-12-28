@@ -1,5 +1,5 @@
 import {
-  createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
   useSyncExternalStore, type ReactNode,
 } from "react";
 import { getSetupStatus } from "@/lib/api/auth";
@@ -53,8 +53,13 @@ export function GlassAppearanceProvider({ children }: { children: ReactNode }) {
     channel.current?.postMessage("saved");
   }, [acceptIntensity]);
 
+  const value = useMemo(
+    () => ({ intensity, acceptIntensity, publishIntensity }),
+    [intensity, acceptIntensity, publishIntensity],
+  );
+
   return (
-    <GlassAppearance.Provider value={{ intensity, acceptIntensity, publishIntensity }}>
+    <GlassAppearance.Provider value={value}>
       {children}
     </GlassAppearance.Provider>
   );

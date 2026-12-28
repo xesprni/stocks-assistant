@@ -58,8 +58,21 @@ class ChatRun:
         self._journal = tempfile.TemporaryFile(mode="w+b")  # noqa: SIM115
         self._offsets = array("Q", [0])
         self._closed = False
+        # 订阅者按各自事件循环注册 asyncio.Event，写线程通过 call_soon_threadsafe 唤醒，
+        # 避免每个 SSE 连接长期占用全局 asyncio.to_thread 线程池。
+        self._subscribers: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
         self.input_channel: ChatInputChannel | None = None
         self.result_data: dict[str, Any] = {}
+
+    def _notify_subscribers_locked(self) -> None:
+        for loop, wake in list(self._subscribers):
+            if loop.is_closed():
+                self._subscribers.discard((loop, wake))
+                continue
+            try:
+                loop.call_soon_threadsafe(wake.set)
+            except RuntimeError:
+                self._subscribers.discard((loop, wake))
 
     def summary(self) -> ChatActiveRun:
         with self._condition:
@@ -86,11 +99,32 @@ class ChatRun:
                 self.status = terminal
                 self.completed_at = time.monotonic()
             self._condition.notify_all()
+            self._notify_subscribers_locked()
 
     def wait_result(self) -> dict[str, Any]:
         with self._condition:
             self._condition.wait_for(lambda: self.completed_at is not None or self._closed)
             return self.result_data
+
+    async def wait_result_async(self) -> dict[str, Any]:
+        """在 ASGI 事件循环上非阻塞等待运行结束，不占满同步线程池。"""
+        loop = asyncio.get_running_loop()
+        wake = asyncio.Event()
+        subscriber = (loop, wake)
+        with self._condition:
+            if self.completed_at is not None or self._closed:
+                return self.result_data
+            self._subscribers.add(subscriber)
+        try:
+            while True:
+                wake.clear()
+                with self._condition:
+                    if self.completed_at is not None or self._closed:
+                        return self.result_data
+                await wake.wait()
+        finally:
+            with self._condition:
+                self._subscribers.discard(subscriber)
 
     def cancel(self) -> ChatActiveRun:
         with self._condition:
@@ -104,35 +138,53 @@ class ChatRun:
             if cursor < 0 or cursor >= len(self._offsets):
                 raise ValueError("Invalid event cursor")
 
-    def _read(self, cursor: int) -> tuple[list[dict[str, Any]], bool]:
+    def _read_raw_lines(self, cursor: int) -> tuple[list[tuple[int, str]], bool]:
+        """非阻塞读取已落盘的原始 JSON 事件行，避免每个 token 重复 json.loads/dumps。"""
         with self._condition:
-            self._condition.wait_for(
-                lambda: (
-                    len(self._offsets) - 1 > cursor or self.completed_at is not None or self._closed
-                ),
-                timeout=CHAT_STREAM_HEARTBEAT_SECONDS,
-            )
             if self._closed:
                 return [], True
-            end = min(len(self._offsets) - 1, cursor + 128)
+            available = len(self._offsets) - 1
+            if available <= cursor:
+                return [], self.completed_at is not None
+            end = min(available, cursor + 128)
             self._journal.seek(self._offsets[cursor])
             payload = self._journal.read(self._offsets[end] - self._offsets[cursor])
-            return [json.loads(line) for line in payload.splitlines()], (
-                self.completed_at is not None and end == len(self._offsets) - 1
-            )
+            raw_lines = payload.decode("utf-8").splitlines()
+            items = [(cursor + index + 1, line) for index, line in enumerate(raw_lines)]
+            finished = self.completed_at is not None and end == available
+            return items, finished
+
+    def _read(self, cursor: int) -> tuple[list[dict[str, Any]], bool]:
+        """返回反序列化后的事件列表（供测试和诊断调用）。"""
+        raw_items, finished = self._read_raw_lines(cursor)
+        return [json.loads(line) for _, line in raw_items], finished
 
     async def events(self, after_event_id: int = 0) -> AsyncIterator[str]:
         cursor = after_event_id
+        loop = asyncio.get_running_loop()
+        wake = asyncio.Event()
+        subscriber = (loop, wake)
+        with self._condition:
+            self._subscribers.add(subscriber)
         # 订阅被取消只释放连接；只有独立 cancel API 才设置 Agent 的取消标记。
-        while True:
-            events, finished = await asyncio.to_thread(self._read, cursor)
-            for event in events:
-                cursor = event["event_id"]
-                yield f"id: {cursor}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
-            if finished:
-                return
-            if not events:
-                yield ": heartbeat\n\n"
+        try:
+            while True:
+                wake.clear()
+                items, finished = self._read_raw_lines(cursor)
+                for event_id, raw_json in items:
+                    cursor = event_id
+                    yield f"id: {cursor}\ndata: {raw_json}\n\n"
+                if finished:
+                    return
+                if items:
+                    continue
+                try:
+                    await asyncio.wait_for(wake.wait(), timeout=CHAT_STREAM_HEARTBEAT_SECONDS)
+                except TimeoutError:
+                    yield ": heartbeat\n\n"
+        finally:
+            with self._condition:
+                self._subscribers.discard(subscriber)
 
     def close(self) -> None:
         with self._condition:
@@ -141,6 +193,7 @@ class ChatRun:
                 self._journal.close()
             finally:
                 self._condition.notify_all()
+                self._notify_subscribers_locked()
 
     def abort(self, error: str) -> None:
         """日志无法写入时仍终止内存状态，避免订阅和同步请求永久等待。"""

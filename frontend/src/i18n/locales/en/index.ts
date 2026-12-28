@@ -38,6 +38,7 @@ import ui_subagents from "./ui_subagents";
 import ui_watchlist from "./ui_watchlist";
 import users from "./users";
 import quant from "./quant";
+import tracing from "./tracing";
 
 import type { Messages } from "../../types";
 export const en = {
@@ -67,6 +68,7 @@ export const en = {
   portfolioCharts,
   priceAlerts,
   quant,
+  tracing,
   ui: {
     nav: ui_nav,
     groups: ui_groups,

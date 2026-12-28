@@ -59,5 +59,21 @@ export default {
   },
   "uploadFailed": "上传失败",
   "removeAvatarFailed": "移除头像失败",
-  "openAccountMenu": "打开账号菜单"
+  "openAccountMenu": "打开账号菜单",
+  "loading": "加载中...",
+  "close": "关闭",
+  "errorBoundary": {
+    "title": "页面加载失败",
+    "description": "浏览器恢复、缓存失效或本地状态异常时可能出现异常。可以先重试或刷新；如果仍然失败，请清理本地页面状态后重新进入。",
+    "unknownError": "未知错误",
+    "retry": "重试",
+    "reload": "刷新页面",
+    "clearState": "清理本地状态"
+  },
+  "json": {
+    "syntaxError": "格式错误",
+    "trailingContent": "{label} 格式错误：一个完整 JSON 对象后面还有多余内容。请删除第二段 JSON、注释或 Markdown 代码围栏，只保留一个 JSON 对象。",
+    "parseError": "{label} 格式错误：{message}",
+    "objectRequired": "{label} 必须是对象"
+  }
 };

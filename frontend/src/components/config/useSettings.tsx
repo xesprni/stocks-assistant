@@ -9,7 +9,7 @@ import {
   type SettingsTab,
 } from "@/components/config/settings-model";
 import type { AppLanguage } from "@/i18n";
-import { formatTemplate, getMessages, i18n } from "@/i18n";
+import { formatTemplate, getMessages, i18n, supportedLanguages } from "@/i18n";
 import { getConfigReadiness, listTools, seedDemoData, sendTelegramTestMessage, testConfigConnection } from "@/lib/api";
 import { DEFAULT_LLM_MODEL, toDraft } from "@/lib/config";
 import type { MarketConfigEditor } from "@/lib/market-config-controller";
@@ -183,10 +183,9 @@ export function useSettings({
   };
 
   useEffect(() => {
+    const defaultMessages = supportedLanguages.map((item) => getMessages(item.id).ui.config.telegramTestDefault);
     setTelegramTestMessage((current) => (
-      current === i18n.zh.config.telegramTestDefault || current === i18n.en.config.telegramTestDefault
-        ? copy.telegramTestDefault
-        : current
+      defaultMessages.includes(current) ? copy.telegramTestDefault : current
     ));
   }, [copy.telegramTestDefault]);
 
@@ -224,13 +223,16 @@ export function useSettings({
     });
   }, [mcpToolGroups]);
 
+  const draftApiBase = draft?.llm_api_base;
+  const draftModel = draft?.llm_model;
   useEffect(() => {
-    if (!draft || isCodexOAuth) return;
+    if (draftApiBase === undefined && draftModel === undefined) return;
+    if (isCodexOAuth) return;
     setCompatibleSnapshot({
-      apiBase: draft.llm_api_base || OPENAI_API_BASE,
-      model: draft.llm_model || "",
+      apiBase: draftApiBase || OPENAI_API_BASE,
+      model: draftModel || "",
     });
-  }, [draft?.llm_api_base, draft?.llm_model, draft, isCodexOAuth]);
+  }, [draftApiBase, draftModel, isCodexOAuth]);
 
   async function handleTelegramTest() {
     const photos = parseTelegramPhotos(telegramTestPhotos);

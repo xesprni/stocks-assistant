@@ -101,8 +101,11 @@ def test_service_public_results_do_not_use_untyped_record_dictionaries():
                     "finish",
                 }:
                     continue
-                # wait_result 返回最后一个终止 SSE 事件的可扩展 data 载荷。
-                if path.name == "run_service.py" and node.name == "wait_result":
+                # wait_result / wait_result_async 返回最后一个终止 SSE 事件的可扩展 data 载荷。
+                if path.name == "run_service.py" and node.name in {
+                    "wait_result",
+                    "wait_result_async",
+                }:
                     continue
                 failures.append(f"{path.relative_to(APP_ROOT)}:{node.lineno} {annotation}")
     assert failures == []

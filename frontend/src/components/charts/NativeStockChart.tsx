@@ -47,6 +47,10 @@ export function NativeStockChart({
   const longPressTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
   const layoutsRef = useRef<PaneLayout[]>([]);
+  const paneRangesRef = useRef<Map<string, { min: number; max: number }>>(new Map());
+  const pendingHoverRef = useRef<{ x: number; y: number } | null>(null);
+  const stackedMarginsRef = useRef<{ above: number; below: number } | null>(null);
+  const [isDraggingCursor, setIsDraggingCursor] = useState(false);
   const lastDataRef = useRef<{ fitKey?: string | number; length: number; first?: number; last?: number }>({ length: 0 });
   const lastVisibleSignatureRef = useRef("");
   const nearStartLengthRef = useRef<number | null>(null);
@@ -139,6 +143,12 @@ export function NativeStockChart({
       // 浏览器逐指发送 pointermove，等两根手指的位置都到齐后再更新同一帧。
       applyPinch();
       rafRef.current = null;
+      // 将高频桌面鼠标移动合批到每帧一次，避免每像素同步 setTooltipState 造成抖动。
+      const pendingHover = pendingHoverRef.current;
+      if (pendingHover) {
+        pendingHoverRef.current = null;
+        updateCrosshair(pendingHover.x, pendingHover.y);
+      }
       const canvas = canvasRef.current;
       if (!canvas) return;
       const { width, height } = sizeRef.current;
@@ -165,6 +175,7 @@ export function NativeStockChart({
         crosshairRef.current,
         current.formatCrosshairValueLabel,
         current.sessionAxis,
+        paneRangesRef.current,
       );
     });
   };
@@ -255,7 +266,6 @@ export function NativeStockChart({
       canvas.width = 0;
       canvas.height = 0;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -313,12 +323,10 @@ export function NativeStockChart({
       updateCrosshair(tooltipState.x, tooltipState.y);
     }
     scheduleDraw();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [times, fitKey, cachedSeries]);
 
   useEffect(() => {
     scheduleDraw();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panes, cachedSeries, theme, sessionAxis]);
 
   const pointFromEvent = (event: Pick<MouseEvent, "clientX" | "clientY">) => {
@@ -352,11 +360,14 @@ export function NativeStockChart({
     if (!paneId || current.times.length === 0) return null;
     const layout = layoutsRef.current.find((pane) => pane.id === paneId);
     if (!layout) return null;
-    const viewport = normalizeViewport(viewportRef.current, current.times.length);
-    const from = clamp(Math.floor(viewport.from), 0, current.times.length - 1);
-    const to = clamp(Math.ceil(viewport.to), 0, current.times.length - 1);
-    const pane = current.panes.find((candidate) => candidate.id === paneId) ?? layout;
-    const range = visiblePaneRange(current.series, pane, from, to);
+    let range = paneRangesRef.current.get(paneId);
+    if (!range) {
+      const viewport = normalizeViewport(viewportRef.current, current.times.length);
+      const from = clamp(Math.floor(viewport.from), 0, current.times.length - 1);
+      const to = clamp(Math.ceil(viewport.to), 0, current.times.length - 1);
+      const pane = current.panes.find((candidate) => candidate.id === paneId) ?? layout;
+      range = visiblePaneRange(current.series, pane, from, to);
+    }
     const bounds = paddedBounds(layout);
     const clampedY = clamp(y, bounds.top, bounds.bottom);
     const ratio = 1 - (clampedY - bounds.top) / bounds.height;
@@ -396,6 +407,19 @@ export function NativeStockChart({
       }
     }
     const paneId = paneForY(y);
+    // 在事件/动画帧内预先测量堆叠容器上下余量，避免 render 期间调用 getBoundingClientRect 触发强制回流。
+    const container = containerRef.current;
+    if (stacked && container?.parentElement) {
+      const { height } = sizeRef.current;
+      const top = container.getBoundingClientRect().top;
+      const frame = container.parentElement.getBoundingClientRect();
+      stackedMarginsRef.current = {
+        above: y + top - Math.max(0, frame.top, top),
+        below: Math.min(window.innerHeight, frame.bottom, top + height) - (top + y),
+      };
+    } else {
+      stackedMarginsRef.current = null;
+    }
     const next = { index, time: current.times[index], paneId, paneValue: paneValueForY(paneId, y), x, y };
     crosshairRef.current = {
       index: next.index,
@@ -661,6 +685,7 @@ export function NativeStockChart({
       }
     } else if (!pointers.size) {
       dragRef.current = null;
+      setIsDraggingCursor(false);
     }
     scheduleDraw();
   };
@@ -680,6 +705,7 @@ export function NativeStockChart({
         abandonPinch();
       } else if (activePointersRef.current.size === 0) {
         dragRef.current = null;
+        setIsDraggingCursor(false);
         lastTapRef.current = null;
         clearCrosshair();
       }
@@ -692,15 +718,8 @@ export function NativeStockChart({
   if (tooltipState && tooltipContent) {
     const { width, height } = sizeRef.current;
     const { x, y } = tooltipState;
-    let above = y;
-    let below = height - y;
-    const container = containerRef.current;
-    if (stacked && container?.parentElement) {
-      const top = container.getBoundingClientRect().top;
-      const frame = container.parentElement.getBoundingClientRect();
-      above = y + top - Math.max(0, frame.top, top);
-      below = Math.min(window.innerHeight, frame.bottom, top + height) - (top + y);
-    }
+    const above = stackedMarginsRef.current?.above ?? y;
+    const below = stackedMarginsRef.current?.below ?? height - y;
     const flipX = x > width - 220 && x > width / 2;
     const flipY = below < 150 && above > below;
     tooltipStyle = {
@@ -723,7 +742,7 @@ export function NativeStockChart({
         aria-label={interactionHint}
         tabIndex={onCandleDoubleClick ? -1 : undefined}
         className="native-stock-chart-canvas absolute inset-0 block h-full w-full"
-        style={{ cursor: dragRef.current ? "grabbing" : "crosshair", touchAction: "pan-y" }}
+        style={{ cursor: isDraggingCursor ? "grabbing" : "crosshair", touchAction: "pan-y" }}
         onContextMenu={(event) => event.preventDefault()}
         onDoubleClick={(event) => {
           if (!onCandleDoubleClick || event.button !== 0) return;
@@ -834,13 +853,16 @@ export function NativeStockChart({
             const viewport = viewportRef.current;
             const deltaBars = (drag.x - point.x) / createXMapper(layout, viewport).spacing;
             // 平移开始后隐藏按下位置的指示线，避免它看起来像被固定住。
-            if (!drag.panning) clearCrosshair();
+            if (!drag.panning) {
+              clearCrosshair();
+              setIsDraggingCursor(true);
+            }
             dragRef.current = { ...point, panning: true, tapStartedAt: null };
             setViewport({ from: viewport.from + deltaBars, to: viewport.to + deltaBars });
           }
           if (event.pointerType !== "touch") {
             lastTapRef.current = null;
-            updateCrosshair(point.x, point.y);
+            pendingHoverRef.current = { x: point.x, y: point.y };
           }
           scheduleDraw();
         }}
@@ -848,6 +870,7 @@ export function NativeStockChart({
         onPointerCancel={finishPointer}
         onLostPointerCapture={finishLostPointerCapture}
         onPointerLeave={() => {
+          pendingHoverRef.current = null;
           if (!lastTapRef.current && !dragRef.current && activePointersRef.current.size === 0) {
             clearCrosshair();
             scheduleDraw();

@@ -28,48 +28,47 @@ import type { IndexConfig, MarketDashboardConfig } from "@/types/app";
 
 const marketConfigCopy = catalogsFor("marketConfig");
 
-const DEFAULT_INDICES: IndexConfig[] = [
-  { symbol: "HSI.HK", name: "恒生指数", enabled: true },
-  { symbol: "HSCEI.HK", name: "国企指数", enabled: true },
-  { symbol: ".SPX.US", name: "S&P 500", enabled: true },
-  { symbol: ".NDX.US", name: "纳斯达克100", enabled: true },
-  { symbol: ".DJI.US", name: "道琼斯", enabled: true },
-  { symbol: "000001.SH", name: "上证综指", enabled: true },
-  { symbol: "000300.SH", name: "沪深300", enabled: true },
-];
+const DEFAULT_INDEX_SYMBOLS = [
+  "HSI.HK",
+  "HSCEI.HK",
+  ".SPX.US",
+  ".NDX.US",
+  ".DJI.US",
+  "000001.SH",
+  "000300.SH",
+] as const;
 
 interface IndexCatalogEntry {
   symbol: string;
-  name: string;
   aliases: string[];
   market: "HK" | "US" | "CN";
 }
 
 const INDEX_CATALOG: IndexCatalogEntry[] = [
   // ── HK ──
-  { symbol: "HSI.HK", name: "恒生指数", aliases: ["HSI", "hang seng"], market: "HK" },
-  { symbol: "HSCEI.HK", name: "恒生中国企业指数", aliases: ["HSCEI", "国企", "H股"], market: "HK" },
-  { symbol: "HSTECH.HK", name: "恒生科技指数", aliases: ["HSTECH", "科技"], market: "HK" },
-  { symbol: "HSCFI.HK", name: "恒生红筹指数", aliases: ["HSCFI", "红筹"], market: "HK" },
-  { symbol: "HSHCI.HK", name: "恒生香港上市生物科技指数", aliases: ["HSHCI", "生物科技"], market: "HK" },
+  { symbol: "HSI.HK", aliases: ["HSI", "hang seng", "恒生"], market: "HK" },
+  { symbol: "HSCEI.HK", aliases: ["HSCEI", "国企", "H股", "china enterprises"], market: "HK" },
+  { symbol: "HSTECH.HK", aliases: ["HSTECH", "科技", "hang seng tech"], market: "HK" },
+  { symbol: "HSCFI.HK", aliases: ["HSCFI", "红筹", "red chip"], market: "HK" },
+  { symbol: "HSHCI.HK", aliases: ["HSHCI", "生物科技", "biotech"], market: "HK" },
   // ── US ──
-  { symbol: ".SPX.US", name: "S&P 500", aliases: ["SPX", "标普", "标普500"], market: "US" },
-  { symbol: ".NDX.US", name: "纳斯达克100", aliases: ["NDX", "纳斯达克", "纳指"], market: "US" },
-  { symbol: ".DJI.US", name: "道琼斯工业平均指数", aliases: ["DJI", "道琼斯", "道指"], market: "US" },
-  { symbol: ".VIX.US", name: "VIX波动率指数", aliases: ["VIX", "恐慌", "波动率"], market: "US" },
-  { symbol: ".IXIC.US", name: "纳斯达克综合指数", aliases: ["IXIC", "纳指综合"], market: "US" },
-  { symbol: ".RUT.US", name: "罗素2000", aliases: ["RUT", "罗素", "小盘"], market: "US" },
+  { symbol: ".SPX.US", aliases: ["SPX", "标普", "标普500", "s&p"], market: "US" },
+  { symbol: ".NDX.US", aliases: ["NDX", "纳斯达克", "纳指", "nasdaq"], market: "US" },
+  { symbol: ".DJI.US", aliases: ["DJI", "道琼斯", "道指", "dow"], market: "US" },
+  { symbol: ".VIX.US", aliases: ["VIX", "恐慌", "波动率", "volatility"], market: "US" },
+  { symbol: ".IXIC.US", aliases: ["IXIC", "纳指综合", "nasdaq composite"], market: "US" },
+  { symbol: ".RUT.US", aliases: ["RUT", "罗素", "小盘", "russell"], market: "US" },
   // ── CN ──
-  { symbol: "000001.SH", name: "上证综指", aliases: ["上证", "综指"], market: "CN" },
-  { symbol: "000300.SH", name: "沪深300", aliases: ["沪深300", "HS300"], market: "CN" },
-  { symbol: "000016.SH", name: "上证50", aliases: ["上证50"], market: "CN" },
-  { symbol: "000905.SH", name: "中证500", aliases: ["中证500", "ZZ500"], market: "CN" },
-  { symbol: "000852.SH", name: "中证1000", aliases: ["中证1000"], market: "CN" },
-  { symbol: "399001.SZ", name: "深证成指", aliases: ["深证", "成指"], market: "CN" },
-  { symbol: "399006.SZ", name: "创业板指", aliases: ["创业板", "CYB"], market: "CN" },
-  { symbol: "399673.SZ", name: "创业板50", aliases: ["创业板50", "CYB50"], market: "CN" },
-  { symbol: "399005.SZ", name: "中小板指", aliases: ["中小板"], market: "CN" },
-  { symbol: "399303.SZ", name: "国证2000", aliases: ["国证2000"], market: "CN" },
+  { symbol: "000001.SH", aliases: ["上证", "综指", "sse", "shanghai"], market: "CN" },
+  { symbol: "000300.SH", aliases: ["沪深300", "HS300", "csi 300"], market: "CN" },
+  { symbol: "000016.SH", aliases: ["上证50", "sse 50"], market: "CN" },
+  { symbol: "000905.SH", aliases: ["中证500", "ZZ500", "csi 500"], market: "CN" },
+  { symbol: "000852.SH", aliases: ["中证1000", "csi 1000"], market: "CN" },
+  { symbol: "399001.SZ", aliases: ["深证", "成指", "shenzhen", "szse"], market: "CN" },
+  { symbol: "399006.SZ", aliases: ["创业板", "CYB", "chinext"], market: "CN" },
+  { symbol: "399673.SZ", aliases: ["创业板50", "CYB50", "chinext 50"], market: "CN" },
+  { symbol: "399005.SZ", aliases: ["中小板", "sme"], market: "CN" },
+  { symbol: "399303.SZ", aliases: ["国证2000", "cni 2000"], market: "CN" },
 ];
 
 interface Props extends MarketConfigEditor {
@@ -101,10 +100,18 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
     [config?.indices],
   );
 
+  const catalogEntries = useMemo(
+    () => INDEX_CATALOG.map((entry) => ({
+      ...entry,
+      name: copy.indexNames[entry.symbol as keyof typeof copy.indexNames] ?? entry.symbol,
+    })),
+    [copy.indexNames],
+  );
+
   const addSearchResults = useMemo(() => {
     const q = addSearch.trim().toLowerCase();
-    if (!q) return INDEX_CATALOG.filter((e) => !existingSymbols.has(e.symbol.toUpperCase()));
-    return INDEX_CATALOG.filter((e) => {
+    if (!q) return catalogEntries.filter((e) => !existingSymbols.has(e.symbol.toUpperCase()));
+    return catalogEntries.filter((e) => {
       if (existingSymbols.has(e.symbol.toUpperCase())) return false;
       return (
         e.name.toLowerCase().includes(q) ||
@@ -112,7 +119,7 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
         e.aliases.some((a) => a.toLowerCase().includes(q))
       );
     });
-  }, [addSearch, existingSymbols]);
+  }, [addSearch, catalogEntries, existingSymbols]);
 
   function patchConfig(patch: Partial<MarketDashboardConfig>) {
     if (!readOnly) onPatch(patch);
@@ -151,7 +158,13 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
   }
 
   function resetToDefault() {
-    patchConfig({ indices: DEFAULT_INDICES.map((index) => ({ ...index })) });
+    patchConfig({
+      indices: DEFAULT_INDEX_SYMBOLS.map((symbol) => ({
+        symbol,
+        name: copy.indexNames[symbol] ?? symbol,
+        enabled: true,
+      })),
+    });
   }
 
   function handleSave() {

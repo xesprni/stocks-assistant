@@ -19,6 +19,24 @@ def init_app_schema(engine: Engine) -> None:
         _ensure_login_sessions_device_schema(conn)
         _ensure_refresh_tokens_session_schema(conn)
         _ensure_mcp_oauth_tokens_schema(conn)
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS idx_scheduler_tasks_enabled_next "
+            "ON scheduler_tasks(enabled, next_run_at)"
+        )
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS idx_scheduler_runs_user_task_started "
+            "ON scheduler_runs(user_id, task_id, started_at)"
+        )
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS idx_audit_events_user_created "
+            "ON audit_events(user_id, created_at)"
+        )
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS idx_user_roles_role ON user_roles(role_id)"
+        )
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS idx_role_permissions_key ON role_permissions(permission_key)"
+        )
 
 
 def _ensure_quant_trade_schema(conn: Connection) -> None:
@@ -48,13 +66,10 @@ def init_session_schema(engine: Engine) -> None:
             "CREATE INDEX IF NOT EXISTS idx_sessions_user_updated ON sessions(user_id, updated_at)"
         )
         conn.exec_driver_sql(
-            "CREATE INDEX IF NOT EXISTS idx_messages_session_seq ON messages(session_id, seq)"
-        )
-        conn.exec_driver_sql(
             "CREATE INDEX IF NOT EXISTS idx_trace_runs_session_started ON trace_runs(session_id, started_at)"
         )
         conn.exec_driver_sql(
-            "CREATE INDEX IF NOT EXISTS idx_trace_events_run_seq ON trace_events(run_id, seq)"
+            "CREATE INDEX IF NOT EXISTS idx_trace_events_parent ON trace_events(parent_id)"
         )
 
 

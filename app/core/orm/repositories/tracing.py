@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import desc, func, select
+from sqlalchemy.engine import Engine
 
 from app.core.orm.database import create_session_factory, create_sqlite_engine, session_scope
 from app.core.orm.migrations import init_session_schema
@@ -15,9 +16,9 @@ from app.core.orm.models.session import TraceEvent, TraceRun
 class TraceRepository:
     """Persist Agent trace runs and events."""
 
-    def __init__(self, db_path: str | Path):
+    def __init__(self, db_path: str | Path, *, engine: Engine | None = None):
         self.db_path = Path(db_path).expanduser()
-        self.engine = create_sqlite_engine(self.db_path)
+        self.engine = engine if engine is not None else create_sqlite_engine(self.db_path)
         self.session_factory = create_session_factory(self.engine)
         init_session_schema(self.engine)
 
@@ -106,15 +107,22 @@ class TraceRepository:
                 .order_by(desc(TraceRun.started_at))
                 .limit(clean_limit)
             ).all()
+            if not runs:
+                return {"session_id": session_id, "runs": [], "total": 0}
+            run_ids = [run.id for run in runs]
+            # 一次批量加载所有 run 的事件并按 run_id 分组，消除 N+1 查询。
+            all_events = session.scalars(
+                select(TraceEvent)
+                .where(TraceEvent.run_id.in_(run_ids))
+                .order_by(TraceEvent.run_id.asc(), TraceEvent.seq.asc())
+            ).all()
+            events_by_run: dict[str, list[dict[str, Any]]] = {}
+            for event in all_events:
+                events_by_run.setdefault(event.run_id, []).append(self._event_to_dict(event))
             payload = []
             for run in runs:
                 run_dict = self._run_to_dict(run)
-                events = session.scalars(
-                    select(TraceEvent)
-                    .where(TraceEvent.run_id == run.id)
-                    .order_by(TraceEvent.seq.asc())
-                ).all()
-                run_dict["events"] = [self._event_to_dict(event) for event in events]
+                run_dict["events"] = events_by_run.get(run.id, [])
                 payload.append(run_dict)
         return {"session_id": session_id, "runs": payload, "total": len(payload)}
 

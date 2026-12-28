@@ -51,17 +51,25 @@ class GetFinancialReportsTool(BaseTool):
         "required": ["symbol"],
     }
 
-    def __init__(self, settings: Any = None):
+    def __init__(self, settings: Any = None, fundamental_service: FundamentalService | None = None):
         self.settings = settings
+        self.fundamental_service = fundamental_service
 
     def execute(self, params: dict[str, Any]) -> ToolResult:
         symbol = str(params.get("symbol", "")).strip()
         kind = str(params.get("kind") or "All")
         period_value = params.get("period")
         period = str(period_value).strip() if period_value else None
+        service = self.fundamental_service
+        if service is None:
+            from app.core.tools.service_provider import resolve_tool_service
+
+            service = resolve_tool_service("fundamental")
+            if service is None:
+                return ToolResult.fail("Error: Fundamental service is not available")
         try:
             data = to_payload(
-                FundamentalService().get_financial_reports(
+                service.get_financial_reports(
                     symbol=symbol,
                     kind=kind,
                     period=period,

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any
 
 from app.constants.security import (
     PRICE_ALERT_READ_PERMISSIONS,
     PRICE_ALERT_WRITE_PERMISSIONS,
     Permission,
 )
-from app.core.tools.base_tool import BaseTool
+
+if TYPE_CHECKING:
+    from app.core.tools.base_tool import BaseTool
 
 
 def is_mcp_tool_name(name: str) -> bool:
@@ -25,7 +28,7 @@ def mcp_server_name_from_tool(name: str) -> str | None:
     return remainder.split("_", 1)[0]
 
 
-def is_tool_allowed_for_agent(name: str, settings) -> bool:
+def is_tool_allowed_for_agent(name: str, settings: Any) -> bool:
     if name == "delegate_agent" and not bool(getattr(settings, "multi_agent_enabled", False)):
         return False
     allowlist = set(str(item) for item in (getattr(settings, "agent_tool_allowlist", []) or []))
@@ -35,7 +38,7 @@ def is_tool_allowed_for_agent(name: str, settings) -> bool:
 
 
 def filter_agent_tools(
-    tools: Iterable[BaseTool], settings, user_id: str | None = None
+    tools: Iterable[BaseTool], settings: Any, user_id: str | None = None
 ) -> list[BaseTool]:
     allowed = [tool for tool in tools if is_tool_allowed_for_agent(tool.name, settings)]
     if not allowed or not user_id:
@@ -54,12 +57,12 @@ def filter_agent_tools(
         for tool in allowed
         if any(
             grants.issuperset(permissions_for_action(tool, {"action": action}))
-            for action in ("list", "add", "run")
+            for action in ("list", "signal", "add", "run")
         )
     ]
 
 
-def permissions_for_action(tool: BaseTool, params: dict) -> tuple[Permission, ...]:
+def permissions_for_action(tool: BaseTool, params: dict[str, Any]) -> tuple[Permission, ...]:
     if tool.name == "price_alerts":
         return (
             PRICE_ALERT_READ_PERMISSIONS
@@ -72,6 +75,7 @@ def permissions_for_action(tool: BaseTool, params: dict) -> tuple[Permission, ..
         "portfolio": (Permission.PORTFOLIO_READ, Permission.PORTFOLIO_WRITE),
         "watchlist": (Permission.WATCHLIST_READ, Permission.WATCHLIST_WRITE),
         "scheduler": (Permission.SCHEDULER_READ, Permission.SCHEDULER_WRITE),
+        "quant": (Permission.QUANT_READ, Permission.QUANT_TRADE),
     }
     if tool.name in domains:
         read, write = domains[tool.name]
@@ -102,7 +106,13 @@ def permissions_for_action(tool: BaseTool, params: dict) -> tuple[Permission, ..
     return (permission,)
 
 
-def require_tool_access(tool: BaseTool, params: dict, user_id: str) -> None:
+def require_tool_access(
+    tool: BaseTool,
+    params: dict[str, Any],
+    user_id: str,
+    *,
+    settings: Any = None,
+) -> None:
     from app.core.app_store import get_app_store
 
     identity = get_app_store().identity.get_auth_identity(user_id)
@@ -115,3 +125,9 @@ def require_tool_access(tool: BaseTool, params: dict, user_id: str) -> None:
         for permission in permissions_for_action(tool, params):
             if permission not in grants:
                 raise PermissionError(f"Missing permission: {permission}")
+    if (
+        settings is not None
+        and tool.name == "bash"
+        and tool.name not in getattr(settings, "agent_tool_allowlist", ())
+    ):
+        raise PermissionError("Shell execution must be enabled by the administrator")

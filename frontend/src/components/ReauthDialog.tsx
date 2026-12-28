@@ -1,7 +1,9 @@
 import { TwoFactorCodeField } from "@/components/security/TwoFactorCodeField";
 import { emptyTwoFactorInput, isCompleteTwoFactorInput, requiresTwoFactor, twoFactorError, type TwoFactorInput } from "@/components/security/two-factor-utils";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useI18n } from "@/i18n/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { KeyRound, Loader2, LogOut, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -19,6 +21,11 @@ export function ReauthDialog() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
+  const dialogRef = useRef<HTMLFormElement | null>(null);
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
+  const titleId = useId();
+  const open = Boolean(auth.reauthRequired && auth.user);
+  useDialogFocus(open, dialogRef, () => {}, passwordInputRef);
 
   useEffect(() => {
     if (!auth.reauthRequired) {
@@ -50,15 +57,23 @@ export function ReauthDialog() {
     }
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[1300] overflow-y-auto overscroll-contain grid place-items-center bg-background/70 p-4 backdrop-blur-sm">
-      <form className="apple-material-thick motion-panel w-full max-w-[420px] rounded-md border p-5" onSubmit={(event) => { event.preventDefault(); void authenticate(); }}>
+      <form
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="apple-material-thick motion-panel w-full max-w-[420px] rounded-md border p-5"
+        onSubmit={(event) => { event.preventDefault(); void authenticate(); }}
+      >
         <div className="mb-4 flex items-start gap-3">
           <div className="grid size-10 shrink-0 place-items-center rounded-md border border-primary/35 bg-primary/10 text-primary">
             <ShieldCheck className="size-5" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-base font-semibold">{copy.title}</h2>
+            <h2 id={titleId} className="text-base font-semibold">{copy.title}</h2>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
               {copy.hint}
             </p>
@@ -79,6 +94,7 @@ export function ReauthDialog() {
           <label className="block space-y-1.5 text-sm font-medium">
             <span>{copy.password}</span>
             <Input
+              ref={passwordInputRef}
               disabled={submitting}
               autoFocus
               autoComplete="current-password"
@@ -105,6 +121,7 @@ export function ReauthDialog() {
           </Button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }

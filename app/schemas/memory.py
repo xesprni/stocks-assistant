@@ -6,16 +6,6 @@ from app.schemas.base import AppModel as BaseModel
 from app.schemas.common import StatusResponse
 
 
-class MemorySearchRequest(BaseModel):
-    """记忆搜索请求"""
-
-    query: str  # 搜索查询
-    user_id: str | None = None  # 用户 ID
-    limit: int | None = None  # 最大结果数
-    min_score: float | None = None  # 最低相关度
-    include_shared: bool = True  # 是否包含共享记忆
-
-
 class MemorySearchResult(BaseModel):
     """记忆搜索结果"""
 

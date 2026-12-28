@@ -6,31 +6,51 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AppLanguage } from "@/i18n";
 import { loadConfig, saveConfig } from "@/lib/api";
+import type { AppConfig } from "@/types/app";
 import { Loader2, Save } from "lucide-react";
 import { useEffect, useState } from "react";
 
-export function MCPPage({ language }: { language: AppLanguage }) {
+export function MCPPage({
+  config,
+  language,
+  onSaved,
+}: {
+  config?: AppConfig | null;
+  language: AppLanguage;
+  onSaved?: (config: AppConfig) => void;
+}) {
   const copy = mcpPageCopy[language];
-  const [mcpServersText, setMcpServersText] = useState("{}");
-  const [toolTimeoutSeconds, setToolTimeoutSeconds] = useState(60);
+  const [mcpServersText, setMcpServersText] = useState(() => JSON.stringify(config?.mcp_servers ?? {}, null, 2));
+  const [toolTimeoutSeconds, setToolTimeoutSeconds] = useState(() => config?.mcp_tool_timeout_seconds ?? 60);
   const [isSavingTimeout, setIsSavingTimeout] = useState(false);
   const [error, setError] = useState("");
   useErrorToast(error, copy.title);
 
   useEffect(() => {
+    if (config) {
+      setMcpServersText(JSON.stringify(config.mcp_servers ?? {}, null, 2));
+      setToolTimeoutSeconds(config.mcp_tool_timeout_seconds ?? 60);
+      return;
+    }
+    let alive = true;
     loadConfig()
       .then((cfg) => {
+        if (!alive) return;
         setMcpServersText(JSON.stringify(cfg.mcp_servers ?? {}, null, 2));
         setToolTimeoutSeconds(cfg.mcp_tool_timeout_seconds ?? 60);
       })
-      .catch((e) => setError(e instanceof Error ? e.message : copy.loadFailed));
-  }, []);
+      .catch((e) => {
+        if (alive) setError(e instanceof Error ? e.message : copy.loadFailed);
+      });
+    return () => { alive = false; };
+  }, [config, copy.loadFailed]);
 
   async function handleServersChange(updated: Record<string, Record<string, unknown>>) {
     setError("");
     try {
       const next = await saveConfig({ mcp_servers: updated });
       setMcpServersText(JSON.stringify(next.mcp_servers ?? {}, null, 2));
+      onSaved?.(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : copy.saveFailed);
     }
@@ -43,6 +63,7 @@ export function MCPPage({ language }: { language: AppLanguage }) {
       const timeout = Math.max(1, Number(toolTimeoutSeconds) || 60);
       const next = await saveConfig({ mcp_tool_timeout_seconds: timeout });
       setToolTimeoutSeconds(next.mcp_tool_timeout_seconds ?? timeout);
+      onSaved?.(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : copy.saveFailed);
     } finally {

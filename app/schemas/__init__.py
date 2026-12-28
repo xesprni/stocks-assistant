@@ -108,16 +108,6 @@ class ChatSessionListResponse(BaseModel):
     total: int
 
 
-class StreamEvent(BaseModel):
-    """SSE 流式事件"""
-
-    type: str  # 事件类型
-    timestamp: float  # 时间戳
-    run_id: str | None = None
-    event_id: int | None = None
-    data: dict[str, Any] | None = None  # 事件数据
-
-
 class DeleteSessionsResponse(DeleteResponse):
     tracing: str = "cleared_by_session_cascade"
 

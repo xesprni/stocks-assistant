@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import delete, desc, func, select
+from sqlalchemy import delete, desc, func, select, text
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -74,6 +74,27 @@ class IntegrationRepository:
                     },
                 )
             )
+
+    def update_scheduler_task(
+        self, task_id: str, updates: dict[str, Any], *, user_id: str | None = None
+    ) -> dict[str, Any] | None:
+        """在写事务内读取并合并更新调度任务，避免并发修改丢失字段。"""
+        now = utc_now()
+        with session_scope(self.session_factory) as session:
+            session.execute(text("BEGIN IMMEDIATE"))
+            row = session.get(SchedulerTask, task_id)
+            if not row or (user_id and row.user_id != user_id):
+                return None
+            task = json_loads(row.task_json, {})
+            task.update(updates)
+            task["updated_at"] = now
+            if user_id:
+                task["user_id"] = user_id
+            row.task_json = json_dumps(task)
+            row.enabled = int(bool(task.get("enabled", True)))
+            row.next_run_at = task.get("next_run_at")
+            row.updated_at = now
+            return task
 
     def delete_scheduler_task(self, task_id: str, user_id: str | None = None) -> bool:
         with session_scope(self.session_factory) as session:

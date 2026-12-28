@@ -3,22 +3,28 @@ import hashlib
 import json
 import logging
 import math
-import os
 import re
 import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from app.constants.memory import MAX_MEMORY_FILE_BYTES, MEMORY_ALLOWED_SUFFIXES
 from app.core.memory.chunker import TextChunker
 from app.core.memory.config import MemoryConfig
 from app.core.memory.embedding import (
     EmbeddingProvider,
     EmbeddingUnavailableError,
-    create_embedding_provider,
 )
 from app.core.memory.storage import MemoryChunk, MemoryStorage, SearchResult
 from app.core.memory.summarizer import MemoryFlushManager, create_memory_files_if_needed
+from app.core.safe_fs import (
+    resolve_within_root,
+    safe_read_text,
+    safe_unlink,
+    safe_write_text,
+    validate_relative_path,
+)
 from app.schemas.memory import MemoryClearResult, MemoryDeleteResult, MemoryStatusResponse
 
 logger = logging.getLogger("stocks-assistant.memory")
@@ -54,27 +60,12 @@ class MemoryManager:
             overlap_tokens=self.config.chunk_overlap_tokens,
         )
 
-        self.embedding_provider = None
-        if embedding_provider:
-            self.embedding_provider = embedding_provider
-        else:
-            try:
-                api_key = os.environ.get("OPENAI_API_KEY") or os.environ.get("EMBEDDING_API_KEY")
-                api_base = os.environ.get("OPENAI_API_BASE") or os.environ.get("EMBEDDING_API_BASE")
-                if api_key:
-                    self.embedding_provider = create_embedding_provider(
-                        provider="openai",
-                        model=self.config.embedding_model,
-                        api_key=api_key,
-                        api_base=api_base,
-                    )
-            except Exception as e:
-                logger.warning("[MemoryManager] Embedding init failed: %s", e)
-
-            if self.embedding_provider is None:
-                logger.info(
-                    "[MemoryManager] Memory will work with keyword search only (no vector search)"
-                )
+        # 仅接受外部注入的 EmbeddingProvider（由应用 SQLite 有效配置组装），不再读取环境变量回退。
+        self.embedding_provider = embedding_provider
+        if self.embedding_provider is None:
+            logger.info(
+                "[MemoryManager] Memory will work with keyword search only (no vector search)"
+            )
 
         workspace_dir = self.config.get_workspace()
         self.flush_manager = MemoryFlushManager(
@@ -189,6 +180,49 @@ class MemoryManager:
             metadata,
         )
 
+    def _resolve_memory_file_boundary(
+        self,
+        path: str,
+        *,
+        user_id: str | None = None,
+        scope: str = "shared",
+    ) -> tuple[Path, Path, Path]:
+        """在服务层强制校验记忆文件归属目录、.md 后缀与无符号链接边界。"""
+        workspace_dir = self.config.get_workspace().resolve()
+        rel = validate_relative_path(path)
+        resolved = (workspace_dir / rel).resolve()
+        if not resolved.is_relative_to(workspace_dir):
+            raise PermissionError("Memory path outside workspace")
+
+        effective_owner = self.owner_user_id or (user_id if scope == "user" else None)
+        if self.owner_user_id and user_id and user_id != self.owner_user_id:
+            raise PermissionError("Cannot access another user's memory")
+
+        if effective_owner:
+            if any(sep in effective_owner for sep in ("/", "\\", "..")):
+                raise ValueError("Invalid user_id")
+            user_root = (workspace_dir / "memory" / "users" / effective_owner).resolve()
+            if not resolved.is_relative_to(user_root):
+                raise PermissionError("Memory path outside current user's memory directory")
+            resolved, canonical_sub = resolve_within_root(
+                user_root,
+                resolved.relative_to(user_root),
+                allowed_suffixes=MEMORY_ALLOWED_SUFFIXES,
+            )
+            return user_root, canonical_sub, resolved
+
+        resolved, canonical_rel = resolve_within_root(
+            workspace_dir,
+            rel,
+            allowed_suffixes=MEMORY_ALLOWED_SUFFIXES,
+        )
+        if canonical_rel.as_posix() == "MEMORY.md":
+            return workspace_dir, Path("MEMORY.md"), resolved
+        memory_root = (workspace_dir / "memory").resolve()
+        if not resolved.is_relative_to(memory_root):
+            raise PermissionError("Memory path outside memory directory")
+        return memory_root, resolved.relative_to(memory_root), resolved
+
     def _add_memory_sync(
         self,
         content: str,
@@ -201,28 +235,39 @@ class MemoryManager:
         if not content.strip():
             return
 
+        effective_owner = self.owner_user_id or (user_id if scope == "user" else None)
         if not path:
-            if user_id and scope == "user":
-                path = f"memory/users/{user_id}/MEMORY.md"
-            else:
-                path = "MEMORY.md"
+            path = f"memory/users/{effective_owner}/MEMORY.md" if effective_owner else "MEMORY.md"
 
-        workspace_dir = self.config.get_workspace().resolve()
-        file_path = (workspace_dir / path).resolve()
-        if not file_path.is_relative_to(workspace_dir):
-            raise ValueError("Memory path outside workspace")
-        file_path.parent.mkdir(parents=True, exist_ok=True)
+        allowed_root, sub_rel, file_path = self._resolve_memory_file_boundary(
+            path, user_id=user_id, scope=scope
+        )
 
         # add_memory 现在在线程池执行，同一文件的“读旧内容 → 追加 → 重建索引”
         # 必须整体串行，否则两个并发追加会互相覆盖。RLock 允许索引阶段重入。
         with self._index_lock:
-            existing = file_path.read_text(encoding="utf-8") if file_path.exists() else ""
+            try:
+                existing = safe_read_text(
+                    allowed_root,
+                    sub_rel,
+                    max_bytes=MAX_MEMORY_FILE_BYTES,
+                    allowed_suffixes=MEMORY_ALLOWED_SUFFIXES,
+                )
+            except FileNotFoundError:
+                existing = ""
             timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             entry = f"## {timestamp}\n\n{content.strip()}\n"
             separator = "\n" if existing.strip() else ""
             if existing and not existing.endswith("\n"):
                 existing += "\n"
-            file_path.write_text(f"{existing}{separator}{entry}", encoding="utf-8")
+            safe_write_text(
+                allowed_root,
+                sub_rel,
+                f"{existing}{separator}{entry}",
+                max_bytes=MAX_MEMORY_FILE_BYTES,
+                allowed_suffixes=MEMORY_ALLOWED_SUFFIXES,
+                create_parents=True,
+            )
 
             # 同一文件追加后整文件重建索引，避免旧 chunk 行号与新内容失配。
             self._sync_file_sync(file_path, source, scope, user_id, metadata=metadata)
@@ -231,8 +276,11 @@ class MemoryManager:
         """同步记忆文件到索引
 
         扫描工作空间中的 MEMORY.md、memory/、knowledge/ 目录，
-        对有变化的文件重新分块、向量化并更新索引。
+        在线程池完成磁盘枚举与增量索引，避免阻塞事件循环。
         """
+        await asyncio.to_thread(self._sync_all_sync, force)
+
+    def _sync_all_sync(self, force: bool = False) -> None:
         workspace_dir = self.config.get_workspace().resolve()
         for path in tuple(self._pending_embeddings):
             if not (workspace_dir / path).is_file():
@@ -244,36 +292,38 @@ class MemoryManager:
             user_memory_dir = workspace_dir / "memory" / "users" / self.owner_user_id
             if user_memory_dir.exists():
                 for file_path in user_memory_dir.rglob("*.md"):
-                    if any(
+                    if file_path.is_symlink() or any(
                         part.startswith(".") for part in file_path.relative_to(workspace_dir).parts
                     ):
                         continue
-                    await self._sync_file(file_path, "memory", "user", self.owner_user_id)
+                    self._sync_file_sync(file_path, "memory", "user", self.owner_user_id)
             user_workspace = workspace_dir / "users" / self.owner_user_id
             user_memory_file = user_workspace / "MEMORY.md"
-            if user_memory_file.exists():
-                await self._sync_file(user_memory_file, "memory", "user", self.owner_user_id)
+            if user_memory_file.exists() and not user_memory_file.is_symlink():
+                self._sync_file_sync(user_memory_file, "memory", "user", self.owner_user_id)
             user_memory_dir = user_workspace / "memory"
             if user_memory_dir.exists():
                 for file_path in user_memory_dir.rglob("*.md"):
-                    if any(
+                    if file_path.is_symlink() or any(
                         part.startswith(".") for part in file_path.relative_to(workspace_dir).parts
                     ):
                         continue
-                    await self._sync_file(file_path, "memory", "user", self.owner_user_id)
+                    self._sync_file_sync(file_path, "memory", "user", self.owner_user_id)
             for file_path in KnowledgeService(str(user_workspace)).markdown_files():
-                await self._sync_file(file_path, "knowledge", "user", self.owner_user_id)
+                self._sync_file_sync(file_path, "knowledge", "user", self.owner_user_id)
             self._dirty = False
             return
 
         memory_file = workspace_dir / "MEMORY.md"
-        if memory_file.exists():
-            await self._sync_file(memory_file, "memory", "shared", None)
+        if memory_file.exists() and not memory_file.is_symlink():
+            self._sync_file_sync(memory_file, "memory", "shared", None)
 
         memory_dir = workspace_dir / "memory"
         if memory_dir.exists():
             for file_path in memory_dir.rglob("*.md"):
-                if any(part.startswith(".") for part in file_path.relative_to(workspace_dir).parts):
+                if file_path.is_symlink() or any(
+                    part.startswith(".") for part in file_path.relative_to(workspace_dir).parts
+                ):
                     continue
                 rel_path = file_path.relative_to(workspace_dir)
                 parts = rel_path.parts
@@ -294,10 +344,10 @@ class MemoryManager:
                     user_id = None
                     scope = "shared"
 
-                await self._sync_file(file_path, "memory", scope, user_id)
+                self._sync_file_sync(file_path, "memory", scope, user_id)
 
         for file_path in KnowledgeService(str(workspace_dir)).markdown_files():
-            await self._sync_file(file_path, "knowledge", "shared", None)
+            self._sync_file_sync(file_path, "knowledge", "shared", None)
 
         self._dirty = False
 
@@ -373,7 +423,13 @@ class MemoryManager:
             file_path = file_path.resolve()
             if not file_path.is_relative_to(workspace_dir):
                 raise ValueError("Index path outside workspace")
-            content = file_path.read_text(encoding="utf-8")
+            rel = file_path.relative_to(workspace_dir)
+            content = safe_read_text(
+                workspace_dir,
+                rel,
+                max_bytes=MAX_MEMORY_FILE_BYTES,
+                allowed_suffixes=MEMORY_ALLOWED_SUFFIXES,
+            )
         file_hash = self._index_hash(content)
         rel_path = str(file_path.relative_to(workspace_dir))
 
@@ -489,21 +545,21 @@ class MemoryManager:
     def delete_memory_path(self, path: str, delete_file: bool = True) -> MemoryDeleteResult:
         """Delete a memory path from the index and optionally from disk."""
         workspace_dir = self.config.get_workspace().resolve()
-        file_path = (workspace_dir / path).resolve()
-        if not file_path.is_relative_to(workspace_dir):
-            raise ValueError("Memory path outside workspace")
+        allowed_root, sub_rel, file_path = self._resolve_memory_file_boundary(
+            path,
+            user_id=self.owner_user_id,
+            scope="user" if self.owner_user_id else "shared",
+        )
+        canonical_path = file_path.relative_to(workspace_dir).as_posix()
 
         deleted_file = False
-        if delete_file and file_path.exists():
-            if file_path.is_dir():
-                raise ValueError("Cannot delete a directory as a memory file")
-            if file_path.suffix.lower() != ".md":
-                raise ValueError("Only markdown memory files can be deleted")
-            file_path.unlink()
-            deleted_file = True
+        if delete_file:
+            deleted_file = safe_unlink(
+                allowed_root, sub_rel, allowed_suffixes=MEMORY_ALLOWED_SUFFIXES
+            )
 
-        deleted_index = self.storage.delete_indexed_file(path)
-        self._pending_embeddings.discard(path)
+        deleted_index = self.storage.delete_indexed_file(canonical_path)
+        self._pending_embeddings.discard(canonical_path)
         self._dirty = False
         return MemoryDeleteResult(
             deleted_file=deleted_file,
@@ -513,19 +569,19 @@ class MemoryManager:
 
     def clear_user_memory(self, user_id: str) -> MemoryClearResult:
         """Clear all markdown memory files and indexed chunks for one user."""
-        if not user_id:
+        if not user_id or any(sep in user_id for sep in ("/", "\\", "..")):
             raise ValueError("user_id is required")
 
         workspace_dir = self.config.get_workspace().resolve()
         user_prefix = f"memory/users/{user_id}/"
         user_dir = (workspace_dir / user_prefix).resolve()
-        if not user_dir.is_relative_to(workspace_dir):
+        if not user_dir.is_relative_to(workspace_dir / "memory" / "users"):
             raise ValueError("Memory path outside workspace")
 
         deleted_files = 0
         if user_dir.exists():
             for file_path in user_dir.rglob("*.md"):
-                if file_path.is_file():
+                if not file_path.is_symlink() and file_path.is_file():
                     file_path.unlink()
                     deleted_files += 1
 

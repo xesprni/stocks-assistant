@@ -7,6 +7,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from app.constants.tools import MAX_WORKSPACE_FILE_BYTES
+from app.core.safe_fs import safe_read_text
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.paths import resolve_workspace_path
 
@@ -43,18 +45,22 @@ class ReadFileTool(BaseTool):
         num_lines = params.get("num_lines")
         try:
             file_path = resolve_workspace_path(self.workspace_dir, path)
-        except ValueError as exc:
-            return ToolResult.fail(str(exc))
-        if not file_path.exists():
-            return ToolResult.fail(f"Error: file not found: {path}")
-        try:
-            content = file_path.read_text(encoding="utf-8")
-            lines = content.split("\n")
-            start_idx = max(0, start_line - 1)
-            selected = lines[start_idx : start_idx + num_lines] if num_lines else lines[start_idx:]
-            result = "\n".join(f"{start_idx + i + 1}: {line}" for i, line in enumerate(selected))
-            return ToolResult.success(
-                f"File: {path} (lines {start_idx + 1}-{start_idx + len(selected)} of {len(lines)})\n\n{result}"
+            rel_path = file_path.relative_to(self.workspace_dir)
+            # 经 dir_fd + O_NOFOLLOW | O_NONBLOCK 读取普通文件，阻止软链接与管道阻塞。
+            content = safe_read_text(
+                self.workspace_dir, rel_path, max_bytes=MAX_WORKSPACE_FILE_BYTES
             )
+        except FileNotFoundError:
+            return ToolResult.fail(f"Error: file not found: {path}")
+        except (ValueError, PermissionError) as exc:
+            return ToolResult.fail(str(exc))
         except Exception as e:
             return ToolResult.fail(f"Error reading file: {e}")
+
+        lines = content.split("\n")
+        start_idx = max(0, start_line - 1)
+        selected = lines[start_idx : start_idx + num_lines] if num_lines else lines[start_idx:]
+        result = "\n".join(f"{start_idx + i + 1}: {line}" for i, line in enumerate(selected))
+        return ToolResult.success(
+            f"File: {path} (lines {start_idx + 1}-{start_idx + len(selected)} of {len(lines)})\n\n{result}"
+        )

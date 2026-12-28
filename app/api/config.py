@@ -1,6 +1,7 @@
 """应用配置管理 API。"""
 
 import asyncio
+import logging
 from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Any
@@ -26,14 +27,18 @@ from app.constants.configuration import (
 )
 from app.constants.security import Permission
 from app.core.app_store import get_app_store
-from app.core.configuration.runtime import invalidate_runtime
-from app.core.configuration.service import ConfigPermissionError, persist_config_update
+from app.core.configuration.service import (
+    ConfigPermissionError,
+    can_mutate_personal_config,
+    persist_config_update,
+)
 from app.core.market.longbridge_oauth import (
     LongbridgeOAuthOriginError,
     longbridge_oauth_service,
     oauth_connected,
 )
 from app.core.notifications.telegram import TelegramConfigError, TelegramSender
+from app.core.public_http import validate_outbound_url
 from app.core.security import CurrentUser, require_permissions, user_workspace_dir
 from app.schemas.common import StatusResponse
 from app.schemas.config import (
@@ -54,6 +59,7 @@ from app.schemas.longbridge_oauth import (
 )
 
 router = APIRouter()
+logger = logging.getLogger("stocks-assistant.api.config")
 
 
 def _readiness_checks(settings: Settings) -> list[ConnectionCheck]:
@@ -210,7 +216,8 @@ def _mask_mcp_servers(servers: dict[str, dict[str, Any]]) -> dict[str, dict[str,
 
         return {name: mask_mcp_server_config(cfg) for name, cfg in servers.items()}
     except Exception:
-        return {}
+        logger.warning("Failed to mask MCP server configs", exc_info=True)
+        return {name: {"error": "mask_failed"} for name in servers}
 
 
 def _codex_oauth_status(settings: Settings) -> CodexOAuthStatus:
@@ -232,11 +239,6 @@ def _embedding_codex_oauth_status(settings: Settings) -> CodexOAuthStatus:
         return CodexOAuthStatus(available=False, account_id="", error=str(exc))
 
 
-def _refresh_runtime_caches(patch: dict[str, Any]) -> None:
-    """保留旧导出；业务服务直接使用公共失效入口。"""
-    invalidate_runtime(patch)
-
-
 @router.get("", response_model=AppConfig)
 def get_config(
     current: CurrentUser = Depends(require_permissions(Permission.CONFIG_READ)),
@@ -256,16 +258,27 @@ async def _persist_config_update(update: ConfigUpdate, current: CurrentUser) -> 
     except ConfigPermissionError as exc:
         raise HTTPException(status_code=HTTPStatus.FORBIDDEN, detail=str(exc)) from exc
     except ValidationError as exc:
+        # ValidationError 是 ValueError 的子类，必须先于 ValueError 捕获并返回 422。
         # 输入可能含凭据；对外保留错误字段和原因即可。
         raise HTTPException(
             status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
             detail=exc.errors(include_input=False, include_context=False),
         ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
     return _settings_to_response(
         settings,
         personal_keys=set(get_app_store().get_user_config(current.id)),
         hide_inherited_personal=not current.can(Permission.CONFIG_WRITE),
     )
+
+
+def _require_personal_config_write(current: CurrentUser) -> None:
+    if not can_mutate_personal_config(current):
+        raise HTTPException(
+            status_code=HTTPStatus.FORBIDDEN,
+            detail="Read-only accounts cannot perform this configuration action",
+        )
 
 
 @router.patch("", response_model=AppConfig)
@@ -290,6 +303,7 @@ async def start_longbridge_oauth(
     options: LongbridgeOAuthStart | None = None,
     current: CurrentUser = Depends(require_permissions(Permission.CONFIG_READ)),
 ) -> LongbridgeOAuthStatus:
+    _require_personal_config_write(current)
     origin = request.headers.get("origin")
     if not origin or origin == "null":
         origin = options.browser_origin if options else None
@@ -314,6 +328,7 @@ async def complete_longbridge_oauth(reply: LongbridgeOAuthCallback) -> StatusRes
 async def disconnect_longbridge_oauth(
     current: CurrentUser = Depends(require_permissions(Permission.CONFIG_READ)),
 ) -> LongbridgeOAuthStatus:
+    _require_personal_config_write(current)
     return await longbridge_oauth_service.disconnect(current)
 
 
@@ -342,6 +357,7 @@ async def test_connection(
     current: CurrentUser = Depends(require_permissions(Permission.CONFIG_READ)),
 ) -> ConnectionTestResponse:
     """在用户明确点击测试后，对已保存的外部依赖执行最小只读检查。"""
+    _require_personal_config_write(current)
     component = component.strip().lower()
     if component not in {"llm", "embedding", "longbridge"}:
         raise HTTPException(
@@ -351,6 +367,24 @@ async def test_connection(
     readiness = {item.component: item for item in _readiness_checks(settings)}[component]
     if not readiness.configured:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=readiness.detail)
+
+    # 非管理员连接测试前按当前 DNS 校验自定义出站地址，阻止借重绑定探测内网服务。
+    if not current.is_admin:
+        user_cfg = get_app_store().get_user_config(current.id)
+        target_url = ""
+        if component == "llm" and "llm_api_base" in user_cfg:
+            target_url = settings.llm_api_base
+        elif component == "embedding" and (
+            "embedding_api_base" in user_cfg or "llm_api_base" in user_cfg
+        ):
+            target_url = settings.embedding_api_base or settings.llm_api_base
+        if target_url:
+            try:
+                await asyncio.to_thread(
+                    validate_outbound_url, target_url, allow_local=False, resolve_dns=True
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
 
     try:
         if component == "llm":
@@ -393,8 +427,12 @@ async def test_connection(
             )
             detail = "Longbridge 行情连接成功"
     except Exception as exc:
+        # 避免将上游任意原始响应体直接回显给前端（降低 SSRF 响应泄露面）。
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+        summary = f"HTTP {status_code}" if isinstance(status_code, int) else f"{type(exc).__name__}"
         raise HTTPException(
-            status_code=HTTPStatus.BAD_GATEWAY, detail=f"{component} connection test failed: {exc}"
+            status_code=HTTPStatus.BAD_GATEWAY,
+            detail=f"{component} connection test failed ({summary})",
         ) from exc
 
     return ConnectionTestResponse(
@@ -435,7 +473,20 @@ async def test_telegram(
     current: CurrentUser = Depends(require_permissions(Permission.CONFIG_READ)),
 ) -> TelegramTestResponse:
     """使用已保存的 Telegram 配置发送测试消息。"""
+    _require_personal_config_write(current)
     settings = get_effective_settings(current.id)
+    if not current.is_admin:
+        user_cfg = get_app_store().get_user_config(current.id)
+        if "telegram_api_base" in user_cfg and settings.telegram_api_base:
+            try:
+                await asyncio.to_thread(
+                    validate_outbound_url,
+                    settings.telegram_api_base,
+                    allow_local=False,
+                    resolve_dns=True,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
     # 图片只允许从当前用户工作空间读取，不能使用系统根目录作为文件边界。
     sender = TelegramSender.from_settings(
         settings, workspace_dir=user_workspace_dir(settings.workspace_dir, current.id)
@@ -455,7 +506,9 @@ async def test_telegram(
     except (TelegramConfigError, ValueError) as exc:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=HTTPStatus.BAD_GATEWAY, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=HTTPStatus.BAD_GATEWAY, detail="Telegram delivery failed"
+        ) from exc
 
     return TelegramTestResponse(
         ok=True,

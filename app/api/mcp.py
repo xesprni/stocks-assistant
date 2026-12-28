@@ -1,5 +1,6 @@
 """MCP 服务器状态和工具查询 API。"""
 
+import logging
 import time
 from html import escape
 from http import HTTPStatus
@@ -12,6 +13,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from app.config import get_effective_settings
 from app.constants.mcp import MCP_OAUTH_STATE_TTL_SECONDS
 from app.constants.security import Permission
+from app.core.public_http import validate_oauth_authorize_url
 from app.core.security import CurrentUser, require_permissions
 from app.core.tools.mcp.config import (
     LEGACY_SSE_TRANSPORT,
@@ -30,6 +32,7 @@ from app.schemas.mcp import (
 )
 
 router = APIRouter()
+logger = logging.getLogger("stocks-assistant.api.mcp")
 _PENDING_OAUTH_USERS: dict[tuple[str, str], tuple[str, float]] = {}
 
 
@@ -71,6 +74,8 @@ async def _start_mcp_oauth_authorization(
                 server_name,
                 redirect_uri,
             )
+        # 校验上游返回的授权跳转地址，阻断 javascript:/data: 等非法协议。
+        authorization_url = validate_oauth_authorize_url(authorization_url)
         _remember_oauth_user(server_name, authorization_url, current_user.id)
         return authorization_url
     except HTTPException:
@@ -282,8 +287,12 @@ async def delete_mcp_oauth(
 
         with lease_mcp_manager_for_user(current_user.id) as manager:
             await run_in_threadpool(manager.clear_oauth_credentials_sync, server_name)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed to clear MCP OAuth tokens for '%s': %s", server_name, exc)
+        raise HTTPException(
+            status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
+            detail=f"Failed to clear OAuth tokens for '{server_name}'",
+        ) from exc
 
     return MessageResponse(message=f"OAuth tokens for '{server_name}' cleared")
 
@@ -307,8 +316,8 @@ def get_mcp_server_tools(
         from app.deps import get_mcp_manager_for_user
 
         manager = get_mcp_manager_for_user(current_user.id)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed to load MCP manager for '%s' tools: %s", server_name, exc)
 
     if manager:
         prefix = f"mcp_{server_name}_"

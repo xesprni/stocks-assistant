@@ -138,12 +138,9 @@ class WatchlistTool(BaseTool):
     def _get_watchlist_service(self):
         if self.watchlist_service is not None:
             return self.watchlist_service
-        try:
-            from app.deps import get_watchlist_service
+        from app.core.tools.service_provider import resolve_tool_service
 
-            return get_watchlist_service()
-        except Exception:
-            return None
+        return resolve_tool_service("watchlist")
 
     def _list(self, service: Any, params: dict[str, Any]) -> WatchlistToolList:
         category = self._category(params.get("category"))

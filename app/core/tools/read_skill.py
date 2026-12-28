@@ -88,12 +88,9 @@ class ReadSkillTool(BaseTool):
         )
 
     def _get_skill_manager(self):
-        try:
-            from app.deps import get_skill_manager
+        from app.core.tools.service_provider import resolve_tool_service
 
-            return get_skill_manager()
-        except Exception:
-            return None
+        return resolve_tool_service("skills")
 
     @staticmethod
     def _find_entry(entries: list[SkillEntry], skill_name: str) -> SkillEntry | None:

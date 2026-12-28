@@ -2,7 +2,7 @@ import { getMessages, i18n } from "@/i18n";
 import { ArrowLeft, BriefcaseBusiness, Building2, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
-import { FinancialReportsPage } from "@/components/FinancialReportsPage";
+import { FinancialReportsPage } from "@/pages/FinancialReportsPage";
 import { companyTabs } from "@/components/company-tabs";
 import TechnicalAnalysis from "@/components/TechnicalAnalysis";
 import { Button } from "@/components/ui/button";

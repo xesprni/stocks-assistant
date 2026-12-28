@@ -77,6 +77,10 @@ class ChatSessionRepository:
             row = session.execute(self._summaries().where(ChatSession.id == session_id)).first()
             return self._session_summary(*row) if row else None
 
+    def get_session_owner(self, session_id: str) -> str | None:
+        with session_scope(self.session_factory) as session:
+            return session.scalar(select(ChatSession.user_id).where(ChatSession.id == session_id))
+
     def get_messages(
         self,
         session_id: str,
@@ -90,8 +94,14 @@ class ChatSessionRepository:
             if before_seq is not None:
                 stmt = stmt.where(ChatMessage.seq < before_seq)
             stmt = stmt.order_by(ChatMessage.seq.desc()).limit(limit)
+            # 仅在按字符预算早停时流式逐行拉取，普通分页直接整页读取减少 DBAPI 往返。
+            rows = (
+                session.scalars(stmt.execution_options(yield_per=1))
+                if char_budget is not None
+                else session.scalars(stmt).all()
+            )
             messages = []
-            for row in session.scalars(stmt.execution_options(yield_per=1)):
+            for row in rows:
                 message = self._message_to_dict(row)
                 if char_budget is not None:
                     if char_budget <= 0:

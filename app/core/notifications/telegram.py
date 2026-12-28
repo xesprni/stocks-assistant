@@ -563,9 +563,10 @@ def _telegram_error_detail(response: httpx.Response) -> str:
     try:
         data = response.json()
     except ValueError:
-        return response.text[:500]
+        # 非 JSON 响应可能是反向代理或非 Telegram 端点返回页，不回显原始正文。
+        return response.reason_phrase or "unexpected non-JSON response"
     detail = data.get("description") if isinstance(data, dict) else None
-    return str(detail or data)[:500]
+    return str(detail or "API error")[:200]
 
 
 def _should_retry_without_parse_mode(response: httpx.Response) -> bool:

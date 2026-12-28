@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import delete, desc, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.constants.security import REFRESH_REUSE_GRACE_SECONDS
 from app.core.app_store_defs import LOGIN_DEVICE_ONLINE_SECONDS, json_dumps, utc_now
 from app.core.orm.database import session_scope
 from app.core.orm.models.app import AuditEvent, LoginSession, RefreshToken, User, UserTwoFactor
@@ -107,62 +108,119 @@ class LoginSessionRepository:
         user_agent: str,
         ip_address: str,
     ) -> tuple[str, str]:
+        reuse_detected = False
         with session_scope(self.session_factory) as db:
             # 获取写锁后才验证、消费旧令牌和创建后继；任一步失败均回滚。
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             now = utc_now()
+            now_dt = datetime.now(UTC)
             old = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == old_hash))
-            if old is None or old.revoked_at or _parse_utc(old.expires_at) <= datetime.now(UTC):
+            if old is None:
                 raise ValueError("Refresh token is invalid or expired")
-            if not db.scalar(select(User.is_active).where(User.id == old.user_id)):
-                raise ValueError("User is inactive or missing")
-            if old.session_id:
-                login = db.get(LoginSession, old.session_id)
-                if login and _parse_utc(login.expires_at) <= datetime.now(UTC):
-                    raise ValueError("Login session expired; please sign in again")
-                if not login or login.user_id != old.user_id or login.revoked_at:
-                    raise ValueError("Login session is no longer active")
-                login.last_seen_at = now
-                login.last_ip_address = ip_address[:100]
-                if user_agent:
-                    login.user_agent = user_agent[:500]
-                if device_id:
-                    login.device_id = device_id
-            else:
-                factor = db.get(UserTwoFactor, old.user_id)
-                if factor and factor.secret_encrypted:
-                    raise ValueError("Two-factor authentication requires a new login")
-                sid = str(uuid.uuid4())
-                if device_id:
-                    _revoke_device_sessions(db, old.user_id, device_id, now)
-                login = LoginSession(
-                    id=sid,
-                    user_id=old.user_id,
-                    device_id=device_id or sid,
-                    created_at=now,
-                    last_seen_at=now,
-                    expires_at=session_expires.isoformat(),
-                    ip_address=(ip_address or old.ip_address)[:100],
-                    last_ip_address=ip_address[:100],
-                    user_agent=(user_agent or old.user_agent)[:500],
+            if old.revoked_at:
+                # 检测到已轮换刷新令牌在宽限期外或后继已使用后再次重放时，吊销整条会话家族。
+                successor_used = False
+                if old.replaced_by:
+                    successor_row = db.get(RefreshToken, old.replaced_by)
+                    successor_used = bool(successor_row and successor_row.revoked_at)
+                elapsed = (now_dt - _parse_utc(old.revoked_at)).total_seconds()
+                if old.session_id and (
+                    not old.replaced_by or successor_used or elapsed >= REFRESH_REUSE_GRACE_SECONDS
+                ):
+                    db.execute(
+                        update(LoginSession)
+                        .where(LoginSession.id == old.session_id, LoginSession.revoked_at.is_(None))
+                        .values(revoked_at=now)
+                    )
+                    db.execute(
+                        update(RefreshToken)
+                        .where(
+                            RefreshToken.session_id == old.session_id,
+                            RefreshToken.revoked_at.is_(None),
+                        )
+                        .values(revoked_at=now)
+                    )
+                    db.add(
+                        AuditEvent(
+                            id=str(uuid.uuid4()),
+                            user_id=old.user_id,
+                            action="auth.refresh_token_reuse",
+                            resource="login_sessions",
+                            detail_json=json_dumps(
+                                {"session_id": old.session_id, "token_id": old.id}
+                            ),
+                            created_at=now,
+                        )
+                    )
+                    reuse_detected = True
+                else:
+                    raise ValueError("Refresh token is invalid or expired")
+            elif _parse_utc(old.expires_at) <= now_dt:
+                raise ValueError("Refresh token is invalid or expired")
+            if not reuse_detected:
+                if not db.scalar(select(User.is_active).where(User.id == old.user_id)):
+                    raise ValueError("User is inactive or missing")
+                if old.session_id:
+                    login = db.get(LoginSession, old.session_id)
+                    if login and _parse_utc(login.expires_at) <= now_dt:
+                        raise ValueError("Login session expired; please sign in again")
+                    if not login or login.user_id != old.user_id or login.revoked_at:
+                        raise ValueError("Login session is no longer active")
+                    login.last_seen_at = now
+                    login.last_ip_address = ip_address[:100]
+                    if user_agent:
+                        login.user_agent = user_agent[:500]
+                    if device_id:
+                        login.device_id = device_id
+                else:
+                    factor = db.get(UserTwoFactor, old.user_id)
+                    if factor and factor.secret_encrypted:
+                        raise ValueError("Two-factor authentication requires a new login")
+                    sid = str(uuid.uuid4())
+                    if device_id:
+                        _revoke_device_sessions(db, old.user_id, device_id, now)
+                    login = LoginSession(
+                        id=sid,
+                        user_id=old.user_id,
+                        device_id=device_id or sid,
+                        created_at=now,
+                        last_seen_at=now,
+                        expires_at=session_expires.isoformat(),
+                        ip_address=(ip_address or old.ip_address)[:100],
+                        last_ip_address=ip_address[:100],
+                        user_agent=(user_agent or old.user_agent)[:500],
+                    )
+                    db.add(login)
+                    db.flush()
+                successor = str(uuid.uuid4())
+                db.add(
+                    RefreshToken(
+                        id=successor,
+                        user_id=old.user_id,
+                        session_id=login.id,
+                        token_hash=new_hash,
+                        expires_at=min(expires, _parse_utc(login.expires_at)).isoformat(),
+                        created_at=now,
+                        user_agent=user_agent[:500],
+                        ip_address=ip_address[:100],
+                    )
                 )
-                db.add(login)
-                db.flush()
-            successor = str(uuid.uuid4())
-            db.add(
-                RefreshToken(
-                    id=successor,
-                    user_id=old.user_id,
-                    session_id=login.id,
-                    token_hash=new_hash,
-                    expires_at=min(expires, _parse_utc(login.expires_at)).isoformat(),
-                    created_at=now,
-                    user_agent=user_agent[:500],
-                    ip_address=ip_address[:100],
+                old.revoked_at, old.replaced_by = now, successor
+                return old.user_id, login.id
+        raise ValueError("Refresh token reuse detected; session revoked")
+
+    def has_revoked_session_since(self, user_id: str, issued_at_iso: str) -> bool:
+        """检查用户是否在指定令牌签发后存在会话撤销记录，阻止无 sid 旧令牌伪造设备头续命。"""
+        with session_scope(self.session_factory) as db:
+            return bool(
+                db.scalar(
+                    select(LoginSession.id).where(
+                        LoginSession.user_id == user_id,
+                        LoginSession.revoked_at.is_not(None),
+                        LoginSession.revoked_at >= issued_at_iso,
+                    )
                 )
             )
-            old.revoked_at, old.replaced_by = now, successor
-            return old.user_id, login.id
 
     def get_login_session(self, session_id: str) -> dict[str, Any] | None:
         with session_scope(self.session_factory) as session:
@@ -195,10 +253,18 @@ class LoginSessionRepository:
             rows = session.scalars(
                 stmt.order_by(desc(LoginSession.last_seen_at), desc(LoginSession.created_at))
             ).all()
+            if not rows:
+                return []
+            users_map, token_counts = self._preload_session_metadata(session, rows)
             groups: dict[tuple[str, str], list[LoginSession]] = {}
             for row in rows:
                 groups.setdefault((row.user_id, row.device_id or row.id), []).append(row)
-            devices = [self._device_group_to_dict(session, group) for group in groups.values()]
+            devices = [
+                self._device_group_to_dict(
+                    session, group, users_map=users_map, token_counts=token_counts
+                )
+                for group in groups.values()
+            ]
             devices.sort(
                 key=lambda item: (item["is_active"], item["last_seen_at"], item["created_at"]),
                 reverse=True,
@@ -295,12 +361,11 @@ class LoginSessionRepository:
             row = session.get(LoginSession, session_id)
             if row and not row.revoked_at:
                 row.revoked_at = now
-            tokens = session.scalars(
-                select(RefreshToken).where(RefreshToken.session_id == session_id)
-            ).all()
-            for token in tokens:
-                if not token.revoked_at:
-                    token.revoked_at = now
+            session.execute(
+                update(RefreshToken)
+                .where(RefreshToken.session_id == session_id, RefreshToken.revoked_at.is_(None))
+                .values(revoked_at=now)
+            )
             return row is not None
 
     def revoke_login_device(self, identifier: str, user_id: str | None = None) -> bool:
@@ -312,20 +377,22 @@ class LoginSessionRepository:
                 if first and (not user_id or first.user_id == user_id)
                 else identifier
             )
-            stmt = select(LoginSession).where(LoginSession.device_id == device_id)
+            stmt = select(LoginSession.id).where(LoginSession.device_id == device_id)
             if user_id:
                 stmt = stmt.where(LoginSession.user_id == user_id)
-            rows = session.scalars(stmt).all()
-            if not rows:
+            session_ids = list(session.scalars(stmt).all())
+            if not session_ids:
                 return False
-            for row in rows:
-                if not row.revoked_at:
-                    row.revoked_at = now
-                for token in session.scalars(
-                    select(RefreshToken).where(RefreshToken.session_id == row.id)
-                ).all():
-                    if not token.revoked_at:
-                        token.revoked_at = now
+            session.execute(
+                update(LoginSession)
+                .where(LoginSession.id.in_(session_ids), LoginSession.revoked_at.is_(None))
+                .values(revoked_at=now)
+            )
+            session.execute(
+                update(RefreshToken)
+                .where(RefreshToken.session_id.in_(session_ids), RefreshToken.revoked_at.is_(None))
+                .values(revoked_at=now)
+            )
             return True
 
     def revoke_other_login_devices(
@@ -363,17 +430,20 @@ class LoginSessionRepository:
             ]
             session_ids = [row.id for row in rows]
             device_ids = sorted({row.device_id or row.id for row in rows})
-            for row in rows:
-                # 未过期且未撤销的会话仍可持有访问 token，离线状态也必须撤销。
-                row.revoked_at = now
             if session_ids:
-                tokens = session.scalars(
-                    select(RefreshToken).where(
-                        RefreshToken.session_id.in_(session_ids), RefreshToken.revoked_at.is_(None)
+                session.execute(
+                    update(LoginSession)
+                    .where(LoginSession.id.in_(session_ids), LoginSession.revoked_at.is_(None))
+                    .values(revoked_at=now)
+                )
+                session.execute(
+                    update(RefreshToken)
+                    .where(
+                        RefreshToken.session_id.in_(session_ids),
+                        RefreshToken.revoked_at.is_(None),
                     )
-                ).all()
-                for token in tokens:
-                    token.revoked_at = now
+                    .values(revoked_at=now)
+                )
 
             result = {"revoked_devices": len(device_ids), "revoked_sessions": len(session_ids)}
             session.add(
@@ -469,25 +539,81 @@ class LoginSessionRepository:
                 for device_id, _rows in ordered_devices[max_sessions:]
                 if device_id != keep_device_id
             ]
-            revoke_ids: list[str] = []
-            for device_id in revoke_device_ids:
-                for row in devices.get(device_id, []):
-                    revoke_ids.append(row.id)
-                    if not row.revoked_at:
-                        row.revoked_at = now
-                    for token in session.scalars(
-                        select(RefreshToken).where(RefreshToken.session_id == row.id)
-                    ).all():
-                        if not token.revoked_at:
-                            token.revoked_at = now
+            revoke_ids: list[str] = [
+                row.id for device_id in revoke_device_ids for row in devices.get(device_id, [])
+            ]
+            if revoke_ids:
+                session.execute(
+                    update(LoginSession)
+                    .where(LoginSession.id.in_(revoke_ids), LoginSession.revoked_at.is_(None))
+                    .values(revoked_at=now)
+                )
+                session.execute(
+                    update(RefreshToken)
+                    .where(
+                        RefreshToken.session_id.in_(revoke_ids),
+                        RefreshToken.revoked_at.is_(None),
+                    )
+                    .values(revoked_at=now)
+                )
             return revoke_ids
 
+    @staticmethod
+    def _preload_session_metadata(
+        session: Session, rows: Sequence[LoginSession]
+    ) -> tuple[dict[str, User], dict[str, int]]:
+        """批量加载会话关联的用户与有效刷新令牌计数，消除逐会话查询。"""
+        user_ids = sorted({row.user_id for row in rows})
+        session_ids = [row.id for row in rows]
+        users = (
+            {
+                user.id: user
+                for user in session.scalars(select(User).where(User.id.in_(user_ids))).all()
+            }
+            if user_ids
+            else {}
+        )
+        now = utc_now()
+        counts = (
+            {
+                sid: int(cnt)
+                for sid, cnt in session.execute(
+                    select(RefreshToken.session_id, func.count())
+                    .where(
+                        RefreshToken.session_id.in_(session_ids),
+                        RefreshToken.revoked_at.is_(None),
+                        RefreshToken.expires_at > now,
+                    )
+                    .group_by(RefreshToken.session_id)
+                ).all()
+                if sid is not None
+            }
+            if session_ids
+            else {}
+        )
+        return users, counts
+
     def _device_group_to_dict(
-        self, session: Session, rows: Sequence[LoginSession]
+        self,
+        session: Session,
+        rows: Sequence[LoginSession],
+        *,
+        users_map: dict[str, User] | None = None,
+        token_counts: dict[str, int] | None = None,
     ) -> dict[str, Any]:
+        if users_map is None or token_counts is None:
+            users_map, token_counts = self._preload_session_metadata(session, rows)
         now_dt = datetime.now(UTC).replace(microsecond=0)
         sorted_rows = sorted(rows, key=lambda row: (row.last_seen_at, row.created_at), reverse=True)
-        row_payloads = [self._login_session_to_dict(session, row) for row in sorted_rows]
+        row_payloads = [
+            self._login_session_to_dict(
+                session,
+                row,
+                user=users_map.get(row.user_id),
+                active_tokens=token_counts.get(row.id, 0),
+            )
+            for row in sorted_rows
+        ]
         active_payloads = [
             item
             for item in row_payloads
@@ -519,17 +645,29 @@ class LoginSessionRepository:
             "records": row_payloads,
         }
 
-    def _login_session_to_dict(self, session: Session, row: LoginSession) -> dict[str, Any]:
-        user = session.get(User, row.user_id)
-        active_tokens = session.scalar(
-            select(func.count())
-            .select_from(RefreshToken)
-            .where(
-                RefreshToken.session_id == row.id,
-                RefreshToken.revoked_at.is_(None),
-                RefreshToken.expires_at > utc_now(),
+    def _login_session_to_dict(
+        self,
+        session: Session,
+        row: LoginSession,
+        *,
+        user: User | None = None,
+        active_tokens: int | None = None,
+    ) -> dict[str, Any]:
+        if user is None:
+            user = session.get(User, row.user_id)
+        if active_tokens is None:
+            active_tokens = int(
+                session.scalar(
+                    select(func.count())
+                    .select_from(RefreshToken)
+                    .where(
+                        RefreshToken.session_id == row.id,
+                        RefreshToken.revoked_at.is_(None),
+                        RefreshToken.expires_at > utc_now(),
+                    )
+                )
+                or 0
             )
-        )
         now_dt = datetime.now(UTC).replace(microsecond=0)
         is_online = (
             not row.revoked_at

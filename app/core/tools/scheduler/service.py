@@ -13,11 +13,9 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from datetime import datetime, timedelta
+from datetime import datetime
 
-from croniter import croniter
-
-from app.constants.scheduler import SCHEDULER_POLL_SECONDS
+from app.constants.scheduler import MAX_CONCURRENT_SCHEDULED_TASKS, SCHEDULER_POLL_SECONDS
 from app.core.tools.scheduler.store import RunStoreProtocol, TaskStoreProtocol
 from app.schemas.scheduler import ScheduledAgentOutput, TaskRunResponse
 
@@ -91,15 +89,33 @@ class SchedulerService:
                 logger.error("Scheduler loop error: %s", e)
             await asyncio.sleep(SCHEDULER_POLL_SECONDS)
 
-    async def _check_and_execute(self):
-        now = datetime.now()
+    def _collect_due_tasks(self, now: datetime) -> list[dict]:
+        due: list[dict] = []
         for task in self.task_store.list_tasks(enabled_only=True):
             try:
                 if self._is_due(task, now):
-                    logger.info("Executing task: %s - %s", task["id"], task["name"])
-                    await self._execute_due_task(task, now)
+                    due.append(task)
             except Exception as e:
                 logger.error("Error processing task %s: %s", task.get("id"), e)
+        return due
+
+    async def _check_and_execute(self):
+        now = datetime.now()
+        # 同步数据库遍历与到期检查移出事件循环，到期任务按信号量限流并发执行，防止单任务阻塞队列。
+        due_tasks = await asyncio.to_thread(self._collect_due_tasks, now)
+        if not due_tasks:
+            return
+        semaphore = asyncio.Semaphore(MAX_CONCURRENT_SCHEDULED_TASKS)
+
+        async def _run_bounded(task: dict) -> None:
+            async with semaphore:
+                try:
+                    logger.info("Executing task: %s - %s", task["id"], task["name"])
+                    await self._execute_due_task(task, now)
+                except Exception as e:
+                    logger.error("Error processing task %s: %s", task.get("id"), e)
+
+        await asyncio.gather(*(_run_bounded(task) for task in due_tasks))
 
     async def _execute_due_task(self, task: dict, now: datetime):
         await self._execute_task(task, now, trigger="schedule", update_schedule=True)
@@ -136,6 +152,23 @@ class SchedulerService:
                 "Scheduled execution failed during finalization", exc_info=execution.exception()
             )
 
+    @staticmethod
+    def _verify_task_owner(task: dict) -> str | None:
+        """执行用户归属定时任务前复核账号激活态与 scheduler:run 权限。"""
+        user_id = task.get("user_id")
+        if not user_id:
+            return None
+        from app.constants.security import Permission
+        from app.core.app_store import get_app_store
+
+        identity = get_app_store().identity.get_auth_identity(str(user_id))
+        if not identity:
+            return "Scheduled task owner is inactive or does not exist"
+        perms = set(identity["permissions"])
+        if "*" not in perms and Permission.SCHEDULER_RUN.value not in perms:
+            return "Scheduled task owner lacks scheduler:run permission"
+        return None
+
     async def _run_task(
         self,
         task: dict,
@@ -149,7 +182,18 @@ class SchedulerService:
         started = now
         wall_started = datetime.now()
         result: str | ScheduledAgentOutput | None = None
-        error: str | None = None
+        error: str | None = await asyncio.to_thread(self._verify_task_owner, task)
+        if error:
+            logger.warning("Skipping scheduled task %s: %s", task_id, error)
+            ended = started + (datetime.now() - wall_started)
+            record = self._record_run(task, trigger, started, ended, None, error)
+            if update_schedule:
+                # 账号已停用或失去执行权限时自动暂停任务，避免每轮空转报错。
+                self.task_store.update_task(
+                    task_id,
+                    {"enabled": False, "last_error": error, "last_run_at": now.isoformat()},
+                )
+            return record
         task_for_execution = self._with_execution_context(
             task, trigger=trigger, due_at=now, started_at=started
         )
@@ -254,20 +298,6 @@ class SchedulerService:
             return False
 
     def _calculate_next(self, task: dict, from_time: datetime) -> datetime | None:
-        schedule = task.get("schedule", {})
-        stype = schedule.get("type")
-        if stype == "cron":
-            try:
-                return croniter(schedule["expression"], from_time).get_next(datetime)
-            except Exception:
-                return None
-        elif stype == "interval":
-            seconds = schedule.get("seconds", 0)
-            return from_time + timedelta(seconds=seconds) if seconds > 0 else None
-        elif stype == "once":
-            try:
-                run_at = datetime.fromisoformat(schedule["run_at"])
-                return run_at if run_at > from_time else None
-            except Exception:
-                return None
-        return None
+        from app.core.tools.scheduler.helpers import calculate_next_run
+
+        return calculate_next_run(task, from_time)

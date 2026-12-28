@@ -14,7 +14,8 @@ export const REASONING_EFFORT_OPTIONS = ["auto", "minimal", "low", "medium", "hi
 
 export const TOOL_CHOICE_OPTIONS = ["auto", "none", "required"] as const;
 
-export type ConfigTab = "model" | "agent" | "longbridge" | "market" | "channels" | "features";
+import type { ConfigTab } from "@/types/ui";
+export type { ConfigTab };
 
 export type SettingsTab = ConfigTab | "overview" | "security";
 

@@ -38,6 +38,7 @@ import ui_subagents from "./ui_subagents";
 import ui_watchlist from "./ui_watchlist";
 import users from "./users";
 import quant from "./quant";
+import tracing from "./tracing";
 
 export const zh = {
   auth,
@@ -66,6 +67,7 @@ export const zh = {
   portfolioCharts,
   priceAlerts,
   quant,
+  tracing,
   ui: {
     nav: ui_nav,
     groups: ui_groups,

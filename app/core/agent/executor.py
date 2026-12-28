@@ -121,6 +121,7 @@ class AgentStreamExecutor:
         self.sources: list[dict[str, Any]] = []
         self.rendered_images: list[dict[str, Any]] = []
         self._evidence_lock = threading.Lock()
+        self._base_tokens_cache: tuple[str, tuple[str, ...], int] | None = None
 
     def _collect_evidence(self, result: dict[str, Any]) -> None:
         with self._evidence_lock:
@@ -553,32 +554,33 @@ class AgentStreamExecutor:
 
         llm_call_id = f"llm_{uuid.uuid4().hex[:12]}"
         llm_started_at = time.time()
-        tools_summary = [
-            {"name": tool.get("name", ""), "description": tool.get("description", "")}
-            for tool in (tools_schema or [])
-        ]
-        self._emit_event(
-            "llm_call_start",
-            {
-                "llm_call_id": llm_call_id,
-                "retry_count": retry_count,
-                "message_count": len(messages),
-                "turn_count": len(turns),
-                "request": {
-                    "model": request.model or getattr(self.model, "model", None),
-                    "temperature": request.temperature,
-                    "max_tokens": request.max_tokens,
-                    "stream": request.stream,
-                    "system": request.system,
-                    "messages": omit_image_data(messages),
-                    "tools": tools_summary,
-                    "thinking_enabled": self.thinking_enabled,
-                    "reasoning_effort": getattr(request, "reasoning_effort", None),
-                    "tool_choice": getattr(request, "tool_choice", None),
+        if self.on_event is not None:
+            tools_summary = [
+                {"name": tool.get("name", ""), "description": tool.get("description", "")}
+                for tool in (tools_schema or [])
+            ]
+            self._emit_event(
+                "llm_call_start",
+                {
+                    "llm_call_id": llm_call_id,
+                    "retry_count": retry_count,
+                    "message_count": len(messages),
+                    "turn_count": len(turns),
+                    "request": {
+                        "model": request.model or getattr(self.model, "model", None),
+                        "temperature": request.temperature,
+                        "max_tokens": request.max_tokens,
+                        "stream": request.stream,
+                        "system": request.system,
+                        "messages": omit_image_data(messages),
+                        "tools": tools_summary,
+                        "thinking_enabled": self.thinking_enabled,
+                        "reasoning_effort": getattr(request, "reasoning_effort", None),
+                        "tool_choice": getattr(request, "tool_choice", None),
+                    },
                 },
-            },
-        )
-        self._emit_event("message_start", {"role": "assistant"})
+            )
+            self._emit_event("message_start", {"role": "assistant"})
 
         state = StreamState()
 
@@ -944,23 +946,9 @@ class AgentStreamExecutor:
     @staticmethod
     def _extract_response_text(response) -> str:
         """从 LLM 非流式响应中提取文本"""
-        if not response:
-            return ""
-        if isinstance(response, dict):
-            if response.get("error"):
-                return ""
-            content = response.get("content")
-            if isinstance(content, list):
-                for block in content:
-                    if isinstance(block, dict) and block.get("type") == "text":
-                        return block.get("text", "")
-            choices = response.get("choices", [])
-            if choices:
-                return choices[0].get("message", {}).get("content", "")
-            return ""
-        if hasattr(response, "choices") and response.choices:
-            return response.choices[0].message.content or ""
-        return ""
+        from app.core.llm.message_codec import extract_response_text
+
+        return extract_response_text(response)
 
     _format_turns_text = staticmethod(format_turns_text)
 
@@ -1009,13 +997,19 @@ class AgentStreamExecutor:
             getattr(settings, "llm_max_output_tokens", DEFAULT_LLM_MAX_OUTPUT_TOKENS),
         )
 
-        system_tokens = self.agent._estimate_message_tokens(
-            {"role": "system", "content": self.system_prompt}
-        )
-        if self.tools:
-            system_tokens += self.agent._estimate_message_tokens(
-                {"content": json.dumps(self._tool_definitions(), ensure_ascii=False)}
+        tool_names = tuple(self.tools.keys())
+        cached = self._base_tokens_cache
+        if cached is not None and cached[0] == self.system_prompt and cached[1] == tool_names:
+            system_tokens = cached[2]
+        else:
+            system_tokens = self.agent._estimate_message_tokens(
+                {"role": "system", "content": self.system_prompt}
             )
+            if self.tools:
+                system_tokens += self.agent._estimate_message_tokens(
+                    {"content": json.dumps(self._tool_definitions(), ensure_ascii=False)}
+                )
+            self._base_tokens_cache = (self.system_prompt, tool_names, system_tokens)
         available = max_tokens - system_tokens
         removed = len(turns) // 2 if len(turns) > self.max_context_turns else 0
         recent = turns[removed:]

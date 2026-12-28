@@ -31,7 +31,7 @@ from app.constants.security import (
 from app.constants.security import (
     REFRESH_TOKEN_DAYS as REFRESH_TOKEN_DAYS,
 )
-from app.core.app_store import get_app_store, utc_now
+from app.core.app_store import get_app_store
 from app.schemas.auth import UserPublic
 
 try:  # pragma: no cover - exercised when dependency is installed.
@@ -60,6 +60,7 @@ class CurrentUser:
     permissions: frozenset[str]
     is_active: bool
     session_id: str | None = None
+    token_iat: int | None = None
 
     @property
     def is_admin(self) -> bool:
@@ -226,8 +227,15 @@ def create_refresh_token(
     return token, token_id
 
 
-def public_user(user: dict[str, Any]) -> UserPublic:
+def public_user(
+    user: dict[str, Any], *, page_permissions: dict[str, str] | None = None
+) -> UserPublic:
     store = get_app_store()
+    two_factor = (
+        bool(user["two_factor_enabled"])
+        if "two_factor_enabled" in user
+        else store.two_factor.is_enabled(user["id"])
+    )
     return UserPublic(
         id=user["id"],
         username=user["username"],
@@ -235,16 +243,20 @@ def public_user(user: dict[str, Any]) -> UserPublic:
         avatar_base64=user.get("avatar_base64") or "",
         roles=user.get("roles", []),
         permissions=user.get("permissions", []),
-        page_permissions=store.list_page_permissions(),
+        page_permissions=page_permissions
+        if page_permissions is not None
+        else store.list_page_permissions(),
         is_active=bool(user.get("is_active")),
-        two_factor_enabled=store.two_factor.is_enabled(user["id"]),
+        two_factor_enabled=two_factor,
         created_at=user.get("created_at"),
         updated_at=user.get("updated_at"),
         last_login_at=user.get("last_login_at"),
     )
 
 
-def to_current_user(user: dict[str, Any], *, session_id: str | None = None) -> CurrentUser:
+def to_current_user(
+    user: dict[str, Any], *, session_id: str | None = None, token_iat: int | None = None
+) -> CurrentUser:
     return CurrentUser(
         id=user["id"],
         username=user["username"],
@@ -253,6 +265,7 @@ def to_current_user(user: dict[str, Any], *, session_id: str | None = None) -> C
         permissions=frozenset(user.get("permissions") or []),
         is_active=bool(user.get("is_active")),
         session_id=session_id,
+        token_iat=token_iat,
     )
 
 
@@ -272,15 +285,19 @@ def decode_access_token(token: str) -> CurrentUser:
         raise AuthError(str(exc)) from exc
     if payload.get("typ") != "access" or not payload.get("sub"):
         raise AuthError("Invalid token type")
-    user = get_app_store().identity.get_auth_identity(str(payload["sub"]))
+    session_id = str(payload["sid"]) if payload.get("sid") else None
+    user, two_factor_enabled, session_active = get_app_store().identity.get_auth_identity_for_token(
+        str(payload["sub"]), session_id
+    )
     if not user or not user.get("is_active"):
         raise AuthError("User is inactive or missing")
-    session_id = str(payload["sid"]) if payload.get("sid") else None
-    if not session_id and get_app_store().two_factor.is_enabled(user["id"]):
+    if not session_id and two_factor_enabled:
         raise AuthError("Two-factor authentication requires a new login")
-    if session_id and not get_app_store().login_sessions.active_session(session_id, user["id"]):
+    if session_id and not session_active:
         raise AuthError("Login session is no longer active")
-    return to_current_user(user, session_id=session_id)
+    raw_iat = payload.get("iat")
+    token_iat = int(raw_iat) if isinstance(raw_iat, (int, float)) else None
+    return to_current_user(user, session_id=session_id, token_iat=token_iat)
 
 
 def refresh_tokens(
@@ -322,8 +339,16 @@ def bearer_from_header(authorization: str | None) -> str | None:
 def ensure_legacy_device_active(request: Request, user: CurrentUser) -> None:
     if user.session_id:
         return
+    store = get_app_store()
+    # 无 sid 旧令牌一旦在签发后发生任意会话撤销，即禁止通过伪造 X-Device-Id 绕过登出。
+    if user.token_iat is not None:
+        issued_iso = (
+            datetime.fromtimestamp(user.token_iat, tz=UTC).replace(microsecond=0).isoformat()
+        )
+        if store.login_sessions.has_revoked_session_since(user.id, issued_iso):
+            raise AuthError("Login device has been signed out")
     device_id = resolve_device_id(request=request)
-    device = get_app_store().get_login_device(device_id, user_id=user.id)
+    device = store.get_login_device(device_id, user_id=user.id)
     if device and device.get("revoked_at"):
         raise AuthError("Login device has been signed out")
 
@@ -375,12 +400,6 @@ def require_permissions(*permissions: str) -> Callable:
     return dependency
 
 
-def require_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
-    if not user.is_admin:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
-    return user
-
-
 def _ensure_workspace_layout(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     for name in ("memory", "knowledge", "skills"):
@@ -403,7 +422,3 @@ def user_workspace_dir(workspace_dir: str, user_id: str) -> str:
 def request_ip(request: Request) -> str:
     # 仅信任 ASGI 服务器按可信代理列表解析后的客户端地址。
     return request.client.host if request.client else ""
-
-
-def iso_now() -> str:
-    return utc_now()

@@ -59,5 +59,21 @@ export default {
   },
   "uploadFailed": "Upload failed",
   "removeAvatarFailed": "Failed to remove avatar",
-  "openAccountMenu": "Open account menu"
+  "openAccountMenu": "Open account menu",
+  "loading": "Loading...",
+  "close": "Close",
+  "errorBoundary": {
+    "title": "Page failed to load",
+    "description": "This can happen after browser restoration, stale cache, or corrupted local state. Try again or reload; if it persists, clear local page state.",
+    "unknownError": "Unknown error",
+    "retry": "Retry",
+    "reload": "Reload page",
+    "clearState": "Clear local state"
+  },
+  "json": {
+    "syntaxError": "Invalid JSON",
+    "trailingContent": "{label} format error: extra content found after a valid JSON object. Remove trailing JSON, comments, or Markdown code fences and keep a single JSON object.",
+    "parseError": "{label} format error: {message}",
+    "objectRequired": "{label} must be a JSON object"
+  }
 };

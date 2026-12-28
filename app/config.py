@@ -60,6 +60,7 @@ from app.constants.configuration import (
     DEFAULT_TELEGRAM_API_BASE,
     DEFAULT_WORKSPACE_DIR,
     MAX_AUTH_MAX_DEVICES_PER_USER,
+    MAX_EFFECTIVE_CONFIG_CACHE_ENTRIES,
     MAX_LLM_TEMPERATURE,
     MAX_MULTI_AGENT_DEFAULT_MAX_STEPS,
     MAX_MULTI_AGENT_MAX_PARALLEL_AGENTS,
@@ -539,6 +540,11 @@ def get_effective_config(user_id: str | None = None) -> dict[str, Any]:
             # 数据库读取不占缓存锁；失效前开始的读取不得重新发布到新代次。
             if generation != current:
                 continue
+            if (
+                cache_key not in _effective_config_cache
+                and len(_effective_config_cache) >= MAX_EFFECTIVE_CONFIG_CACHE_ENTRIES
+            ):
+                _effective_config_cache.pop(next(iter(_effective_config_cache)))
             _effective_config_cache[cache_key] = (now + _EFFECTIVE_CONFIG_TTL, deepcopy(result))
             return deepcopy(result)
 
@@ -630,14 +636,34 @@ def _load_effective_config(user_id: str | None) -> dict[str, Any]:
 
 
 def get_effective_settings(user_id: str | None = None) -> Settings:
-    """Build settings for a request/user without mutating the global singleton."""
-    return Settings(**get_effective_config(user_id))
+    """Build or reuse a cached Settings snapshot for a request/user."""
+    cache_key = (user_id,)
+    while True:
+        now = _time.monotonic()
+        with _effective_config_cache_lock:
+            generation = (_effective_config_generation, _user_config_generations.get(user_id, 0))
+            cached = _effective_settings_cache.get(cache_key)
+            if cached is not None and cached[0] > now:
+                return cached[1]
+        built = Settings(**get_effective_config(user_id))
+        with _effective_config_cache_lock:
+            current = (_effective_config_generation, _user_config_generations.get(user_id, 0))
+            if generation != current:
+                continue
+            if (
+                cache_key not in _effective_settings_cache
+                and len(_effective_settings_cache) >= MAX_EFFECTIVE_CONFIG_CACHE_ENTRIES
+            ):
+                _effective_settings_cache.pop(next(iter(_effective_settings_cache)))
+            _effective_settings_cache[cache_key] = (now + _EFFECTIVE_CONFIG_TTL, built)
+            return built
 
 
 # --- 有效配置 TTL 缓存 ---
-# 每次 chat 请求会调用 3+ 次 get_effective_settings，每次都查 SQLite 很浪费。
+# 每次 chat 请求会调用 3+ 次 get_effective_settings，每次都查 SQLite 和重建 Pydantic 模型很浪费。
 # 缓存按 user_id 隔离，TTL 30s，配置写入时通过 clear_effective_settings_cache 失效。
 _effective_config_cache: dict[tuple[str | None], tuple[float, dict[str, Any]]] = {}
+_effective_settings_cache: dict[tuple[str | None], tuple[float, Settings]] = {}
 _effective_config_generation = 0
 _user_config_generations: dict[str | None, int] = {}
 _effective_config_cache_lock = threading.Lock()
@@ -650,10 +676,12 @@ def clear_effective_settings_cache(user_id: str | None = None) -> None:
         if user_id is None:
             _effective_config_generation += 1
             _effective_config_cache.clear()
+            _effective_settings_cache.clear()
             _user_config_generations.clear()
         else:
             _user_config_generations[user_id] = _user_config_generations.get(user_id, 0) + 1
             _effective_config_cache.pop((user_id,), None)
+            _effective_settings_cache.pop((user_id,), None)
 
 
 def reset_settings_cache(user_id: str | None = None) -> None:
@@ -664,10 +692,12 @@ def reset_settings_cache(user_id: str | None = None) -> None:
             _config_instance = None
             _effective_config_generation += 1
             _effective_config_cache.clear()
+            _effective_settings_cache.clear()
             _user_config_generations.clear()
         else:
             _user_config_generations[user_id] = _user_config_generations.get(user_id, 0) + 1
             _effective_config_cache.pop((user_id,), None)
+            _effective_settings_cache.pop((user_id,), None)
 
 
 def _load_settings() -> Settings:

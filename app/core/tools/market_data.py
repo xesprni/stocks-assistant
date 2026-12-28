@@ -42,12 +42,9 @@ class _LongbridgeMarketTool(BaseTool):
     def _get_market_service(self):
         if self.market_service is not None:
             return self.market_service
-        try:
-            from app.deps import get_market_service
+        from app.core.tools.service_provider import resolve_tool_service
 
-            return get_market_service()
-        except Exception:
-            return None
+        return resolve_tool_service("market")
 
     def _call(self, func_name: str, *args, **kwargs) -> ToolResult:
         service = self._get_market_service()

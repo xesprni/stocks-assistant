@@ -1,5 +1,6 @@
 """真实追踪仓储记录补充输入的接收、应用与终态，终态必须先于 recorder 关闭。"""
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -71,10 +72,10 @@ def test_input_terminal_state_is_traced_before_run_closes(tmp_path, monkeypatch,
             is_active=True,
         )
         if outcome == "success":
-            assert agent_api.chat(request, alice).response == "已改用人民币"
+            assert asyncio.run(agent_api.chat(request, alice)).response == "已改用人民币"
         else:
             with pytest.raises(HTTPException):
-                agent_api.chat(request, alice)
+                asyncio.run(agent_api.chat(request, alice))
         trace = to_payload(traces.get_session_traces(session_id))["runs"][0]
         nodes = [event for event in trace["events"] if event["node_type"] == "input"]
         expected_final = "completed" if outcome == "success" else "failed"

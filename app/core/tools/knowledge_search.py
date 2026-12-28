@@ -1,7 +1,6 @@
 """搜索当前用户的个人知识库。"""
 
-import asyncio
-
+from app.core.async_utils import run_coroutine_sync
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.evidence import evidence_for_source, evidence_metadata, source_reference
 
@@ -39,7 +38,7 @@ class KnowledgeSearchTool(BaseTool):
 
         max_results = min(max(int(params.get("max_results", 8)), 1), 20)
         try:
-            results = _run_async(
+            results = run_coroutine_sync(
                 self.memory_manager.search(
                     query=query,
                     user_id=self.user_id,
@@ -87,16 +86,3 @@ class KnowledgeSearchTool(BaseTool):
             )
         except Exception as exc:
             return ToolResult.fail(f"Error searching knowledge: {exc}")
-
-
-def _run_async(awaitable):
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(awaitable)
-
-    # 工具通常在线程池执行；如果调用线程已有事件循环，使用独立线程避免嵌套运行。
-    import concurrent.futures
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(lambda: asyncio.run(awaitable)).result()

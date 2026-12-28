@@ -57,7 +57,6 @@ class ChatMessage(SessionBase):
     __table_args__ = (
         CheckConstraint("role IN ('user', 'assistant')"),
         UniqueConstraint("session_id", "seq"),
-        Index("idx_messages_session_seq", "session_id", "seq"),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -97,7 +96,7 @@ class TraceEvent(SessionBase):
     __tablename__ = "trace_events"
     __table_args__ = (
         UniqueConstraint("run_id", "seq"),
-        Index("idx_trace_events_run_seq", "run_id", "seq"),
+        Index("idx_trace_events_parent", "parent_id"),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)

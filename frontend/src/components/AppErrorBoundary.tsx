@@ -1,7 +1,9 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { getMessages, normalizeLanguage } from "@/i18n";
 
 type Props = {
   children: ReactNode;
+  inline?: boolean;
 };
 
 type State = {
@@ -82,24 +84,40 @@ export class AppErrorBoundary extends Component<Props, State> {
   render() {
     if (!this.state.error) return this.props.children;
 
-    const message = this.state.error.message || "Unknown error";
+    const lang = normalizeLanguage(
+      document.documentElement.lang || (typeof navigator !== "undefined" ? navigator.language : undefined),
+    );
+    const copy = getMessages(lang).shell.errorBoundary;
+    const message = this.state.error.message || copy.unknownError;
     return (
-      <div className="console-shell grid min-h-[100dvh] place-items-center bg-background p-4 text-foreground">
+      <div className={this.props.inline
+        ? "grid min-h-[min(28rem,60dvh)] flex-1 place-items-center p-4 text-foreground"
+        : "console-shell grid min-h-[100dvh] place-items-center bg-background p-4 text-foreground"}
+      >
         <div className="w-full max-w-[460px] rounded-md border border-border bg-card p-5 shadow-sm">
-          <p className="text-base font-semibold">页面加载失败</p>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            浏览器恢复、缓存失效或本地状态异常时可能出现空白页。可以先刷新；如果仍然失败，清理本地页面状态后重新进入。
-          </p>
+          <p className="text-base font-semibold">{copy.title}</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">{copy.description}</p>
           <div className="mt-3 rounded-md bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
             {message}
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
+            {this.props.inline ? (
+              <button
+                className="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground"
+                onClick={() => this.setState({ error: null })}
+                type="button"
+              >
+                {copy.retry}
+              </button>
+            ) : null}
             <button
-              className="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground"
+              className={this.props.inline
+                ? "inline-flex h-8 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-semibold"
+                : "inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground"}
               onClick={() => window.location.reload()}
               type="button"
             >
-              刷新页面
+              {copy.reload}
             </button>
             <button
               className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-semibold"
@@ -109,7 +127,7 @@ export class AppErrorBoundary extends Component<Props, State> {
               }}
               type="button"
             >
-              清理本地状态
+              {copy.clearState}
             </button>
           </div>
         </div>

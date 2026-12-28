@@ -20,6 +20,7 @@ import {
   searchClawHubSkills,
   toggleSkill,
 } from "@/lib/api";
+import { publicHttpUrl } from "@/lib/url";
 import type { ClawHubSearchResult, ClawHubSkillDetail, SkillInfo } from "@/types/app";
 
 type SkillsPageProps = {
@@ -424,9 +425,9 @@ function SkillPreviewDialog({
             <p id={titleId} className="text-sm font-semibold">{copy.previewTitle}</p>
           </div>
           <div className="flex items-center gap-2">
-            {detail?.canonical_url ? (
+            {publicHttpUrl(detail?.canonical_url) ? (
               <Button asChild variant="outline" size="sm">
-                <a href={detail.canonical_url} target="_blank" rel="noreferrer">
+                <a href={publicHttpUrl(detail?.canonical_url)} target="_blank" rel="noopener noreferrer">
                   <ExternalLink />
                   {copy.openInClawHub}
                 </a>
@@ -493,7 +494,7 @@ function SkillPreviewDialog({
             </div>
           ) : (
             <div className="rounded-md border border-dashed border-border/80 px-3 py-8 text-center text-sm text-muted-foreground">
-              {copy.detailFailed}
+              {detailError || copy.detailFailed}
             </div>
           )}
         </div>

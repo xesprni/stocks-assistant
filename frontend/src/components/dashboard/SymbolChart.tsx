@@ -3,6 +3,7 @@ import {
   type NativeChartPane,
   type NativeChartSeries,
   type NativeChartTheme,
+  type NativeChartTooltipState,
 } from "@/components/charts/NativeStockChart";
 import { buildIntradayChartModel, buildIntradayTimeline } from "@/components/charts/intraday-model";
 import { IntradayTooltip, SessionLegend } from "@/components/charts/IntradayReadout";
@@ -29,7 +30,7 @@ import type {
 import {
   Loader2
 } from "lucide-react";
-import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 export type ParsedDetailChartBar = ParsedIntradayBar & {
   open?: number;
@@ -299,6 +300,20 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
     return { panes, series: next };
   }, [bars, labels.prevClose, labels.price, labels.volume, technical, prevClose, range, theme, tone, preferences]);
 
+  const barByTime = useMemo(() => new Map(bars.map((bar) => [bar.time, bar])), [bars]);
+  const renderIntradayTooltip = useCallback(
+    (state: NativeChartTooltipState) => (
+      <IntradayTooltip
+        bar={barByTime.get(state.time)}
+        state={state}
+        close={prevClose}
+        language={language}
+        timeZone={session?.time_zone}
+      />
+    ),
+    [barByTime, prevClose, language, session?.time_zone],
+  );
+
   return (
     <div className="dashboard-symbol-chart min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -338,8 +353,7 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
             theme={theme}
             times={times}
             sessionAxis={sessionAxis}
-            renderTooltip={range === "1D" ? (state) => <IntradayTooltip bar={bars.find((bar) => bar.time === state.time)}
-              state={state} close={prevClose} language={language} timeZone={session?.time_zone} /> : undefined}
+            renderTooltip={range === "1D" ? renderIntradayTooltip : undefined}
           />
         )}
       </div>

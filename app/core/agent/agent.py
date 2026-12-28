@@ -24,7 +24,6 @@ from app.core.agent.delegation_runtime import DelegationRuntime
 from app.core.agent.executor import AgentStreamExecutor
 from app.core.agent.input_channel import AgentInputChannel
 from app.core.agent.models import LLMModel
-from app.core.agent.result import AgentAction, AgentActionType, ToolResultData
 from app.core.agent.run_resources import Closeable, ResourceLease, RunResources
 from app.core.llm.model_defaults import model_context_window
 from app.core.tools.base_tool import BaseTool, ToolStage
@@ -61,7 +60,6 @@ class Agent:
         self.max_steps = max_steps  # 最大工具调用轮数
         self.max_context_tokens = max_context_tokens  # 上下文 token 上限
         self.max_context_turns = max_context_turns  # 上下文对话轮数上限
-        self.captured_actions: list[AgentAction] = []  # 已捕获的动作记录
         self.messages: list[dict] = []  # 对话消息历史
         self.messages_lock = threading.Lock()  # 消息列表线程锁
         self.memory_manager = memory_manager  # 记忆管理器
@@ -441,45 +439,6 @@ messages in the final answer. Work already performed cannot be undone by a steer
         ascii_count = len(text) - non_ascii
         return int(non_ascii * 1.5 + ascii_count * 0.25) + 1
 
-    def _find_tool(self, tool_name: str) -> BaseTool | None:
-        """按名称查找工具（仅返回可主动调用的 PRE_PROCESS 阶段工具）"""
-        for tool in self.tools:
-            if tool.name == tool_name:
-                if tool.stage == ToolStage.PRE_PROCESS:
-                    tool.model = self.model
-                    return tool
-                return None
-        return None
-
-    def capture_tool_use(
-        self,
-        tool_name,
-        input_params,
-        output,
-        status,
-        thought=None,
-        error_message=None,
-        execution_time=0.0,
-    ):
-        """记录一次工具调用动作，用于追踪和调试"""
-        tool_result = ToolResultData(
-            tool_name=tool_name,
-            input_params=input_params,
-            output=output,
-            status=status,
-            error_message=error_message,
-            execution_time=execution_time,
-        )
-        action = AgentAction(
-            agent_id=str(id(self)),
-            agent_name="Agent",
-            action_type=AgentActionType.TOOL_USE,
-            tool_result=tool_result,
-            thought=thought,
-        )
-        self.captured_actions.append(action)
-        return action
-
     def borrow_runtime_resources(self) -> ResourceLease | None:
         return self._runtime_resources.retain() if self._runtime_resources is not None else None
 
@@ -543,7 +502,6 @@ messages in the final answer. Work already performed cannot be undone by a steer
         # 复制消息列表，避免并发修改
         with self.messages_lock:
             messages_copy = copy.deepcopy(self.messages)
-            original_length = len(self.messages)
 
         previous_skill_filter = self.active_skill_filter
         previous_cancel_event = self.active_cancel_event
@@ -589,12 +547,9 @@ messages in the final answer. Work already performed cannot be undone by a steer
         assert executor is not None
         with self.messages_lock:
             self.messages = list(executor.messages)
-            trim_adjusted_start = min(original_length, len(executor.messages))
-            self._last_run_new_messages = list(executor.messages[trim_adjusted_start:])
 
         return response
 
     def clear_history(self):
-        """清空对话历史和动作记录"""
+        """清空对话历史"""
         self.messages = []
-        self.captured_actions = []

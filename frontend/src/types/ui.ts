@@ -20,3 +20,5 @@ export type Page =
 
 export type Theme = "system" | "dark" | "light";
 export type EffectiveTheme = "dark" | "light";
+export type ThemeColor = "blue" | "violet" | "teal" | "green" | "orange" | "rose";
+export type ConfigTab = "model" | "agent" | "longbridge" | "market" | "channels" | "features";

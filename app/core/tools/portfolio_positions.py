@@ -78,12 +78,9 @@ class GetPortfolioPositionsTool(BaseTool):
     def _get_portfolio_service(self):
         if self.portfolio_service is not None:
             return self.portfolio_service
-        try:
-            from app.deps import get_portfolio_service
+        from app.core.tools.service_provider import resolve_tool_service
 
-            return get_portfolio_service()
-        except Exception:
-            return None
+        return resolve_tool_service("portfolio")
 
     _sanitize_portfolio_list = staticmethod(sanitize_portfolio_list)
 

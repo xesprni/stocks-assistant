@@ -15,9 +15,11 @@ import httpx
 
 from app.constants.common import OperationStatus
 from app.constants.skills import (
+    ARCHIVE_EXTRACT_CHUNK_BYTES,
     CLAW_HUB_MAX_SEARCH_LIMIT,
     CLAW_HUB_SEARCH_LIMIT,
     CLAW_HUB_TIMEOUT_SECONDS,
+    MAX_ARCHIVE_FILES,
 )
 from app.constants.skills import (
     CLAW_HUB_SLUG_RE as CLAW_HUB_SLUG_RE,
@@ -28,6 +30,7 @@ from app.constants.skills import (
 from app.constants.skills import (
     MAX_UNCOMPRESSED_BYTES as MAX_UNCOMPRESSED_BYTES,
 )
+from app.core.public_http import fetch_public
 from app.core.skills.manager import SkillManager
 from app.schemas.skills import (
     ClawHubInstallResponse,
@@ -300,26 +303,34 @@ class ClawHubService:
         if tag:
             params["tag"] = tag
 
-        with httpx.Client(timeout=self.timeout, follow_redirects=True) as client:
-            try:
-                response = client.get(self._api_url("/api/v1/download"), params=params)
-                response.raise_for_status()
-                content_type = response.headers.get("content-type", "")
-                if "application/json" in content_type:
-                    payload = response.json()
-                    download_url = _first_string(
-                        payload, ("downloadUrl", "download_url", "url", "href")
+        # 使用 DNS 固定且带流式字节上限的公网 GET，防止下载跳转 SSRF 与大包打满内存。
+        initial_url = str(httpx.URL(self._api_url("/api/v1/download"), params=params))
+        try:
+            response = fetch_public(initial_url, max_bytes=MAX_ARCHIVE_BYTES, timeout=self.timeout)
+            content_type = response.headers.get("content-type", "")
+            if "application/json" in content_type:
+                payload = response.json()
+                download_url = _first_string(
+                    payload, ("downloadUrl", "download_url", "url", "href")
+                )
+                if download_url:
+                    response = fetch_public(
+                        self._absolute_url(download_url),
+                        max_bytes=MAX_ARCHIVE_BYTES,
+                        timeout=self.timeout,
                     )
-                    if download_url:
-                        response = client.get(self._absolute_url(download_url))
-                        response.raise_for_status()
-                content = response.content
-            except httpx.HTTPStatusError as exc:
-                raise ClawHubUpstreamError(
-                    f"ClawHub download failed with HTTP {exc.response.status_code}"
-                ) from exc
-            except httpx.HTTPError as exc:
-                raise ClawHubUpstreamError(f"ClawHub download failed: {exc}") from exc
+            content = response.content
+        except ValueError as exc:
+            msg = str(exc)
+            if "too large" in msg.lower():
+                raise ClawHubArchiveError("Archive is too large") from exc
+            raise ClawHubUpstreamError(f"ClawHub download blocked: {msg}") from exc
+        except httpx.HTTPStatusError as exc:
+            raise ClawHubUpstreamError(
+                f"ClawHub download failed with HTTP {exc.response.status_code}"
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise ClawHubUpstreamError(f"ClawHub download failed: {exc}") from exc
 
         if len(content) > MAX_ARCHIVE_BYTES:
             raise ClawHubArchiveError("Archive is too large")
@@ -336,6 +347,7 @@ class ClawHubService:
                 strip_prefix = self._skill_root_prefix(members)
                 temp_root = Path(tempfile.mkdtemp(prefix=f".{target.name}-", dir=self.skills_dir))
                 try:
+                    actual_written = 0
                     for info, path in members:
                         rel_parts = path.parts[len(strip_prefix) :] if strip_prefix else path.parts
                         if not rel_parts:
@@ -346,8 +358,16 @@ class ClawHubService:
                             destination.mkdir(parents=True, exist_ok=True)
                             continue
                         destination.parent.mkdir(parents=True, exist_ok=True)
+                        # 按实际解压字节实时计数，不信任可伪造的 ZIP header file_size。
                         with archive.open(info) as source, open(destination, "wb") as output:
-                            shutil.copyfileobj(source, output)
+                            while True:
+                                chunk = source.read(ARCHIVE_EXTRACT_CHUNK_BYTES)
+                                if not chunk:
+                                    break
+                                actual_written += len(chunk)
+                                if actual_written > MAX_UNCOMPRESSED_BYTES:
+                                    raise ClawHubArchiveError("Archive expands to too much data")
+                                output.write(chunk)
 
                     if not (temp_root / "SKILL.md").is_file():
                         raise ClawHubArchiveError("Archive does not contain SKILL.md")
@@ -361,7 +381,10 @@ class ClawHubService:
     def _validated_members(self, archive: ZipFile) -> list[tuple[ZipInfo, PurePosixPath]]:
         members: list[tuple[ZipInfo, PurePosixPath]] = []
         total_size = 0
-        for info in archive.infolist():
+        infos = archive.infolist()
+        if len(infos) > MAX_ARCHIVE_FILES:
+            raise ClawHubArchiveError("Archive contains too many files")
+        for info in infos:
             if _is_zip_symlink(info):
                 raise ClawHubArchiveError("Archive contains a symbolic link")
             path = _safe_relative_zip_path(info.filename)

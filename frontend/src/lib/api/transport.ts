@@ -23,6 +23,7 @@ export const AUTH_RETRY_EXCLUDED_PATHS = new Set([
   "/api/v1/auth/refresh",
   "/api/v1/auth/setup",
   "/api/v1/auth/setup/status",
+  "/api/v1/config/longbridge/oauth/callback",
 ]);
 
 // GET 请求在途去重：同一 path 同时只保留一个请求，完成自动清除。
@@ -144,9 +145,36 @@ export function restoreAuthTokens(tokens: { access_token: string; refresh_token:
   authSession.restore(tokens, generation);
 }
 
+const USER_SCOPED_STORAGE_PREFIXES = [
+  "stocks_assistant_dashboard_snapshot_v1",
+  "stocks-assistant.page-views.v1",
+  "stocks-assistant-active-session",
+  "stocks-assistant.news.",
+];
+
+function clearStorageByPrefixes(storage: Storage | undefined) {
+  if (!storage) return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key && USER_SCOPED_STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+        keys.push(key);
+      }
+    }
+    for (const key of keys) storage.removeItem(key);
+  } catch {
+    // 隐私模式或受限环境可能拒绝遍历存储。
+  }
+}
+
 export function clearAuthTokens() {
   activeUserId = undefined;
   removeStoredValue(ACCOUNT_KEY);
+  if (typeof window !== "undefined") {
+    clearStorageByPrefixes(window.sessionStorage);
+    clearStorageByPrefixes(window.localStorage);
+  }
   authSession.clear();
   inflightGetRequests.clear();
 }

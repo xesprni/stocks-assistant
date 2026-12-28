@@ -159,7 +159,12 @@ class QuantAutoRunner:
         from app.constants.security import Permission
         from app.core.app_store import get_app_store
 
-        return Permission.QUANT_TRADE.value in get_app_store().get_user_permissions(user_id)
+        # 必须复核账号仍处于激活态并拥有实时 quant:trade 权限，避免停用或降权后继续自动下单。
+        identity = get_app_store().identity.get_auth_identity(user_id)
+        if not identity:
+            return False
+        perms = set(identity["permissions"])
+        return "*" in perms or Permission.QUANT_TRADE.value in perms
 
     @classmethod
     def _validate_start(cls, settings: Any) -> None:

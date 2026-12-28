@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import threading
+from collections import deque
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -15,6 +17,37 @@ if TYPE_CHECKING:
     from app.core.tracing.store import TraceStore
 
 logger = logging.getLogger("stocks-assistant.tracing")
+
+# 所有活跃对话共享有界追踪写入线程池，避免每次对话新建/销毁独立 OS 线程。
+_trace_writer_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="trace-writer")
+
+
+def shutdown_trace_writer_pool() -> None:
+    """应用关闭时平滑排空共享追踪写入池。"""
+    global _trace_writer_pool
+    pool = _trace_writer_pool
+    pool.shutdown(wait=True, cancel_futures=False)
+    _trace_writer_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="trace-writer")
+
+
+class _SerialQueueBridge:
+    """兼容依赖 _executor.submit() 作为排空屏障的测试，底层复用共享追踪线程池。"""
+
+    def __init__(self, enqueue: Callable[[Callable[[], None]], None]) -> None:
+        self._enqueue = enqueue
+
+    def submit(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Future[Any]:
+        future: Future[Any] = Future()
+
+        def _run() -> None:
+            if future.set_running_or_notify_cancel():
+                try:
+                    future.set_result(fn(*args, **kwargs))
+                except BaseException as exc:
+                    future.set_exception(exc)
+
+        self._enqueue(_run)
+        return future
 
 
 @dataclass(frozen=True)
@@ -37,8 +70,12 @@ class TraceRecorder:
         self.run_id = run_id
         self.root_event_id = root_event_id
         self._closed = False
-        # SQLite 写入集中到单线程，避免流式事件并发入库时打乱父子节点关系。
-        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="trace-recorder")
+        # 单运行内通过串行队列与调度标志维持严格父子事件顺序，底层复用共享有界线程池。
+        self._queue_lock = threading.Lock()
+        self._pending: deque[Callable[[], None]] = deque()
+        self._draining = False
+        self._idle = threading.Condition(self._queue_lock)
+        self._executor = _SerialQueueBridge(self._enqueue)
         self.current_turn_id: str | None = None
         self.turn_events: dict[int, str] = {}
         self.llm_events: dict[str, dict[str, Any]] = {}
@@ -91,13 +128,68 @@ class TraceRecorder:
         created = store.create_run(session_id=session_id, user_message=user_message)
         return cls(store=store, run_id=created.run_id, root_event_id=created.root_event_id)
 
+    def _enqueue(self, task: Callable[[], None]) -> None:
+        with self._queue_lock:
+            self._pending.append(task)
+            if self._draining:
+                return
+            self._draining = True
+        try:
+            _trace_writer_pool.submit(self._drain_queue)
+        except RuntimeError:
+            # 池不可用时在当前线程兜底排空，避免 finish() 永久等待。
+            self._drain_queue()
+
+    def _drain_queue(self) -> None:
+        while True:
+            with self._queue_lock:
+                if not self._pending:
+                    self._draining = False
+                    self._idle.notify_all()
+                    return
+                task = self._pending.popleft()
+            task()
+
     def handle_event(self, event: dict[str, Any]) -> None:
         if self._closed:
             return
-        try:
-            self._executor.submit(self._safe_handle_event, deepcopy(event))
-        except RuntimeError as exc:
-            logger.warning("Failed to enqueue trace event: %s", exc)
+        event_type = event.get("type", "")
+        if event_type not in self._handlers:
+            return
+        # 高频流式 token 事件只摘取不可变字符串字段，免去每 token 全量 deepcopy。
+        if event_type == "message_update":
+            data = event.get("data") or {}
+            delta = data.get("delta")
+            if not isinstance(delta, str):
+                return
+            snapshot: dict[str, Any] = {
+                "type": "message_update",
+                "timestamp": event.get("timestamp"),
+                "data": {"delta": delta},
+            }
+        elif event_type == "subagent_event" and (
+            (event.get("data") or {}).get("child_event_type") == "message_update"
+        ):
+            data = event.get("data") or {}
+            child_data = data.get("child_data") or {}
+            delta = child_data.get("delta") if isinstance(child_data, dict) else None
+            if not isinstance(delta, str):
+                return
+            snapshot = {
+                "type": "subagent_event",
+                "timestamp": event.get("timestamp"),
+                "data": {
+                    "batch_id": data.get("batch_id"),
+                    "task_id": data.get("task_id"),
+                    "role": data.get("role"),
+                    "child_event_type": "message_update",
+                    "child_timestamp": data.get("child_timestamp"),
+                    "child_data": {"delta": delta},
+                },
+            }
+        else:
+            snapshot = deepcopy(event)
+        self._enqueue(lambda: self._safe_handle_event(snapshot))
 
     def _safe_handle_event(self, event: dict[str, Any]) -> None:
         try:
@@ -116,20 +208,17 @@ class TraceRecorder:
         if self._closed:
             return
         self._closed = True
-        try:
-            future = self._executor.submit(
-                self._safe_finish,
+        self._enqueue(
+            lambda: self._safe_finish(
                 status,
                 user_message_id,
                 assistant_message_id,
                 final_response,
                 error,
             )
-            future.result()
-        except RuntimeError as exc:
-            logger.warning("Failed to enqueue trace finish: %s", exc)
-        finally:
-            self._executor.shutdown(wait=True, cancel_futures=False)
+        )
+        with self._queue_lock:
+            self._idle.wait_for(lambda: not self._draining and not self._pending)
 
     def _safe_finish(
         self,

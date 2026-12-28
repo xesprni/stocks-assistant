@@ -20,6 +20,8 @@ from app.constants.quant import (
     DEFAULT_QUANT_INITIAL_CAPITAL,
     DEFAULT_QUANT_MAX_DAILY_LOSS_PCT,
     DEFAULT_QUANT_MAX_POSITION_PCT,
+    IBKR_LIVE_PORTS,
+    QUANT_MAX_LIMIT_PRICE_DEVIATION_PCT,
     QUANT_MODEL_VERSION,
     QUANT_TRADING_DAYS_PER_YEAR,
 )
@@ -29,10 +31,8 @@ from app.schemas.quant import (
     QuantAutoRunResponse,
     QuantBacktestResponse,
     QuantEquityPoint,
-    QuantMetricsResponse,
     QuantOrderRequest,
     QuantOrderResponse,
-    QuantOverviewResponse,
     QuantSignalResponse,
     QuantStatusResponse,
     QuantTradeRecord,
@@ -191,6 +191,111 @@ class QuantService:
                 logger.warning("Unable to persist quant backtest run", exc_info=True)
         return response
 
+    def _check_market_price_deviation(
+        self, symbol: str, limit_price: Decimal, settings: Any
+    ) -> None:
+        """若行情服务可用，校验限价未大幅偏离实时市价，防止借极低限价绕过仓位限额。"""
+        get_quotes = getattr(self.market_service, "get_realtime_quotes", None)
+        if not callable(get_quotes):
+            return
+        try:
+            quotes = get_quotes([symbol], settings=settings)
+        except Exception:
+            logger.debug("Skipping live quote deviation check for %s", symbol, exc_info=True)
+            return
+        quote = quotes.get(symbol) if isinstance(quotes, dict) else None
+        raw_price = getattr(quote, "last_done", None) if quote is not None else None
+        if raw_price is None:
+            return
+        try:
+            ref_price = Decimal(str(raw_price))
+        except Exception:
+            return
+        if ref_price <= 0:
+            return
+        deviation = abs(limit_price - ref_price) / ref_price
+        max_deviation = Decimal(str(QUANT_MAX_LIMIT_PRICE_DEVIATION_PCT))
+        if deviation > max_deviation:
+            raise QuantRiskError(
+                f"limit_price {limit_price} deviates by {deviation:.1%} from market price "
+                f"{ref_price} (max {max_deviation:.0%})"
+            )
+
+    def _check_daily_risk_guards(
+        self,
+        user_id: str | None,
+        request: QuantOrderRequest,
+        *,
+        notional: Decimal,
+        position_limit: Decimal,
+        daily_loss_limit: Decimal,
+    ) -> None:
+        """统计当日已提交成交的累计仓位敞口与已实现亏损，阻止拆单叠加突破风控上限。"""
+        if not user_id:
+            return
+        from app.core.app_store import get_app_store
+
+        today = datetime.now(UTC).date()
+        payloads = get_app_store().list_quant_trades(user_id, limit=500)
+        today_trades: list[QuantTradeRecord] = []
+        for payload in payloads:
+            record = QuantTradeRecord.model_validate(payload)
+            if record.status.lower() in {"rejected", "cancelled", "canceled", "error"}:
+                continue
+            try:
+                created = datetime.fromisoformat(record.created_at)
+            except ValueError:
+                continue
+            created_utc = created.astimezone(UTC) if created.tzinfo else created.replace(tzinfo=UTC)
+            if created_utc.date() == today:
+                today_trades.append(record)
+
+        # 按当日时间正序累计持仓成本与已实现盈亏。
+        today_trades.reverse()
+        buy_qty: dict[str, int] = {}
+        buy_cost: dict[str, Decimal] = {}
+        realized_pnl = Decimal(0)
+        symbol_net_notional = Decimal(0)
+
+        for trade in today_trades:
+            price_str = trade.filled_price or trade.requested_price
+            if not price_str:
+                continue
+            try:
+                price = Decimal(str(price_str))
+            except Exception:
+                continue
+            qty = int(trade.filled_quantity or trade.quantity or 0)
+            if qty <= 0 or price <= 0:
+                continue
+            sym = trade.symbol.upper()
+            if trade.action == "buy":
+                buy_qty[sym] = buy_qty.get(sym, 0) + qty
+                buy_cost[sym] = buy_cost.get(sym, Decimal(0)) + price * qty
+                if sym == request.symbol:
+                    symbol_net_notional += price * qty
+            elif trade.action == "sell":
+                held_qty = buy_qty.get(sym, 0)
+                if held_qty > 0:
+                    avg_cost = buy_cost[sym] / Decimal(held_qty)
+                    matched = min(held_qty, qty)
+                    realized_pnl += (price - avg_cost) * Decimal(matched)
+                    buy_qty[sym] = held_qty - matched
+                    buy_cost[sym] = max(Decimal(0), buy_cost[sym] - avg_cost * Decimal(matched))
+                if sym == request.symbol:
+                    symbol_net_notional = max(Decimal(0), symbol_net_notional - price * qty)
+
+        if realized_pnl < 0 and abs(realized_pnl) >= daily_loss_limit:
+            raise QuantRiskError(
+                f"Daily realized loss {abs(realized_pnl):.2f} reached max daily loss limit "
+                f"{daily_loss_limit:.2f}"
+            )
+        if request.action == "buy" and symbol_net_notional + notional > position_limit:
+            raise QuantRiskError(
+                f"Cumulative position notional {symbol_net_notional + notional} exceeds "
+                f"max position limit {position_limit}"
+            )
+
     def place_order(
         self,
         request: QuantOrderRequest,
@@ -208,8 +313,23 @@ class QuantService:
             raise QuantTradingDisabledError("IBKR trading is disabled in settings")
         if not request.confirm:
             raise QuantRiskError("Order confirmation is required")
-        if request.limit_price is None:
+        if request.limit_price is None or request.limit_price <= 0:
             raise QuantRiskError("limit_price is required for the configured position guard")
+
+        paper_trading = bool(self._setting(settings, "ibkr_paper_trading", True))
+        ibkr_host = str(self._setting(settings, "ibkr_host", DEFAULT_IBKR_HOST))
+        ibkr_port = int(self._setting(settings, "ibkr_port", DEFAULT_IBKR_PORT))
+        ibkr_client_id = int(self._setting(settings, "ibkr_client_id", DEFAULT_IBKR_CLIENT_ID))
+        ibkr_account = str(self._setting(settings, "ibkr_account", "") or "").strip()
+        if paper_trading:
+            if ibkr_port in IBKR_LIVE_PORTS:
+                raise QuantRiskError(
+                    f"IBKR paper trading is enabled but port {ibkr_port} is a live trading port"
+                )
+            if ibkr_account and not ibkr_account.upper().startswith("D"):
+                raise QuantRiskError(
+                    "IBKR paper trading is enabled but configured account is not a paper account"
+                )
 
         initial_capital = float(
             self._setting(settings, "quant_initial_capital", DEFAULT_QUANT_INITIAL_CAPITAL)
@@ -217,26 +337,43 @@ class QuantService:
         max_position_pct = float(
             self._setting(settings, "quant_max_position_pct", DEFAULT_QUANT_MAX_POSITION_PCT)
         )
-        notional = Decimal(request.quantity) * request.limit_price
-        limit = Decimal(str(initial_capital * max_position_pct))
-        if notional > limit:
-            raise QuantRiskError(f"Order notional {notional} exceeds max position limit {limit}")
         max_daily_loss_pct = float(
             self._setting(settings, "quant_max_daily_loss_pct", DEFAULT_QUANT_MAX_DAILY_LOSS_PCT)
         )
         if max_daily_loss_pct <= 0:
             raise QuantRiskError("quant_max_daily_loss_pct must be positive")
 
+        notional = Decimal(request.quantity) * request.limit_price
+        limit = Decimal(str(initial_capital * max_position_pct))
+        if notional > limit:
+            raise QuantRiskError(f"Order notional {notional} exceeds max position limit {limit}")
+
+        self._check_market_price_deviation(request.symbol, request.limit_price, settings)
+        daily_loss_limit = Decimal(str(initial_capital * max_daily_loss_pct))
+        self._check_daily_risk_guards(
+            user_id,
+            request,
+            notional=notional,
+            position_limit=limit,
+            daily_loss_limit=daily_loss_limit,
+        )
+
         selected = adapter or IBKRAdapter(
-            str(self._setting(settings, "ibkr_host", DEFAULT_IBKR_HOST)),
-            int(self._setting(settings, "ibkr_port", DEFAULT_IBKR_PORT)),
-            int(self._setting(settings, "ibkr_client_id", DEFAULT_IBKR_CLIENT_ID)),
-            str(self._setting(settings, "ibkr_account", "")),
+            ibkr_host,
+            ibkr_port,
+            ibkr_client_id,
+            ibkr_account,
         )
         try:
             selected.connect()
-            result = selected.place_market_order(request.symbol, request.action, request.quantity)
-        except (IBKRUnavailableError, ValueError):
+            try:
+                selected.verify_paper_mode(paper_trading)
+            except ValueError as exc:
+                raise QuantRiskError(str(exc)) from exc
+            result = selected.place_limit_order(
+                request.symbol, request.action, request.quantity, request.limit_price
+            )
+        except (IBKRUnavailableError, QuantRiskError, ValueError):
             raise
         finally:
             selected.disconnect()
@@ -277,120 +414,6 @@ class QuantService:
             except Exception:
                 logger.warning("Quant order succeeded but trade record write failed", exc_info=True)
         return response
-
-    def list_trades(
-        self,
-        user_id: str,
-        *,
-        limit: int = 100,
-        symbol: str | None = None,
-    ) -> list[QuantTradeRecord]:
-        """读取当前用户的交易审计记录，结果由 schema 在边界处校验。"""
-        from app.core.app_store import get_app_store
-
-        payloads = get_app_store().list_quant_trades(user_id, limit=limit, symbol=symbol)
-        return [QuantTradeRecord.model_validate(payload) for payload in payloads]
-
-    def metrics(self, user_id: str, settings: Any) -> QuantMetricsResponse:
-        """汇总交易和模型运行指标，缺少历史记录时返回安全的空指标。"""
-        trades = self.list_trades(user_id, limit=1_000)
-        runs = self._list_model_runs(user_id, limit=1_000)
-        scores = [item.signal_score for item in trades if item.signal_score is not None]
-        confidences = [
-            item.signal_confidence for item in trades if item.signal_confidence is not None
-        ]
-        submitted = [
-            item
-            for item in trades
-            if item.order_id or item.status.lower() in {"submitted", "filled"}
-        ]
-        signal_runs = [item for item in runs if item.get("kind") == "signal"]
-        latest_signal = signal_runs[0] if signal_runs else None
-        backtest_runs = [item for item in runs if item.get("kind") == "backtest"]
-        latest_backtest = backtest_runs[0] if backtest_runs else None
-        return QuantMetricsResponse(
-            model_version=QUANT_MODEL_VERSION,
-            signal_count=len(signal_runs),
-            trade_count=len(trades),
-            win_rate_pct=float(latest_backtest.get("win_rate_pct", 0.0))
-            if latest_backtest
-            else 0.0,
-            total_return_pct=float(latest_backtest.get("total_return_pct", 0.0))
-            if latest_backtest
-            else 0.0,
-            max_drawdown_pct=float(latest_backtest.get("max_drawdown_pct", 0.0))
-            if latest_backtest
-            else 0.0,
-            sharpe_ratio=(
-                float(latest_backtest.get("metrics", {}).get("sharpe_ratio"))
-                if latest_backtest
-                and latest_backtest.get("metrics", {}).get("sharpe_ratio") is not None
-                else None
-            ),
-            last_signal_at=str(latest_signal.get("created_at")) if latest_signal else None,
-            updated_at=datetime.now(UTC).isoformat(),
-            total_trades=len(trades),
-            submitted_trades=len(submitted),
-            rejected_trades=len(trades) - len(submitted),
-            buy_trades=sum(item.action == "buy" for item in trades),
-            sell_trades=sum(item.action == "sell" for item in trades),
-            auto_trades=sum(item.auto_triggered for item in trades),
-            average_signal_score=sum(scores) / len(scores) if scores else None,
-            average_confidence=sum(confidences) / len(confidences) if confidences else None,
-            last_trade_at=trades[0].created_at if trades else None,
-        )
-
-    def overview(self, user_id: str, settings: Any, *, limit: int = 50) -> QuantOverviewResponse:
-        runs = self._list_model_runs(user_id, limit=limit)
-        latest_signal = next(
-            (row for row in runs if row.get("kind") in {"signal", "auto_run"}), None
-        )
-        latest_backtest = next((row for row in runs if row.get("kind") == "backtest"), None)
-        signal = (
-            QuantSignalResponse(
-                symbol=str(latest_signal.get("symbol", "")),
-                action=latest_signal.get("action", "hold"),
-                score=float(latest_signal.get("score", 0.0) or 0.0),
-                confidence=float(latest_signal.get("confidence", 0.0) or 0.0),
-                rationale=[],
-                as_of=None,
-                model_version=str(latest_signal.get("model_version", QUANT_MODEL_VERSION)),
-            )
-            if latest_signal
-            else None
-        )
-        backtest = (
-            QuantBacktestResponse(
-                symbol=str(latest_backtest.get("symbol", "")),
-                period=str(latest_backtest.get("period", "1D")),
-                bars=int(latest_backtest.get("bars", 0) or 0),
-                initial_capital=float(
-                    self._setting(settings, "quant_initial_capital", DEFAULT_QUANT_INITIAL_CAPITAL)
-                ),
-                final_equity=float(
-                    self._setting(settings, "quant_initial_capital", DEFAULT_QUANT_INITIAL_CAPITAL)
-                )
-                * (1.0 + float(latest_backtest.get("total_return_pct", 0.0) or 0.0) / 100.0),
-                total_return_pct=float(latest_backtest.get("total_return_pct", 0.0) or 0.0),
-                annualized_return_pct=float(
-                    latest_backtest.get("annualized_return_pct", 0.0) or 0.0
-                ),
-                max_drawdown_pct=float(latest_backtest.get("max_drawdown_pct", 0.0) or 0.0),
-                win_rate_pct=float(latest_backtest.get("win_rate_pct", 0.0) or 0.0),
-                trades=int(latest_backtest.get("trades", 0) or 0),
-                model_version=str(latest_backtest.get("model_version", QUANT_MODEL_VERSION)),
-                equity_curve=[],
-            )
-            if latest_backtest
-            else None
-        )
-        return QuantOverviewResponse(
-            status=self.get_status(settings),
-            metrics=self.metrics(user_id, settings),
-            latest_signal=signal,
-            latest_backtest=backtest,
-            trades=self.list_trades(user_id, limit=limit),
-        )
 
     def run_auto_once(
         self,

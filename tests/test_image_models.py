@@ -254,7 +254,10 @@ def model_api(tmp_path, monkeypatch):
     store.set_config_values({"workspace_dir": str(tmp_path / "workspace"), "memory_enabled": False})
     users = [
         CurrentUser(user["id"], name, name, (), frozenset(perms), True)
-        for name, perms in (("admin", ["*"]), ("reader", ["config:read", "chat:read"]))
+        for name, perms in (
+            ("admin", ["*"]),
+            ("reader", ["config:read", "chat:read", "chat:write"]),
+        )
         for user in [store.create_user(name, "test-password-hash")]
     ]
     current = [users[0]]

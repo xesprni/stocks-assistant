@@ -11,6 +11,7 @@ import { useI18n } from "@/i18n/react";
 import { getMarketTurnover } from "@/lib/api";
 import { useChartColors } from "@/lib/color-scheme";
 import { usePageViewState } from "@/lib/page-view";
+import { publicHttpUrl } from "@/lib/url";
 import type { MarketCurrency, MarketTurnoverResponse, VolumeMarket } from "@/types/app";
 
 const marketCurrencies: Record<VolumeMarket, MarketCurrency> = { US: "USD", HK: "HKD", CN: "CNY" };
@@ -141,7 +142,11 @@ function TurnoverHistory({ market, refreshMs }: { market: VolumeMarket; refreshM
         </table>
       </div>
       <figcaption className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-muted-foreground">
-        <a className="underline underline-offset-2" href={history.source_url} rel="noreferrer" target="_blank">{history.source}</a>
+        {publicHttpUrl(history.source_url) ? (
+          <a className="underline underline-offset-2" href={publicHttpUrl(history.source_url)} rel="noopener noreferrer" target="_blank">{history.source}</a>
+        ) : (
+          <span>{history.source}</span>
+        )}
         <span>{loadingHistory ? labels.loadingHistory : t("dashboard.marketTurnover.sessions", { count: bars.length })}</span>
         {(failed || history.stale) && <span className="w-full" role="status">{labels.cached}</span>}
       </figcaption>

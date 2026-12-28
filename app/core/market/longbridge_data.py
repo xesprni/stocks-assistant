@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import date, datetime, time
 from random import uniform
 from time import sleep
@@ -92,6 +93,7 @@ class LongbridgeMarketDataMixin:
 
     _us_schedule: tuple[str | None, date, IntradaySession] | None = None
     _us_quote_calendar: tuple[str | None, date, TradingDays] | None = None
+    _schedule_cache_lock = threading.Lock()
 
     def _quote_context(self, settings: Any = None):
         from app.core.market.longbridge_context import get_cached_context
@@ -343,12 +345,13 @@ class LongbridgeMarketDataMixin:
         if trading_date and bars and not regular_fallback:
             # 缓存只含该行情接入点最近交易日的公共时刻，不持有报价或 SDK 连接。
             source = getattr(settings, "longbridge_quote_ws_url", None)
-            cached = self._us_schedule
-            schedule = session
-            if session and session.periods:
-                self._us_schedule = (source, trading_date, session)
-            elif cached and cached[:2] == (source, trading_date):
-                schedule = cached[2]
+            with self._schedule_cache_lock:
+                cached = self._us_schedule
+                schedule = session
+                if session and session.periods:
+                    self._us_schedule = (source, trading_date, session)
+                elif cached and cached[:2] == (source, trading_date):
+                    schedule = cached[2]
             self._label_us_intraday(ctx, symbol, bars, schedule, trading_date, quote)
         return Intraday(
             source="Longbridge QuoteContext.intraday",
@@ -380,7 +383,8 @@ class LongbridgeMarketDataMixin:
             ):
                 return
             source = getattr(settings, "longbridge_quote_ws_url", None)
-            cached = self._us_quote_calendar
+            with self._schedule_cache_lock:
+                cached = self._us_quote_calendar
             if not cached or cached[:2] != (source, day):
                 try:
                     calendar = self.get_trading_days(
@@ -388,7 +392,8 @@ class LongbridgeMarketDataMixin:
                     )
                 except LongbridgeUnavailableError:
                     return
-                self._us_quote_calendar = (source, day, calendar)
+                with self._schedule_cache_lock:
+                    self._us_quote_calendar = (source, day, calendar)
             else:
                 calendar = cached[2]
             half_day = day.isoformat() in calendar.half_trading_days

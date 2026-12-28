@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
+
+
+def _tighten_sqlite_permissions(path: Path) -> None:
+    """将本地 SQLite 数据库及 WAL/SHM 伴随文件收紧为 0600，避免同机其他账号读取。"""
+    if os.name != "posix":
+        return
+    for candidate in (path, Path(f"{path}-wal"), Path(f"{path}-shm")):
+        if candidate.exists() and not candidate.is_symlink():
+            with suppress(OSError):
+                os.chmod(candidate, 0o600)
 
 
 def create_sqlite_engine(db_path: str | Path, *, timeout: int = 30) -> Engine:
@@ -27,8 +38,11 @@ def create_sqlite_engine(db_path: str | Path, *, timeout: int = 30) -> Engine:
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys = ON")
         cursor.execute("PRAGMA journal_mode = WAL")
+        cursor.execute("PRAGMA synchronous = NORMAL")
+        cursor.execute("PRAGMA temp_store = MEMORY")
         cursor.execute("PRAGMA busy_timeout = 15000")
         cursor.close()
+        _tighten_sqlite_permissions(path)
 
     return engine
 
@@ -60,5 +74,8 @@ def connect_sqlite(db_path: str | Path, *, timeout: int = 30) -> sqlite3.Connect
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA temp_store = MEMORY")
     conn.execute("PRAGMA busy_timeout = 15000")
+    _tighten_sqlite_permissions(path)
     return conn

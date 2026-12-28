@@ -162,53 +162,11 @@ def get_quant_overview(
     current_user: CurrentUser = Depends(require_permissions(Permission.QUANT_READ)),
 ) -> QuantOverviewResponse:
     """返回详情页所需的状态、指标、最新信号和交易记录。"""
-    records = _records()
-    metrics = records.metrics(current_user.id)
-    trades = records.list_trades(current_user.id, limit=QUANT_DEFAULT_RECORD_LIMIT).trades
-    runs = records.list_model_runs(current_user.id, limit=QUANT_MAX_RECORD_LIMIT).runs
-    latest_signal = next((run for run in runs if run.kind in {"signal", "auto_run"}), None)
-    signal = (
-        QuantSignalResponse(
-            symbol=latest_signal.symbol,
-            action=latest_signal.action,
-            score=float(latest_signal.score or 0.0),
-            confidence=float(latest_signal.confidence or 0.0),
-            rationale=[],
-            as_of=None,
-            model_version=latest_signal.model_version,
-        )
-        if latest_signal
-        else None
-    )
-    latest_backtest_run = next((run for run in runs if run.kind == "backtest"), None)
-    latest_backtest = None
-    if latest_backtest_run is not None:
-        settings = _settings(current_user)
-        initial_capital = float(settings.quant_initial_capital)
-        final_equity = float(
-            latest_backtest_run.metrics.get("final_equity")
-            or initial_capital * (1 + float(latest_backtest_run.total_return_pct or 0) / 100)
-        )
-        latest_backtest = QuantBacktestResponse(
-            symbol=latest_backtest_run.symbol,
-            period=latest_backtest_run.period,
-            bars=latest_backtest_run.bars,
-            initial_capital=initial_capital,
-            final_equity=max(0.0, final_equity),
-            total_return_pct=float(latest_backtest_run.total_return_pct or 0.0),
-            annualized_return_pct=float(latest_backtest_run.annualized_return_pct or 0.0),
-            max_drawdown_pct=float(latest_backtest_run.max_drawdown_pct or 0.0),
-            win_rate_pct=float(latest_backtest_run.win_rate_pct or 0.0),
-            trades=int(latest_backtest_run.trades or 0),
-            model_version=latest_backtest_run.model_version,
-            equity_curve=[],
-        )
-    return QuantOverviewResponse(
-        status=_service().get_status(_settings(current_user)),
-        metrics=metrics,
-        latest_signal=signal,
-        latest_backtest=latest_backtest,
-        trades=trades,
+    settings = _settings(current_user)
+    return _records().overview(
+        current_user.id,
+        status=_service().get_status(settings),
+        initial_capital=float(settings.quant_initial_capital),
     )
 
 

@@ -26,5 +26,28 @@ export default {
   "manualSymbol": "Or enter a symbol manually, e.g. HSI.HK",
   "displayName": "Display name (optional)",
   "add": "Add",
-  "loading": "Loading config..."
+  "loading": "Loading config...",
+  "indexNames": {
+    "HSI.HK": "Hang Seng Index",
+    "HSCEI.HK": "Hang Seng China Enterprises",
+    "HSTECH.HK": "Hang Seng TECH Index",
+    "HSCFI.HK": "Hang Seng China-Affiliated",
+    "HSHCI.HK": "Hang Seng Biotech Index",
+    ".SPX.US": "S&P 500",
+    ".NDX.US": "NASDAQ 100",
+    ".DJI.US": "Dow Jones Industrial",
+    ".VIX.US": "CBOE VIX",
+    ".IXIC.US": "NASDAQ Composite",
+    ".RUT.US": "Russell 2000",
+    "000001.SH": "SSE Composite",
+    "000300.SH": "CSI 300",
+    "000016.SH": "SSE 50",
+    "000905.SH": "CSI 500",
+    "000852.SH": "CSI 1000",
+    "399001.SZ": "SZSE Component",
+    "399006.SZ": "ChiNext Index",
+    "399673.SZ": "ChiNext 50",
+    "399005.SZ": "SME Index",
+    "399303.SZ": "CNI 2000"
+  }
 };

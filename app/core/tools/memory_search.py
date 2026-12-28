@@ -4,16 +4,13 @@
 支持从 Agent 上下文自动获取 MemoryManager 实例。
 """
 
-import asyncio
-import concurrent.futures
 import logging
 
+from app.core.async_utils import run_coroutine_sync
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.call_context import ToolCallContext
 
 logger = logging.getLogger("stocks-assistant.tools.memory_search")
-
-_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
 
 class MemorySearchTool(BaseTool):
@@ -61,8 +58,7 @@ class MemorySearchTool(BaseTool):
         if not query:
             return ToolResult.fail("Error: query is required")
         try:
-            loop = _get_or_create_loop()
-            results = loop.run_until_complete(
+            results = run_coroutine_sync(
                 mgr.search(
                     query=query,
                     user_id=self.user_id,
@@ -81,13 +77,3 @@ class MemorySearchTool(BaseTool):
             return ToolResult.success("\n".join(output))
         except Exception as e:
             return ToolResult.fail(f"Error searching memory: {e}")
-
-
-def _get_or_create_loop():
-    try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            return asyncio.new_event_loop()
-        return loop
-    except RuntimeError:
-        return asyncio.new_event_loop()

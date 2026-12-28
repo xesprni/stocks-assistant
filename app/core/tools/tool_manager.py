@@ -41,6 +41,8 @@ class ToolManager:
         memory_manager=None,
         user_id: str | None = None,
         settings: Settings | None = None,
+        *,
+        include_memory_tools: bool | None = None,
     ) -> None:
         """加载所有内置工具
 
@@ -67,7 +69,12 @@ class ToolManager:
                 logger.warning("Failed to load tool settings: %s", exc)
                 self.settings = None
 
-        self._tool_factories.update(builtin_factories(self))
+        factories = (
+            builtin_factories(self)
+            if include_memory_tools is None
+            else builtin_factories(self, include_memory_tools=include_memory_tools)
+        )
+        self._tool_factories.update(factories)
         for cls in self._tool_factories:
             self.tool_classes[cls.name] = cls
             logger.debug("Loaded tool: %s", cls.name)
@@ -91,10 +98,12 @@ class ToolManager:
                         except Exception as e:
                             logger.warning("Failed to load tool from %s: %s", py_file, e)
 
-    def get_all_tools(self) -> list[BaseTool]:
-        """获取所有已注册工具的实例列表"""
+    def get_all_tools(self, *, only_names: set[str] | None = None) -> list[BaseTool]:
+        """获取所有已注册工具的实例列表，可选按白名单过滤后再实例化。"""
         tools = []
         for name in self.tool_classes:
+            if only_names is not None and name not in only_names:
+                continue
             try:
                 inst = self.create_tool(name)
                 if inst is not None:

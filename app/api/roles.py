@@ -4,7 +4,7 @@ from http import HTTPStatus
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.constants.security import Permission
+from app.constants.security import ROLE_PERMISSIONS, Permission
 from app.core.app_store import PERMISSION_DESCRIPTIONS, get_app_store
 from app.core.orm.repositories.identity import RoleAlreadyExistsError
 from app.core.security import CurrentUser, require_permissions
@@ -29,6 +29,36 @@ def _role_list_response(page_permissions: dict[str, str] | None = None) -> RoleL
     )
 
 
+def _assert_can_manage_role(
+    current: CurrentUser,
+    role_name: str,
+    requested_permissions: list[str],
+    existing_role: dict | None,
+) -> None:
+    """非管理员不能编辑内置角色，也不能授予通配符或自身未持有的权限。"""
+    if current.is_admin:
+        return
+    clean_name = role_name.strip()
+    if clean_name in ROLE_PERMISSIONS or (existing_role and existing_role.get("builtin")):
+        raise HTTPException(
+            status_code=HTTPStatus.FORBIDDEN,
+            detail="Only admins can modify built-in roles",
+        )
+    if existing_role:
+        existing_perms = set(existing_role.get("permissions") or [])
+        if "*" in existing_perms or not existing_perms.issubset(current.permissions):
+            raise HTTPException(
+                status_code=HTTPStatus.FORBIDDEN,
+                detail="Cannot modify a role with higher privileges",
+            )
+    requested_set = set(requested_permissions)
+    if "*" in requested_set or not requested_set.issubset(current.permissions):
+        raise HTTPException(
+            status_code=HTTPStatus.FORBIDDEN,
+            detail="Cannot grant permissions you do not hold",
+        )
+
+
 @router.get("", response_model=RoleListResponse)
 def list_roles(
     _: CurrentUser = Depends(require_permissions(Permission.ROLES_MANAGE)),
@@ -42,6 +72,13 @@ def update_page_permission(
     request: PagePermissionUpdateRequest,
     current: CurrentUser = Depends(require_permissions(Permission.ROLES_MANAGE)),
 ) -> RoleListResponse:
+    if not current.is_admin and (
+        request.permission == "*" or request.permission not in current.permissions
+    ):
+        raise HTTPException(
+            status_code=HTTPStatus.FORBIDDEN,
+            detail="Cannot assign a page permission you do not hold",
+        )
     try:
         page_permissions = get_app_store().upsert_page_permission(page, request.permission)
     except Exception as exc:
@@ -63,13 +100,16 @@ def upsert_role(
         raise HTTPException(
             status_code=HTTPStatus.BAD_REQUEST, detail="Role path name must match request name"
         )
+    store = get_app_store()
+    existing = store.identity.get_role_by_name(request.name)
+    _assert_can_manage_role(current, request.name, request.permissions, existing)
     try:
-        role = get_app_store().upsert_role(
+        role = store.upsert_role(
             request.name, request.description, request.permissions, create_only=create_only
         )
     except RoleAlreadyExistsError as exc:
         raise HTTPException(status_code=HTTPStatus.CONFLICT, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
-    get_app_store().audit(current.id, "roles.upsert", role["name"])
+    store.audit(current.id, "roles.upsert", role["name"])
     return RoleResponse.model_validate(role)

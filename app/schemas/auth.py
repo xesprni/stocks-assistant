@@ -13,6 +13,7 @@ from app.constants.security import (
     MAX_NAME_LENGTH,
     MAX_PASSWORD_LENGTH,
     MAX_PERMISSION_LENGTH,
+    MAX_REFRESH_TOKEN_LENGTH,
     MAX_TWO_FACTOR_CODE_LENGTH,
     MAX_USERNAME_LENGTH,
     MIN_NAME_LENGTH,
@@ -37,19 +38,19 @@ class SetupRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(..., min_length=1, max_length=MAX_USERNAME_LENGTH)
+    password: str = Field(..., min_length=1, max_length=MAX_PASSWORD_LENGTH)
     device_id: str | None = Field(default=None, max_length=MAX_DEVICE_ID_LENGTH)
     two_factor_code: str | None = Field(default=None, max_length=MAX_TWO_FACTOR_CODE_LENGTH)
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str = ""
+    refresh_token: str = Field(default="", max_length=MAX_REFRESH_TOKEN_LENGTH)
     device_id: str | None = Field(default=None, max_length=MAX_DEVICE_ID_LENGTH)
 
 
 class LogoutRequest(BaseModel):
-    refresh_token: str = ""
+    refresh_token: str = Field(default="", max_length=MAX_REFRESH_TOKEN_LENGTH)
 
 
 class DeviceHeartbeatRequest(BaseModel):

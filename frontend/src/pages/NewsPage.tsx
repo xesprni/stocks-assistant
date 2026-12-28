@@ -1,5 +1,5 @@
 import { ExternalLink, Loader2, MessageCircle, Newspaper, Search, Share2, Star, ThumbsUp } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { useErrorToast } from "@/components/common/Toast";
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +9,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { i18n, localeFor, type AppLanguage } from "@/i18n";
 import { getSecurityNews, listWatchlist } from "@/lib/api";
 import { readStoredText, readStoredValue, writeStoredValue } from "@/lib/local-storage";
+import { publicHttpUrl } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import type { SecurityNewsItem, WatchlistCategory, WatchlistItem } from "@/types/app";
 
@@ -64,6 +65,9 @@ export function NewsPage({ initialSymbol, language }: { initialSymbol?: string; 
     writeStoredValue(NEWS_CATEGORY_STORAGE_KEY, category);
   }, [category]);
 
+  const selectedSymbolRef = useRef(selectedSymbol);
+  selectedSymbolRef.current = selectedSymbol;
+
   useEffect(() => {
     if (selectedSymbol) writeStoredValue(NEWS_SYMBOL_STORAGE_KEY, selectedSymbol);
   }, [selectedSymbol]);
@@ -84,7 +88,7 @@ export function NewsPage({ initialSymbol, language }: { initialSymbol?: string; 
           setSelectedSymbol("");
           setNews([]);
           setResponseSymbol("");
-        } else if (!response.items.some((item) => item.symbol === selectedSymbol)) {
+        } else if (!response.items.some((item) => item.symbol === selectedSymbolRef.current)) {
           setSelectedSymbol(response.items[0].symbol);
         }
       } catch (caught) {
@@ -103,7 +107,7 @@ export function NewsPage({ initialSymbol, language }: { initialSymbol?: string; 
     return () => {
       mounted = false;
     };
-  }, [category, copy.loadFailed, selectedSymbol, sourceMode]);
+  }, [category, copy.loadFailed, sourceMode]);
 
   useEffect(() => {
     let mounted = true;
@@ -379,7 +383,7 @@ function NewsCard({ item, language }: { item: SecurityNewsItem; language: AppLan
           <Metric icon={<MessageCircle />} label={copy.comments} value={item.comments_count} />
           <Metric icon={<Share2 />} label={copy.shares} value={item.shares_count} />
         </div>
-        <div className="flex flex-wrap gap-2">{item.url ? <SourceLink href={item.url} label={copy.openSource} /> : null}</div>
+        <div className="flex flex-wrap gap-2">{publicHttpUrl(item.url) ? <SourceLink href={publicHttpUrl(item.url)!} label={copy.openSource} /> : null}</div>
       </div>
     </article>
   );

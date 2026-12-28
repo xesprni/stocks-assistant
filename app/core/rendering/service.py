@@ -27,6 +27,7 @@ from app.constants.rendering import (
 )
 from app.core.rendering.document import MAX_SOURCE_BYTES, canonical_json, prepare_document
 from app.core.rendering.layout import CROWDING_FIX_ORDER, VISUAL_CHECKLIST
+from app.core.safe_fs import safe_read_bytes
 from app.core.tools.paths import resolve_workspace_path
 from app.core.tools.render_artifacts import new_image_artifact
 from app.schemas.rendering import (
@@ -131,13 +132,12 @@ class RenderImageService:
         fragment = request.html
         if fragment is None:
             path = resolve_workspace_path(self.workspace, request.html_path or "")
-            if not path.is_file() or path.stat().st_size > MAX_SOURCE_BYTES:
-                raise ValueError("html_path must be a workspace file no larger than 2 MB")
-            # 有界读取，防止校验大小后文件增长导致无限分配。
-            with path.open("rb") as source:
-                raw = source.read(MAX_SOURCE_BYTES + 1)
-            if len(raw) > MAX_SOURCE_BYTES:
-                raise ValueError("HTML exceeds the 2 MB limit")
+            rel = path.relative_to(self.workspace)
+            # 使用 dir_fd + O_NOFOLLOW | O_NONBLOCK 有界读取，防软链接/FIFO 阻塞与超大文件。
+            try:
+                raw = safe_read_bytes(self.workspace, rel, max_bytes=MAX_SOURCE_BYTES)
+            except (FileNotFoundError, PermissionError, ValueError) as exc:
+                raise ValueError("html_path must be a workspace file no larger than 2 MB") from exc
             fragment = raw.decode("utf-8-sig")
         document, snapshot_hash = prepare_document(
             fragment, request.snapshot, from_file=request.html_path is not None

@@ -1,4 +1,4 @@
-import { parseBars } from "@/components/charts/technical-data";
+import { parseBars } from "@/lib/technical-data";
 import { RequestScope } from "@/lib/request-scope";
 import type { CandlesticksResponse, StockMetricsResponse } from "@/types/app";
 

@@ -4,12 +4,13 @@
 """
 
 import logging
-import os
 from typing import Any
 
 import httpx
 
+from app.constants.configuration import DEFAULT_SEARCH_API_URL
 from app.constants.tools import WEB_REQUEST_TIMEOUT_SECONDS
+from app.core.public_http import validate_outbound_url
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.evidence import (
     evidence_for_source,
@@ -45,19 +46,15 @@ class WebSearchTool(BaseTool):
         if not query:
             return ToolResult.fail("Error: query is required")
         count = min(max(params.get("count", 10), 1), 50)
-        # SQLite 中的用户有效配置优先；环境变量仅保留给旧部署做兼容回退。
-        api_url = str(
-            self.config.get("api_url")
-            or os.environ.get("SEARCH_API_URL")
-            or "https://api.bocha.cn/v1/web-search"
-        )
-        api_key = str(
-            self.config.get("api_key")
-            or os.environ.get("SEARCH_API_KEY")
-            or os.environ.get("BOCHA_API_KEY", "")
-        )
+        # 配置来自应用 SQLite 有效配置（由 builtin_registry 注入），不再从环境变量回退。
+        api_url = str(self.config.get("api_url") or DEFAULT_SEARCH_API_URL).strip()
+        api_key = str(self.config.get("api_key") or "").strip()
         if not api_key:
-            return ToolResult.fail("Error: No SEARCH_API_KEY or BOCHA_API_KEY configured")
+            return ToolResult.fail("Error: Web search API key is not configured")
+        try:
+            validate_outbound_url(api_url, allow_local=False, resolve_dns=False)
+        except ValueError as exc:
+            return ToolResult.fail(f"Error: Invalid search_api_url: {exc}")
         try:
             resp = httpx.post(
                 api_url,
