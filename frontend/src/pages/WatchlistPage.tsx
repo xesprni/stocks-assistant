@@ -473,7 +473,7 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
               <span>{copy.price} / {copy.rate}</span>
             </div>
           </div>
-          <TabsContent value={String(group)} data-history-scroll="watchlist" className="mt-0 min-h-0 max-h-[320px] flex-1 overflow-y-auto px-2 py-2 lg:max-h-none">
+          <TabsContent value={String(group)} data-history-scroll="watchlist" className="mt-0 min-h-0 max-h-[320px] flex-1 overflow-y-auto px-0 py-1 lg:max-h-none">
             {!isLoading && !visibleItems.length && items.length > 0 ? <SoftState icon={<Search className="size-6" />}>
               <span className="block">{copy.localNoMatch}</span><Button variant="ghost" size="sm" className="mt-2" onClick={resetFilters}>{copy.resetFilters}</Button>
             </SoftState> : <ManageList language={language} activeDragItem={activeDragItem} activeDragSize={activeDragSize} activeSymbol={activeSymbol}
@@ -565,7 +565,7 @@ function ManageList({
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragCancel={onDragCancel} onDragEnd={onDragEnd} onDragStart={onDragStart}>
       <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col">
           {items.map((item) => (
             <SortableWatchlistItem
               language={language}

@@ -196,11 +196,11 @@
   }
 
   .watchlist-sortable-row {
-    border: 1px solid transparent;
-    border-radius: 0.75rem;
+    border: 0;
+    border-radius: 0;
     isolation: isolate;
     overflow: hidden;
-    padding: 0.625rem 0.625rem 0.625rem 1rem;
+    padding: 0.6875rem 0.75rem 0.6875rem 1.125rem;
     position: relative;
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
@@ -208,7 +208,6 @@
     user-select: none;
     transition:
       background-color 160ms ease,
-      border-color 160ms ease,
       box-shadow 180ms ease,
       transform 180ms ease,
       opacity 180ms ease;
@@ -216,7 +215,7 @@
   }
 
   .watchlist-sortable-row-editing {
-    padding-left: 0.5rem;
+    padding-left: 0.625rem;
   }
 
   .watchlist-sortable-row > * {
@@ -251,7 +250,7 @@
     bottom: 0;
     content: "";
     height: 1px;
-    inset-inline: 1rem 0.75rem;
+    inset-inline: 1.125rem 0.75rem;
     opacity: 1;
     pointer-events: none;
     position: absolute;
@@ -270,12 +269,10 @@
 
   .watchlist-sortable-row:hover {
     background: hsl(var(--foreground) / 0.045);
-    border-color: hsl(var(--border) / 0.42);
   }
 
   .watchlist-sortable-row:focus-visible {
-    border-color: hsl(var(--ring) / 0.65);
-    box-shadow: 0 0 0 2px hsl(var(--ring) / 0.22);
+    box-shadow: inset 0 0 0 2px hsl(var(--ring) / 0.45);
   }
 
   .watchlist-sortable-row:hover::before {
@@ -284,14 +281,16 @@
   }
 
   .watchlist-sortable-row[data-selected="true"] {
-    background: color-mix(in srgb, hsl(var(--primary)) 10%, hsl(var(--card)));
-    border-color: hsl(var(--primary) / 0.26);
-    box-shadow: 0 1px 2px hsl(var(--primary) / 0.06);
+    background: linear-gradient(90deg, hsl(var(--primary) / 0.11), hsl(var(--primary) / 0.035) 68%, transparent);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
 
   .dark .watchlist-sortable-row[data-selected="true"] {
-    background: color-mix(in srgb, hsl(var(--primary)) 13%, hsl(var(--card)));
-    border-color: hsl(var(--primary) / 0.3);
+    background: linear-gradient(90deg, hsl(var(--primary) / 0.15), hsl(var(--primary) / 0.05) 68%, transparent);
+    border: 0;
+    border-radius: 0;
     box-shadow: none;
   }
 
@@ -301,8 +300,11 @@
   }
 
   .watchlist-sortable-row[data-selected="true"]:hover {
-    background: color-mix(in srgb, hsl(var(--primary)) 14%, hsl(var(--card)));
-    border-color: hsl(var(--primary) / 0.36);
+    background: linear-gradient(90deg, hsl(var(--primary) / 0.16), hsl(var(--primary) / 0.06) 68%, transparent);
+  }
+
+  .dark .watchlist-sortable-row[data-selected="true"]:hover {
+    background: linear-gradient(90deg, hsl(var(--primary) / 0.2), hsl(var(--primary) / 0.075) 68%, transparent);
   }
 
   .watchlist-change-pill-up {
