@@ -30,7 +30,10 @@ class ChatSessionRepository:
                     id=session_id, user_id=user_id, title=title, created_at=now, updated_at=now
                 )
             )
-        return self.get_session(session_id)
+        created = self.get_session(session_id)
+        if created is None:
+            raise RuntimeError(f"Session '{session_id}' missing after create")
+        return created
 
     def count_sessions(self, user_id: str | None = None) -> int:
         with session_scope(self.session_factory) as session:
@@ -138,7 +141,10 @@ class ChatSessionRepository:
                 return None
             chat.title = title
             chat.updated_at = now
-        return self.get_session(session_id)
+        created = self.get_session(session_id)
+        if created is None:
+            raise RuntimeError(f"Session '{session_id}' missing after create")
+        return created
 
     def clear_messages(self, session_id: str, now: str, reset_title: bool = True) -> int | None:
         with session_scope(self.session_factory) as session:
@@ -153,7 +159,7 @@ class ChatSessionRepository:
             if reset_title:
                 chat.title = "新对话"
             chat.updated_at = now
-            return int(result.rowcount or 0)
+            return int(getattr(result, "rowcount", 0) or 0)
 
     def delete_session(self, session_id: str) -> bool:
         with session_scope(self.session_factory) as session:
@@ -169,7 +175,7 @@ class ChatSessionRepository:
             if user_id:
                 stmt = stmt.where(ChatSession.user_id == user_id)
             result = session.execute(stmt)
-            return int(result.rowcount or 0)
+            return int(getattr(result, "rowcount", 0) or 0)
 
     @staticmethod
     def _session_summary(row: ChatSession, count: int, last: str | None) -> dict[str, Any]:

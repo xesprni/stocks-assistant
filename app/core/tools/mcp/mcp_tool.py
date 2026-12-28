@@ -703,7 +703,9 @@ class MCPManager(MCPOAuthMixin, MCPErrorFormatterMixin):
             ):
                 return result
             # 提取所有文本内容
-            texts = [c.text for c in result.content if hasattr(c, "text")]
+            texts = [
+                text for c in result.content if isinstance(text := getattr(c, "text", None), str)
+            ]
             if texts:
                 return "\n".join(texts)
             if not result.content and getattr(result, "structuredContent", None) is not None:

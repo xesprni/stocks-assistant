@@ -4,6 +4,7 @@ import gc
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -83,6 +84,7 @@ def test_memory_old_snapshot_does_not_borrow_or_replace_current_instance(resourc
     del borrowed
     gc.collect()
     close.assert_called_once()
+    assert isinstance(shared.storage.close, MagicMock)
     shared.storage.close.assert_not_called()
 
 
@@ -104,6 +106,7 @@ def test_memory_new_snapshot_replaces_old_cache_even_before_invalidation(resourc
         assert new is not old
         assert new.embedding_provider is resources.new
         assert deps.get_memory_manager_for_user("alice") is new
+        assert isinstance(old.storage.close, MagicMock)
         old.storage.close.assert_not_called()
 
 
@@ -156,10 +159,11 @@ def test_factory_threads_one_snapshot_through_provider_tools_memory_and_mcp(reso
     monkeypatch.setattr("app.core.tools.tool_manager.ToolManager", ToolManager)
     monkeypatch.setattr(factory, "Agent", lambda **kwargs: SimpleNamespace(**kwargs))
 
-    agent = factory.create_agent("alice", settings=resources.old)
+    agent: Any = factory.create_agent("alice", settings=resources.old)
     try:
         assert agent.user_id == "alice"
         assert agent.settings is resources.old
+        assert agent.memory_manager is not None
         assert agent.memory_manager.embedding_provider is resources.old
         assert agent.memory_manager.llm_provider is resources.old
         assert recorded[0]["settings"] is resources.old
@@ -193,7 +197,7 @@ def test_provider_created_across_invalidation_cannot_refill_cache(resources, mon
         deps.invalidate_llm_providers(user_id)
         current = deps.create_llm_provider(resources.new)
         resume.set()
-        original = pending.result(timeout=3)
+        original: Any = pending.result(timeout=3)
     assert original.settings is resources.old
     assert deps._llm_provider_signature(resources.old) not in deps._llm_provider_cache
     assert deps.create_llm_provider(resources.new) is current

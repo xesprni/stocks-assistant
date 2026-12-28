@@ -1,6 +1,6 @@
 """真实追踪仓储记录补充输入的接收、应用与终态，终态必须先于 recorder 关闭。"""
 
-from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from fastapi import HTTPException
@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from app.api import agent as agent_api
 from app.core.agent.executor import AgentCancelledError
 from app.core.agent.run_service import ChatRunManager
+from app.core.security import CurrentUser
 from app.core.serialization import to_payload
 from app.core.session import ChatSessionStore
 from app.core.tracing import TraceRecorder, TraceStore
@@ -27,6 +28,7 @@ def test_input_terminal_state_is_traced_before_run_closes(tmp_path, monkeypatch,
 
         def __init__(self):
             self.messages = []
+            self.input_channel: Any = None
 
         def run_stream(self, **kwargs):
             channel = self.input_channel
@@ -60,11 +62,19 @@ def test_input_terminal_state_is_traced_before_run_closes(tmp_path, monkeypatch,
     monkeypatch.setattr(agent_api, "_schedule_memory_curate", lambda **_kwargs: None)
     try:
         request = ChatRequest(message="整理数据", session_id=session_id)
+        alice = CurrentUser(
+            id="alice",
+            username="alice",
+            display_name="Alice",
+            roles=(),
+            permissions=frozenset(),
+            is_active=True,
+        )
         if outcome == "success":
-            assert agent_api.chat(request, SimpleNamespace(id="alice")).response == "已改用人民币"
+            assert agent_api.chat(request, alice).response == "已改用人民币"
         else:
             with pytest.raises(HTTPException):
-                agent_api.chat(request, SimpleNamespace(id="alice"))
+                agent_api.chat(request, alice)
         trace = to_payload(traces.get_session_traces(session_id))["runs"][0]
         nodes = [event for event in trace["events"] if event["node_type"] == "input"]
         expected_final = "completed" if outcome == "success" else "failed"

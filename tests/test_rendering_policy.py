@@ -11,7 +11,7 @@ from app.config import Settings
 from app.core import app_store
 from app.core.agent.agent import Agent
 from app.core.agent.factory import create_agent
-from app.core.agent.models import LLMRequest
+from app.core.agent.models import LLMModel, LLMRequest
 from app.core.agent.subagent import SubAgentRunner
 from app.core.serialization import to_payload
 from app.core.tools.base_tool import BaseTool, ToolResult, ToolStage
@@ -29,8 +29,9 @@ class NamedTool(BaseTool):
         return ToolResult.success("42")
 
 
-class RecordingModel:
+class RecordingModel(LLMModel):
     def __init__(self, tool_call=None):
+        super().__init__(model="recording")
         self.requests: list[LLMRequest] = []
         self.tool_call = tool_call
 
@@ -113,6 +114,7 @@ def test_factory_injects_policy_after_saved_prompt_and_skills_and_respects_allow
     agent = create_agent()
     assert agent.run_stream("把这份报告生成图片") == "done"
     request = model.requests[-1]
+    assert request.system is not None
     policy = rendering_policy(request.system)
     assert request.system.startswith(saved_prompt)
     assert request.system.index(skills_prompt) < request.system.index("<image_rendering_policy>")
@@ -141,7 +143,7 @@ def test_factory_injects_policy_after_saved_prompt_and_skills_and_respects_allow
 
 @pytest.mark.parametrize("view_stage", [None, ToolStage.POST_PROCESS])
 def test_unavailable_viewer_does_not_claim_visual_verification(view_stage):
-    tools = [NamedTool("render_image")]
+    tools: list[BaseTool] = [NamedTool("render_image")]
     if view_stage is not None:
         tools.append(NamedTool("view_image", stage=view_stage))
     agent = Agent(system_prompt="custom", tools=tools)
@@ -232,7 +234,10 @@ def test_rendering_policy_keeps_bash_available_for_data_calculations():
     assert calculator.calls == [parameters]
     assert len(model.requests) == 2
     assert all("bash" in tool_names(request) for request in model.requests)
-    assert all("<image_rendering_policy>" in request.system for request in model.requests)
+    assert all(
+        request.system is not None and "<image_rendering_policy>" in request.system
+        for request in model.requests
+    )
     tool_results = model.requests[1].messages[-1]["content"]
     assert tool_results[0]["type"] == "tool_result"
     assert tool_results[0]["tool_use_id"] == "calculation"

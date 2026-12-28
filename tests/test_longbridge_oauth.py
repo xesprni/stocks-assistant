@@ -121,7 +121,7 @@ class FakeOAuthRuntime:
         self.handles = {}
         self.cancelled = set()
         self.registration_error = None
-        self.next_client_id = None
+        self.next_client_id: str | None = None
         self.restore_mode = False
         self.restore_opens_browser = False
         self.callback_errors = []
@@ -491,6 +491,7 @@ class LongbridgeOAuthServiceTest(unittest.IsolatedAsyncioTestCase):
     async def finish(self, current):
         session = self.service._sessions[self.service._key(current)]
         self.runtime.complete(session.client_id)
+        assert session.task is not None
         await asyncio.wait_for(asyncio.shield(session.task), 2)
         return self.service.status(current)
 
@@ -498,6 +499,8 @@ class LongbridgeOAuthServiceTest(unittest.IsolatedAsyncioTestCase):
         self.runtime.restore_mode = True
         first = await self.service.start(self.admin, "http://localhost:5175")
         second = await self.service.start(self.alice, "http://127.0.0.1:5175")
+        assert first.authorization_url is not None
+        assert second.authorization_url is not None
         params = parse_qs(urlparse(second.authorization_url).query)
         state = params["state"][0]
         redirect = "http://127.0.0.1:5175/callback"
@@ -546,6 +549,7 @@ class LongbridgeOAuthServiceTest(unittest.IsolatedAsyncioTestCase):
                     store.create_user(role, "fixture-hash", role_names=[role])
                 )
                 pending = await self.service.start(current, "http://127.0.0.1:5175")
+                assert pending.authorization_url is not None
                 state = parse_qs(urlparse(pending.authorization_url).query)["state"][0]
                 await self.service.complete(
                     LongbridgeOAuthCallback.model_validate({"state": state, "code": "fixture-code"})
@@ -566,6 +570,7 @@ class LongbridgeOAuthServiceTest(unittest.IsolatedAsyncioTestCase):
         for failure in ("denied", "expired", "permission"):
             with self.subTest(failure=failure):
                 status = await self.service.start(self.alice, "http://[::1]:5175")
+                assert status.authorization_url is not None
                 state = parse_qs(urlparse(status.authorization_url).query)["state"][0]
                 session = self.service._sessions[self.service._key(self.alice)]
                 if failure == "expired":
@@ -719,6 +724,7 @@ class LongbridgeOAuthServiceTest(unittest.IsolatedAsyncioTestCase):
             self.runtime.fail(
                 session.client_id, "secret-access-token https://example.test/?code=secret-code"
             )
+            assert session.task is not None
             await session.task
         status = self.service.status(self.alice)
         self.assertEqual(status.status, "error")
@@ -779,6 +785,7 @@ class LongbridgeOAuthServiceTest(unittest.IsolatedAsyncioTestCase):
         session = self.service._sessions[self.service._key(self.alice)]
         status = await asyncio.wait_for(self.service.disconnect(self.alice), 2)
         self.assertEqual(status.status, "disconnected")
+        assert session.task is not None
         self.assertTrue(session.task.done())
         self.assertTrue(self.runtime.callback_errors)
         self.assertEqual(self.runtime.cancelled, set())

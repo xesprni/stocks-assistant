@@ -25,14 +25,14 @@ class WriteFileTool(BaseTool):
         "required": ["path", "content"],
     }
 
-    def __init__(self, workspace_dir: str = ".", config: dict = None):
+    def __init__(self, workspace_dir: str = ".", config: dict | None = None):
         super().__init__()
         self.config = config or {}
         self.workspace_dir = Path(workspace_dir).resolve()
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        path = args.get("path", "").strip()
-        content = args.get("content", "")
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        path = params.get("path", "").strip()
+        content = params.get("content", "")
         if not path:
             return ToolResult.fail("Error: path is required")
         try:

@@ -93,8 +93,8 @@ class GetLongbridgeRealtimeQuotesTool(_LongbridgeMarketTool):
         "required": ["symbols"],
     }
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        symbols = _string_list(args.get("symbols") or args.get("symbol"))
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        symbols = _string_list(params.get("symbols") or params.get("symbol"))
         if not symbols:
             return ToolResult.fail("symbols is required")
         return self._call("get_realtime_quotes", symbols)
@@ -135,21 +135,21 @@ class GetLongbridgeCandlesticksTool(_LongbridgeMarketTool):
         "required": ["symbol"],
     }
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        symbol = str(args.get("symbol") or "").strip()
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        symbol = str(params.get("symbol") or "").strip()
         if not symbol:
             return ToolResult.fail("symbol is required")
         try:
-            count = _int_arg(args.get("count"), 200, "count")
+            count = _int_arg(params.get("count"), 200, "count")
         except ValueError as exc:
             return ToolResult.fail(str(exc))
         return self._call(
             "get_candlesticks",
             symbol,
-            str(args.get("period") or "1D"),
+            str(params.get("period") or "1D"),
             count,
-            adjust_type=str(args.get("adjust_type") or "forward"),
-            trade_sessions=args.get("trade_sessions"),
+            adjust_type=str(params.get("adjust_type") or "forward"),
+            trade_sessions=params.get("trade_sessions"),
         )
 
 
@@ -176,18 +176,18 @@ class GetLongbridgeHistoryCandlesticksTool(_LongbridgeMarketTool):
         "required": ["symbol"],
     }
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        symbol = str(args.get("symbol") or "").strip()
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        symbol = str(params.get("symbol") or "").strip()
         if not symbol:
             return ToolResult.fail("symbol is required")
         return self._call(
             "get_history_candlesticks",
             symbol,
-            period=str(args.get("period") or "1D"),
-            start=args.get("start"),
-            end=args.get("end"),
-            adjust_type=str(args.get("adjust_type") or "forward"),
-            trade_sessions=args.get("trade_sessions"),
+            period=str(params.get("period") or "1D"),
+            start=params.get("start"),
+            end=params.get("end"),
+            adjust_type=str(params.get("adjust_type") or "forward"),
+            trade_sessions=params.get("trade_sessions"),
         )
 
 
@@ -207,19 +207,19 @@ class GetLongbridgeIntradayTool(_LongbridgeMarketTool):
         "required": ["symbol"],
     }
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        symbol = str(args.get("symbol") or "").strip()
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        symbol = str(params.get("symbol") or "").strip()
         if not symbol:
             return ToolResult.fail("symbol is required")
         try:
-            since = _int_arg(args.get("since"), None, "since")
+            since = _int_arg(params.get("since"), None, "since")
         except ValueError as exc:
             return ToolResult.fail(str(exc))
         return self._call(
             "get_intraday",
             symbol,
             since=since,
-            trade_sessions=args.get("trade_sessions"),
+            trade_sessions=params.get("trade_sessions"),
         )
 
 
@@ -240,8 +240,8 @@ class GetLongbridgeCapitalFlowTool(_LongbridgeMarketTool):
         "required": ["symbol"],
     }
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        symbol = str(args.get("symbol") or "").strip()
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        symbol = str(params.get("symbol") or "").strip()
         if not symbol:
             return ToolResult.fail("symbol is required")
         return self._call("get_capital_flow", symbol)
@@ -263,12 +263,12 @@ class GetLongbridgeTradesTool(_LongbridgeMarketTool):
         "required": ["symbol"],
     }
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        symbol = str(args.get("symbol") or "").strip()
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        symbol = str(params.get("symbol") or "").strip()
         if not symbol:
             return ToolResult.fail("symbol is required")
         try:
-            count = _int_arg(args.get("count"), 50, "count")
+            count = _int_arg(params.get("count"), 50, "count")
         except ValueError as exc:
             return ToolResult.fail(str(exc))
         return self._call("get_trades", symbol, count=count)
@@ -285,8 +285,8 @@ class GetLongbridgeDepthTool(_LongbridgeMarketTool):
         "required": ["symbol"],
     }
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        symbol = str(args.get("symbol") or "").strip()
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        symbol = str(params.get("symbol") or "").strip()
         if not symbol:
             return ToolResult.fail("symbol is required")
         return self._call("get_depth", symbol)
@@ -297,7 +297,7 @@ class GetLongbridgeMarketStatusTool(_LongbridgeMarketTool):
     description = "查询 Longbridge 各市场当前交易状态时使用此工具。Use for market open/closed/pre-market status, 市场状态."
     params = {"type": "object", "properties": {}}
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
+    def execute(self, params: dict[str, Any]) -> ToolResult:
         return self._call("get_market_status")
 
 
@@ -319,12 +319,12 @@ class GetLongbridgeTradingDaysTool(_LongbridgeMarketTool):
         "required": ["market", "begin", "end"],
     }
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
+    def execute(self, params: dict[str, Any]) -> ToolResult:
         return self._call(
             "get_trading_days",
-            str(args.get("market") or "US"),
-            str(args.get("begin") or ""),
-            str(args.get("end") or ""),
+            str(params.get("market") or "US"),
+            str(params.get("begin") or ""),
+            str(params.get("end") or ""),
         )
 
 
@@ -354,11 +354,11 @@ class GetLongbridgeQuoteIndicatorsTool(_LongbridgeMarketTool):
         "required": ["symbols"],
     }
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        symbols = _string_list(args.get("symbols") or args.get("symbol"))
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        symbols = _string_list(params.get("symbols") or params.get("symbol"))
         if not symbols:
             return ToolResult.fail("symbols is required")
-        indexes = _string_list(args.get("indexes"))
+        indexes = _string_list(params.get("indexes"))
         return self._call("get_quote_indicators", symbols, indexes)
 
 
@@ -433,26 +433,26 @@ class GetLongbridgeTechnicalIndicatorsTool(_LongbridgeMarketTool):
         "required": ["symbol"],
     }
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        symbol = str(args.get("symbol") or "").strip()
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        symbol = str(params.get("symbol") or "").strip()
         if not symbol:
             return ToolResult.fail("symbol is required")
         try:
-            count = _int_arg(args.get("count"), 300, "count")
-            series_limit = _int_arg(args.get("series_limit"), 120, "series_limit")
+            count = _int_arg(params.get("count"), 300, "count")
+            series_limit = _int_arg(params.get("series_limit"), 120, "series_limit")
         except ValueError as exc:
             return ToolResult.fail(str(exc))
-        params = args.get("params")
-        if params is not None and not isinstance(params, dict):
+        indicator_params = params.get("params")
+        if indicator_params is not None and not isinstance(indicator_params, dict):
             return ToolResult.fail("params must be an object")
         return self._call(
             "get_technical_indicators",
             symbol,
-            period=str(args.get("period") or "1D"),
+            period=str(params.get("period") or "1D"),
             count=count,
-            indicators=_string_list(args.get("indicators")),
-            adjust_type=str(args.get("adjust_type") or "forward"),
-            trade_sessions=args.get("trade_sessions"),
-            params=params,
+            indicators=_string_list(params.get("indicators")),
+            adjust_type=str(params.get("adjust_type") or "forward"),
+            trade_sessions=params.get("trade_sessions"),
+            params=indicator_params,
             series_limit=series_limit,
         )

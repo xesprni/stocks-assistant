@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace as NS
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -22,10 +23,15 @@ from app.core.earnings.service import EarningsRadarService
 from app.core.market.errors import LongbridgeTokenExpiredError, LongbridgeUnavailableError
 from app.core.market.service import MarketService
 from app.core.security import CurrentUser, get_current_user
-from app.schemas.earnings import EarningsEvent, EarningsRadarRequest, EarningsRadarResponse
+from app.schemas.earnings import (
+    EarningsEvent,
+    EarningsRadarRequest,
+    EarningsRadarResponse,
+    EarningsTiming,
+)
 
 
-def event(day, timing="after_close", **kwargs):
+def event(day: str, timing: EarningsTiming = "after_close", **kwargs: Any) -> EarningsEvent:
     return EarningsEvent(date=date.fromisoformat(day), timing=timing, **kwargs)
 
 
@@ -55,7 +61,8 @@ def test_history_uses_latest_twelve_and_hv_needs_thirty_complete_returns():
     assert len(history) == 12
     assert history[-1].after_date == bars[-1].date
     assert historical_volatility(bars[:30]) is None
-    assert historical_volatility(bars[:31]) > 0
+    hv = historical_volatility(bars[:31])
+    assert hv is not None and hv > 0
     assert historical_volatility([DailyClose(b.date, Decimal(100)) for b in bars]) == 0
     for invalid in (None, "NaN", "Infinity", "-1", "0", "n/a"):
         assert positive_decimal(invalid) is None
@@ -128,6 +135,7 @@ def test_options_skip_same_day_nonstandard_and_missing_atm_then_roll_forward():
     pricing = EarningsRadarService._options(
         ctx, "AAPL.US", Decimal("100"), date(2026, 10, 9), date(2026, 10, 8)
     ).pricing
+    assert pricing is not None
     assert pricing.expiry == date(2026, 10, 23)
     assert pricing.primary_expiry == date(2026, 10, 16)
     assert pricing.fallback is True
@@ -158,6 +166,7 @@ def test_options_do_not_pair_different_strikes_or_expiries_or_skip_incomplete_at
     pricing = EarningsRadarService._options(
         ctx, "TSM.US", Decimal("100"), date(2026, 10, 15), date(2026, 10, 9)
     ).pricing
+    assert pricing is not None
     assert pricing.expiry == second
     assert pricing.fallback is True
     ctx.option_quote.assert_called_once_with(["C", "P"])
@@ -292,15 +301,17 @@ def test_scan_reuses_contexts_with_effective_settings_and_eastern_date(monkeypat
 def test_api_permission_validation_user_settings_and_safe_failure(monkeypatch):
     api = FastAPI()
     api.include_router(fundamentals.router)
-    user = CurrentUser(
-        id="alice",
-        username="alice",
-        display_name="Alice",
-        roles=[],
-        is_active=True,
-        permissions=["fundamentals:read"],
-    )
-    api.dependency_overrides[get_current_user] = lambda: user
+    user_box = [
+        CurrentUser(
+            id="alice",
+            username="alice",
+            display_name="Alice",
+            roles=(),
+            is_active=True,
+            permissions=frozenset({"fundamentals:read"}),
+        )
+    ]
+    api.dependency_overrides[get_current_user] = lambda: user_box[0]
     service = Mock()
     response = EarningsRadarResponse(
         as_of="2026-10-09T12:00:00Z",
@@ -329,7 +340,14 @@ def test_api_permission_validation_user_settings_and_safe_failure(monkeypatch):
         load_settings.return_value = NS(app_language="en")
         failed = client.post("/earnings-radar", json={"symbols": ["AAPL"]})
         assert "Longbridge token expired" in failed.json()["detail"]
-        user.permissions.clear()
+        user_box[0] = CurrentUser(
+            id="alice",
+            username="alice",
+            display_name="Alice",
+            roles=(),
+            is_active=True,
+            permissions=frozenset(),
+        )
         assert client.post("/earnings-radar", json={"symbols": ["AAPL"]}).status_code == 403
 
 
@@ -397,7 +415,7 @@ def test_calendar_failure_does_not_skip_other_window(failed_window):
         info = calendar_info("2026-10-08" if history else "2026-10-12")
         return [NS(groups=[NS(date=info.date, infos=[info])])]
 
-    ctx = NS(pages=calendar_pages)
+    ctx: Any = NS(pages=calendar_pages)
     events, _, issues = EarningsRadarService._calendar(
         ctx, ["AAPL.US"], date(2023, 10, 9), date(2027, 1, 7), today
     )
@@ -417,7 +435,10 @@ def expired_token():
     from longbridge.openapi import ErrorKind, OpenApiException
 
     return OpenApiException(
-        ErrorKind.OpenApi, 401003, "test-trace", "private upstream token must not be exposed"
+        cast(ErrorKind, ErrorKind.OpenApi),
+        401003,
+        "test-trace",
+        "private upstream token must not be exposed",
     )
 
 
@@ -508,8 +529,10 @@ def test_scan_from_sdk_fields_preserves_history_with_or_without_upcoming_earning
     assert item.historical_median_pct == 10
     assert "unknown_history_timing" not in item.issues
     if upcoming_day == "2026-10-12":
+        assert item.next_event is not None
         assert item.next_event.date == date(2026, 10, 12)
         assert item.next_event.timing == "after_close"
+        assert item.option is not None
         assert item.option.implied_move_pct == 10
         assert item.ratio == 1
         assert item.valuation == "normal"

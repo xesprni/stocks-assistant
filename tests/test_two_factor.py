@@ -298,7 +298,9 @@ def test_old_database_upgrades_idempotently_without_enabling_2fa(tmp_path):
     for _ in range(2):
         upgraded = app_store.AppStore(path)
         assert not upgraded.two_factor.is_enabled(user["id"])
-        assert verify_password("Password123!", upgraded.get_user_by_id(user["id"])["password_hash"])
+        loaded_user = upgraded.get_user_by_id(user["id"])
+        assert loaded_user is not None
+        assert verify_password("Password123!", loaded_user["password_hash"])
         upgraded.engine.dispose()
 
 

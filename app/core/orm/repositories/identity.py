@@ -319,6 +319,8 @@ class IdentityRepository:
                 session.add(RolePermission(role_id=role_id, permission_key=permission))
             session.flush()
             row = session.get(Role, role_id)
+            if row is None:
+                raise RuntimeError(f"Role '{role_id}' missing after upsert")
             return self._role_to_dict(session, row)
 
     def list_page_permissions(self) -> dict[str, str]:

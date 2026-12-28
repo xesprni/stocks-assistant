@@ -54,10 +54,10 @@ class GetFinancialReportsTool(BaseTool):
     def __init__(self, settings: Any = None):
         self.settings = settings
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        symbol = str(args.get("symbol", "")).strip()
-        kind = str(args.get("kind") or "All")
-        period_value = args.get("period")
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        symbol = str(params.get("symbol", "")).strip()
+        kind = str(params.get("kind") or "All")
+        period_value = params.get("period")
         period = str(period_value).strip() if period_value else None
         try:
             data = to_payload(

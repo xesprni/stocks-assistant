@@ -3,6 +3,7 @@
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import pytest
 from test_multi_agent import FakeAgent, FakeParentAgent, NamedTool, fake_settings
@@ -47,7 +48,7 @@ def completed(callback, tool_name, *, status="success", **data):
 
 
 def tool_for(outer, events=None):
-    tool = DelegateAgentTool()
+    tool: Any = DelegateAgentTool()
     tool.context = outer
     if events is not None:
         tool.event_emitter = lambda name, data: events.append((name, data))
@@ -137,7 +138,7 @@ def test_parent_cancellation_carries_snapshot_without_waiting_for_blocked_child(
                 exited.set()
 
     monkeypatch.setattr(subagent, "Agent", Child)
-    tool = tool_for(parent(timeout=1), events)
+    tool: Any = tool_for(parent(timeout=1), events)
     tool.cancel_event = cancel
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:

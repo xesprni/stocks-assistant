@@ -1,8 +1,10 @@
 """dashboard 领域常量的唯一定义。"""
 
+from typing import Literal
+
 WATCHLIST_CATEGORIES = ("US", "A", "H")
 
-PORTFOLIO_MARKETS: tuple[str, ...] = ("US", "A", "H")
+PORTFOLIO_MARKETS: tuple[Literal["US", "A", "H"], ...] = ("US", "A", "H")
 
 DASHBOARD_QUOTE_TTL_SECONDS = 8
 

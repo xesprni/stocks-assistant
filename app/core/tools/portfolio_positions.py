@@ -11,6 +11,7 @@ from app.core.tools.portfolio_output import (
     sanitize_portfolio_item,
     sanitize_portfolio_list,
 )
+from app.schemas.portfolio import PortfolioMarket
 
 
 class GetPortfolioPositionsTool(BaseTool):
@@ -41,18 +42,25 @@ class GetPortfolioPositionsTool(BaseTool):
         self.user_id = user_id
         self.settings = settings
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
+    def execute(self, params: dict[str, Any]) -> ToolResult:
         service = self._get_portfolio_service()
         if service is None:
             return ToolResult.fail("Portfolio service not initialized")
 
-        market = str(args.get("market") or "US").strip().upper()
+        market = str(params.get("market") or "US").strip().upper()
         if market in {"BOTH", "*"}:
             market = "ALL"
-        if market not in {"US", "A", "H", "ALL"}:
+        markets: list[PortfolioMarket]
+        if market == "ALL":
+            markets = ["US", "A", "H"]
+        elif market == "US":
+            markets = ["US"]
+        elif market == "A":
+            markets = ["A"]
+        elif market == "H":
+            markets = ["H"]
+        else:
             return ToolResult.fail("market must be one of: US, A, H, ALL")
-
-        markets = ["US", "A", "H"] if market == "ALL" else [market]
         try:
             results = [
                 self._sanitize_portfolio_list(

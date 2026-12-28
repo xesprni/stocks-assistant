@@ -42,7 +42,7 @@ class Agent:
     def __init__(
         self,
         system_prompt: str,
-        model: LLMModel = None,
+        model: LLMModel | None = None,
         tools: list[BaseTool] | None = None,
         max_steps: int = DEFAULT_AGENT_MAX_STEPS,
         max_context_tokens: int | None = DEFAULT_AGENT_MAX_CONTEXT_TOKENS,
@@ -57,7 +57,7 @@ class Agent:
         user_id: str | None = None,
     ):
         self.system_prompt = system_prompt  # 系统提示词
-        self.model: LLMModel = model  # LLM 模型实例
+        self.model: LLMModel | None = model  # LLM 模型实例
         self.max_steps = max_steps  # 最大工具调用轮数
         self.max_context_tokens = max_context_tokens  # 上下文 token 上限
         self.max_context_turns = max_context_turns  # 上下文对话轮数上限
@@ -586,6 +586,7 @@ messages in the final answer. Work already performed cannot be undone by a steer
             self.delegation_runtime = previous_delegation_runtime
 
         # 将执行器的消息列表同步回 Agent（可能已被裁剪）
+        assert executor is not None
         with self.messages_lock:
             self.messages = list(executor.messages)
             trim_adjusted_start = min(original_length, len(executor.messages))

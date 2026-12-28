@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import Any
 
 from app.core.fundamentals.service import FundamentalService, _plain
 from app.core.serialization import to_payload
@@ -22,10 +23,7 @@ class SdkLikeObject:
         self.items = [{"event": "Dividend"}]
 
 
-class WeirdDictObject:
-    @property
-    def __dict__(self):
-        return {}.items
+WeirdDictObject = type("WeirdDictObject", (), {"__dict__": property(lambda self: {}.items)})
 
 
 class FakeQuoteContext:
@@ -36,7 +34,7 @@ class FakeQuoteContext:
 
 
 class FakeFundamentalContext:
-    def company(self, symbol):
+    def company(self, symbol) -> Any:
         payload = SdkLikeObject()
         payload.name = symbol
         return payload
@@ -170,6 +168,7 @@ def test_security_insights_cache_keeps_each_users_content_language():
     class LocalizedService(FakeFundamentalService):
         def _fundamental_context(self, settings=None):
             self.fundamental_context_calls += 1
+            assert settings is not None
             return LocalizedContext(settings.app_language)
 
     service = LocalizedService()

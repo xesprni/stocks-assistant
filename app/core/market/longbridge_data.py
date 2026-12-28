@@ -1080,8 +1080,8 @@ class LongbridgeMarketDataMixin:
             delay_sub_status=stringify(getattr(item, "delay_sub_status", None)),
         )
 
-    def _serialize_calc_index(self, item: Any) -> dict:
-        data = {"symbol": canonical_symbol(getattr(item, "symbol", ""))}
+    def _serialize_calc_index(self, item: Any) -> dict[str, Any]:
+        data: dict[str, Any] = {"symbol": canonical_symbol(getattr(item, "symbol", ""))}
         for name in [attr for attr in dir(item) if not attr.startswith("_") and attr != "symbol"]:
             value = getattr(item, name, None)
             if value is not None:

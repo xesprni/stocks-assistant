@@ -10,11 +10,17 @@ from app.constants.portfolio import SECURITY_NAME_RETRY_SECONDS
 from app.core.portfolio.service import PortfolioService
 from app.core.portfolio.valuation import portfolio_quote
 from app.core.serialization import to_payload
+from app.core.watchlist.service import LongbridgeSearchClient
 from app.schemas.market import QuoteItem, SessionQuote
-from app.schemas.portfolio import PortfolioItemCreate, PortfolioItemUpdate, PortfolioSellRequest
+from app.schemas.portfolio import (
+    PortfolioItemCreate,
+    PortfolioItemUpdate,
+    PortfolioMarket,
+    PortfolioSellRequest,
+)
 
 
-class FakeLongbridge:
+class FakeLongbridge(LongbridgeSearchClient):
     def __init__(self, ctx):
         self.ctx = ctx
 
@@ -23,8 +29,14 @@ class FakeLongbridge:
 
 
 class FakeQuoteContext:
+    def __init__(self, quote_fn=None, static_info_fn=None):
+        self._quote_fn = quote_fn
+        self._static_info_fn = static_info_fn
+
     def quote(self, symbols):
         self.symbols = symbols
+        if self._quote_fn is not None:
+            return self._quote_fn(symbols)
         return [
             SimpleNamespace(
                 symbol="MSFT.US",
@@ -33,6 +45,11 @@ class FakeQuoteContext:
                 currency="USD",
             )
         ]
+
+    def static_info(self, symbols):
+        if self._static_info_fn is not None:
+            return self._static_info_fn(symbols)
+        return []
 
     def calc_indexes(self, symbols, indexes):
         self.calc_symbols = symbols
@@ -58,10 +75,13 @@ def test_us_holdings_use_latest_trade_and_daily_baseline(
     }
     if latest != "regular":
         quotes[latest].timestamp = 5
-    ctx = FakeQuoteContext()
-    ctx.quote = lambda _: [
-        SimpleNamespace(symbol="MSFT.US", last_done="110", prev_close="100", timestamp=4, **quotes)
-    ]
+    ctx = FakeQuoteContext(
+        quote_fn=lambda _: [
+            SimpleNamespace(
+                symbol="MSFT.US", last_done="110", prev_close="100", timestamp=4, **quotes
+            )
+        ]
+    )
     service = PortfolioService(str(tmp_path))
     service.longbridge = FakeLongbridge(ctx)
     service.add_item(
@@ -261,16 +281,17 @@ def test_list_resolves_legacy_names_without_changing_holdings(tmp_path):
             if symbol in symbols
         ]
 
-    ctx.static_info = static_info
+    ctx = FakeQuoteContext(static_info_fn=static_info)
     service = PortfolioService(str(tmp_path))
     service.longbridge = FakeLongbridge(ctx)
-    for market, symbol, name in [
+    seed_items: list[tuple[PortfolioMarket, str, str]] = [
         ("A", "601899.SH", "601899"),
         ("A", "588290.SH", "588290.SH"),
         ("A", "513300.SH", "我的ETF"),
         ("US", "MSFT.US", ""),
         ("US", "HSBC.US", "HSBC"),
-    ]:
+    ]
+    for market, symbol, name in seed_items:
         service.add_item(
             PortfolioItemCreate(market=market, symbol=symbol, name=name, shares="1"), "demo"
         )
@@ -306,7 +327,7 @@ def test_unavailable_names_do_not_affect_quotes_and_retry_after_short_cache(tmp_
             raise RuntimeError("static info unavailable")
         return [SimpleNamespace(symbol="MSFT.US", name_en="Microsoft")]
 
-    ctx.static_info = static_info
+    ctx = FakeQuoteContext(static_info_fn=static_info)
     service = PortfolioService(str(tmp_path))
     service.longbridge = FakeLongbridge(ctx)
     service.add_item(PortfolioItemCreate(market="US", symbol="MSFT.US", shares="2"))

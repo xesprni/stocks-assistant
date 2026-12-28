@@ -9,7 +9,7 @@ from app.constants.watchlist import (
     MAX_WATCHLIST_GROUP_NAME_LENGTH,
 )
 from app.schemas.base import AppModel as BaseModel
-from app.schemas.market import QuoteItem
+from app.schemas.market import QuoteFieldsBase
 
 WatchlistCategory = Literal["US", "A", "H"]
 WatchlistOverviewSource = Literal["local", "cache", "live"]
@@ -112,7 +112,7 @@ class WatchlistReorderRequest(BaseModel):
     ids: list[int]
 
 
-class WatchlistOverviewRow(QuoteItem):
+class WatchlistOverviewRow(QuoteFieldsBase):
     """带本地管理字段的 Watchlist 行情行。"""
 
     id: int

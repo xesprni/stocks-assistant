@@ -376,7 +376,7 @@ def test_stream_recovery_keeps_prior_tool_results_without_repeating_side_effects
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         provider.client = client
         executor = make_executor(provider)
-        executor.tools = {"record": RecordingTool()}
+        executor.tools = {"record": RecordingTool()}  # type: ignore[assignment]
         assert executor.run_stream("save once") == "done"
     assert side_effects == ["committed"]
     assert len(requests) == 3
@@ -401,18 +401,35 @@ def test_builtin_schemas_are_lazy_and_factories_keep_user_dependencies(tmp_path)
         assert {"web_search", "portfolio", "watchlist", "memory_search", "knowledge_get"} <= set(
             names
         )
+    from app.core.tools.bash import BashTool
+    from app.core.tools.memory_search import MemorySearchTool
+    from app.core.tools.portfolio import PortfolioTool
+    from app.core.tools.read_file import ReadFileTool
+
     manager.settings = SimpleNamespace(
         search_api_url="https://example.invalid", search_api_key="test"
-    )
+    )  # type: ignore[assignment]
     manager.user_id = "user-two"
-    assert manager.create_tool("portfolio").settings is manager.settings
-    assert manager.create_tool("portfolio").user_id == "user-two"
-    assert manager.create_tool("memory_search").memory_manager is memory
-    assert manager.create_tool("read_file").workspace_dir == tmp_path.resolve()
-    assert manager.create_tool("bash").cwd == str(tmp_path)
-    assert manager.create_tool("web_search").config["api_key"] == "test"
+    portfolio_tool = manager.create_tool("portfolio")
+    assert isinstance(portfolio_tool, PortfolioTool)
+    assert portfolio_tool.settings is manager.settings
+    assert portfolio_tool.user_id == "user-two"
+    memory_tool = manager.create_tool("memory_search")
+    assert isinstance(memory_tool, MemorySearchTool)
+    assert memory_tool.memory_manager is memory
+    read_file_tool = manager.create_tool("read_file")
+    assert isinstance(read_file_tool, ReadFileTool)
+    assert read_file_tool.workspace_dir == tmp_path.resolve()
+    bash_tool = manager.create_tool("bash")
+    assert isinstance(bash_tool, BashTool)
+    assert bash_tool.cwd == str(tmp_path)
+    web_search_tool = manager.create_tool("web_search")
+    assert web_search_tool is not None
+    assert web_search_tool.config["api_key"] == "test"
     manager.tool_configs["read_file"] = {"marker": "user config"}
-    assert manager.create_tool("read_file").config == {"marker": "user config"}
+    configured_read_file = manager.create_tool("read_file")
+    assert configured_read_file is not None
+    assert configured_read_file.config == {"marker": "user config"}
 
 
 def test_custom_tool_constructor_and_metadata_remain_supported(tmp_path):
@@ -424,7 +441,9 @@ class GetLongbridgeCustomTool(BaseTool):
 """)
     manager = ToolManager()
     manager.load_tools_from_directory(str(tmp_path))
-    assert manager.create_tool("custom_quote").description == "custom description"
+    custom_tool = manager.create_tool("custom_quote")
+    assert custom_tool is not None
+    assert custom_tool.description == "custom description"
     assert manager.get_tool_schemas_for_llm()[0]["function"]["name"] == "custom_quote"
 
 
@@ -481,9 +500,9 @@ def test_mcp_transports_share_session_lifecycle(transport, tmp_path, monkeypatch
         async def discover(*args):
             calls.append("discover")
 
-        manager._build_http_headers = headers
-        manager._build_oauth_authorization_provider = lambda *args: None
-        manager._discover_tools = discover
+        monkeypatch.setattr(manager, "_build_http_headers", headers)
+        monkeypatch.setattr(manager, "_build_oauth_authorization_provider", lambda *args: None)
+        monkeypatch.setattr(manager, "_discover_tools", discover)
         with (
             patch("mcp.ClientSession", lambda *args: Session()),
             patch("mcp.client.streamable_http.streamablehttp_client", connect),
@@ -504,7 +523,7 @@ def test_mcp_transports_share_session_lifecycle(transport, tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("failure_at", ["initialize", "discover"])
-def test_mcp_failed_session_closes_without_publishing_ready(failure_at):
+def test_mcp_failed_session_closes_without_publishing_ready(failure_at, monkeypatch):
     calls = []
 
     class Session:
@@ -525,7 +544,7 @@ def test_mcp_failed_session_closes_without_publishing_ready(failure_at):
         async def discover(*args):
             raise RuntimeError("failed")
 
-        manager._discover_tools = discover
+        monkeypatch.setattr(manager, "_discover_tools", discover)
         with (
             patch("mcp.ClientSession", lambda *args: Session()),
             pytest.raises(RuntimeError, match="failed"),

@@ -30,21 +30,21 @@ class KnowledgeSearchTool(BaseTool):
         self.memory_manager = memory_manager
         self.user_id = user_id
 
-    def execute(self, args: dict) -> ToolResult:
-        query = str(args.get("query") or "").strip()
+    def execute(self, params: dict) -> ToolResult:
+        query = str(params.get("query") or "").strip()
         if not query:
             return ToolResult.fail("Error: query is required")
         if not self.memory_manager:
             return ToolResult.fail("Knowledge index is not initialized")
 
-        max_results = min(max(int(args.get("max_results", 8)), 1), 20)
+        max_results = min(max(int(params.get("max_results", 8)), 1), 20)
         try:
             results = _run_async(
                 self.memory_manager.search(
                     query=query,
                     user_id=self.user_id,
                     max_results=max(max_results * 5, 20),
-                    min_score=float(args.get("min_score", 0.1)),
+                    min_score=float(params.get("min_score", 0.1)),
                     include_shared=self.user_id is None,
                 )
             )

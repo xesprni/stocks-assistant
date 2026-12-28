@@ -27,10 +27,10 @@ class KnowledgeGetTool(BaseTool):
         self.memory_manager = memory_manager
         self.user_id = user_id
 
-    def execute(self, args: dict) -> ToolResult:
+    def execute(self, params: dict) -> ToolResult:
         if not self.memory_manager:
             return ToolResult.fail("Knowledge index is not initialized")
-        path = str(args.get("path") or "").strip().replace("\\", "/")
+        path = str(params.get("path") or "").strip().replace("\\", "/")
         if not path:
             return ToolResult.fail("Error: path is required")
 
@@ -62,8 +62,8 @@ class KnowledgeGetTool(BaseTool):
             root = workspace / "users" / self.user_id if self.user_id else workspace
             relative = (workspace / path).relative_to(root / "knowledge")
             lines = KnowledgeService(str(root)).read_file(relative.as_posix()).content.splitlines()
-            start_line = max(int(args.get("start_line", 1)), 1)
-            num_lines = min(max(int(args.get("num_lines", 80)), 1), 500)
+            start_line = max(int(params.get("start_line", 1)), 1)
+            num_lines = min(max(int(params.get("num_lines", 80)), 1), 500)
             selected = lines[start_line - 1 : start_line - 1 + num_lines]
             end_line = start_line + len(selected) - 1
             excerpt = "\n".join(selected)

@@ -89,11 +89,17 @@ class MemoryStorage:
         self._lock = threading.RLock()
         self._init_db()
 
+    def _require_conn(self) -> sqlite3.Connection:
+        if self.conn is None:
+            raise RuntimeError("Memory storage connection is closed")
+        return self.conn
+
     def _check_fts5(self) -> bool:
         """检测 SQLite 是否支持 FTS5 全文搜索扩展"""
+        conn = self._require_conn()
         try:
-            self.conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS fts5_test USING fts5(test)")
-            self.conn.execute("DROP TABLE IF EXISTS fts5_test")
+            conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS fts5_test USING fts5(test)")
+            conn.execute("DROP TABLE IF EXISTS fts5_test")
             return True
         except sqlite3.OperationalError:
             return False
@@ -162,7 +168,8 @@ class MemoryStorage:
     @_locked
     def save_chunks_batch(self, chunks: list[MemoryChunk]):
         """批量保存记忆块（INSERT OR REPLACE）"""
-        self.conn.executemany(
+        conn = self._require_conn()
+        conn.executemany(
             "INSERT OR REPLACE INTO chunks (id,user_id,scope,source,path,start_line,end_line,text,embedding,hash,metadata,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,strftime('%s','now'))",
             [
                 (
@@ -181,7 +188,7 @@ class MemoryStorage:
                 for c in chunks
             ],
         )
-        self.conn.commit()
+        conn.commit()
 
     @_locked
     def replace_file_chunks(
@@ -195,6 +202,7 @@ class MemoryStorage:
         size: int,
     ) -> None:
         """Atomically replace one file's chunks and metadata."""
+        conn = self._require_conn()
         rows = [
             (
                 chunk.id,
@@ -212,41 +220,44 @@ class MemoryStorage:
             for chunk in chunks
         ]
         try:
-            self.conn.execute("BEGIN IMMEDIATE")
-            self.conn.execute("DELETE FROM chunks WHERE path = ?", (path,))
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DELETE FROM chunks WHERE path = ?", (path,))
             if rows:
-                self.conn.executemany(
+                conn.executemany(
                     "INSERT OR REPLACE INTO chunks (id,user_id,scope,source,path,start_line,end_line,text,embedding,hash,metadata,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,strftime('%s','now'))",
                     rows,
                 )
-            self.conn.execute(
+            conn.execute(
                 "INSERT OR REPLACE INTO files (path,source,hash,mtime,size,updated_at) VALUES (?,?,?,?,?,strftime('%s','now'))",
                 (path, source, file_hash, mtime, size),
             )
-            self.conn.commit()
+            conn.commit()
         except Exception:
-            self.conn.rollback()
+            conn.rollback()
             raise
 
     @_locked
     def delete_by_path(self, path: str):
         """按文件路径删除所有关联的记忆块"""
-        self.conn.execute("DELETE FROM chunks WHERE path = ?", (path,))
-        self.conn.commit()
+        conn = self._require_conn()
+        conn.execute("DELETE FROM chunks WHERE path = ?", (path,))
+        conn.commit()
 
     @_locked
     def delete_file_metadata(self, path: str) -> int:
         """Delete indexed file metadata for a path."""
-        cursor = self.conn.execute("DELETE FROM files WHERE path = ?", (path,))
-        self.conn.commit()
+        conn = self._require_conn()
+        cursor = conn.execute("DELETE FROM files WHERE path = ?", (path,))
+        conn.commit()
         return cursor.rowcount
 
     @_locked
     def delete_indexed_file(self, path: str) -> MemoryIndexDeleteResult:
         """Delete both chunks and file metadata for a path."""
-        chunk_cursor = self.conn.execute("DELETE FROM chunks WHERE path = ?", (path,))
-        file_cursor = self.conn.execute("DELETE FROM files WHERE path = ?", (path,))
-        self.conn.commit()
+        conn = self._require_conn()
+        chunk_cursor = conn.execute("DELETE FROM chunks WHERE path = ?", (path,))
+        file_cursor = conn.execute("DELETE FROM files WHERE path = ?", (path,))
+        conn.commit()
         return MemoryIndexDeleteResult(
             deleted_chunks=chunk_cursor.rowcount, deleted_index_files=file_cursor.rowcount
         )
@@ -254,43 +265,53 @@ class MemoryStorage:
     @_locked
     def list_indexed_files(self, source: str | None = None) -> list[dict]:
         """List files tracked in the memory index."""
+        conn = self._require_conn()
         if source:
-            rows = self.conn.execute(
+            rows = conn.execute(
                 "SELECT path, source, size, mtime FROM files WHERE source = ? ORDER BY path",
                 (source,),
             ).fetchall()
         else:
-            rows = self.conn.execute(
+            rows = conn.execute(
                 "SELECT path, source, size, mtime FROM files ORDER BY path"
             ).fetchall()
         return [dict(row) for row in rows]
 
     @_locked
     def get_chunks_by_path(self, path: str) -> list[sqlite3.Row]:
-        return self.conn.execute(
-            "SELECT * FROM chunks WHERE path = ? ORDER BY start_line ASC",
-            (path,),
-        ).fetchall()
+        return (
+            self._require_conn()
+            .execute(
+                "SELECT * FROM chunks WHERE path = ? ORDER BY start_line ASC",
+                (path,),
+            )
+            .fetchall()
+        )
 
     @_locked
     def get_file_hash(self, path: str) -> str | None:
         """获取已存储的文件内容哈希（用于增量同步）"""
-        row = self.conn.execute("SELECT hash FROM files WHERE path = ?", (path,)).fetchone()
+        row = (
+            self._require_conn()
+            .execute("SELECT hash FROM files WHERE path = ?", (path,))
+            .fetchone()
+        )
         return row["hash"] if row else None
 
     @_locked
     def update_file_metadata(self, path: str, source: str, file_hash: str, mtime: int, size: int):
-        self.conn.execute(
+        conn = self._require_conn()
+        conn.execute(
             "INSERT OR REPLACE INTO files (path,source,hash,mtime,size,updated_at) VALUES (?,?,?,?,?,strftime('%s','now'))",
             (path, source, file_hash, mtime, size),
         )
-        self.conn.commit()
+        conn.commit()
 
     def search_vector(
         self,
         query_embedding: list[float],
         user_id: str | None = None,
-        scopes: list[str] = None,
+        scopes: list[str] | None = None,
         limit: int = 10,
     ) -> list[SearchResult]:
         """向量搜索：基于余弦相似度的语义搜索
@@ -306,7 +327,7 @@ class MemoryStorage:
         # 共享连接只在读取候选行时加锁；最多 5000 个向量的余弦计算在锁外
         # 完成，避免一次检索长时间阻塞记忆写入和文件索引更新。
         with self._lock:
-            rows = self.conn.execute(q, params).fetchall()
+            rows = self._require_conn().execute(q, params).fetchall()
         results = []
         for row in rows:
             emb = json.loads(row["embedding"])
@@ -318,7 +339,11 @@ class MemoryStorage:
 
     @_locked
     def search_keyword(
-        self, query: str, user_id: str | None = None, scopes: list[str] = None, limit: int = 10
+        self,
+        query: str,
+        user_id: str | None = None,
+        scopes: list[str] | None = None,
+        limit: int = 10,
     ) -> list[SearchResult]:
         """关键词搜索：FTS5 全文搜索 + CJK 词汇 LIKE 匹配
 
@@ -336,7 +361,7 @@ class MemoryStorage:
         q = f"SELECT * FROM chunks WHERE ({where}) AND {predicate} LIMIT ?"
         params = [*(f"%{word}%" for word in cjk_words), *scope_params, limit]
         try:
-            rows = self.conn.execute(q, params).fetchall()
+            rows = self._require_conn().execute(q, params).fetchall()
             return [self._search_result(row, 0.5) for row in rows]
         except sqlite3.Error:
             return []
@@ -353,7 +378,7 @@ class MemoryStorage:
             f"WHERE chunks_fts MATCH ? AND {predicate} ORDER BY rank LIMIT ?"
         )
         try:
-            rows = self.conn.execute(sql, [fts_query, *scope_params, limit]).fetchall()
+            rows = self._require_conn().execute(sql, [fts_query, *scope_params, limit]).fetchall()
             return [self._search_result(row, 1 / (1 + max(0, row["rank"]))) for row in rows]
         except sqlite3.Error:
             return []
@@ -373,9 +398,10 @@ class MemoryStorage:
     @_locked
     def get_stats(self) -> MemoryStorageStats:
         """获取存储统计信息"""
+        conn = self._require_conn()
         return MemoryStorageStats(
-            chunks=self.conn.execute("SELECT COUNT(*) as c FROM chunks").fetchone()["c"],
-            files=self.conn.execute("SELECT COUNT(*) as c FROM files").fetchone()["c"],
+            chunks=conn.execute("SELECT COUNT(*) as c FROM chunks").fetchone()["c"],
+            files=conn.execute("SELECT COUNT(*) as c FROM files").fetchone()["c"],
         )
 
     @_locked

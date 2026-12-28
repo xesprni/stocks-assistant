@@ -7,6 +7,7 @@
 import uuid
 from datetime import datetime
 from http import HTTPStatus
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -37,7 +38,7 @@ def _task_to_response(task: dict) -> TaskResponse:
     return task_to_response(task)
 
 
-def _run_to_response(run: dict) -> TaskRunResponse:
+def _run_to_response(run: dict[str, Any] | TaskRunResponse) -> TaskRunResponse:
     return run_to_response(run)
 
 

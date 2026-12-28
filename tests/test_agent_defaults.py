@@ -1,6 +1,5 @@
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -135,6 +134,7 @@ def test_codex_agent_trims_for_its_active_model_and_streams_default_parameters(
     monkeypatch.setattr(deps, "get_skill_manager", lambda: None)
     monkeypatch.setattr(factory, "create_agent_tools", lambda *args, **kwargs: [])
     agent = factory.create_agent(settings=settings)
+    assert agent.model is not None
     assert agent.model.model == settings.llm_codex_model
     agent.messages = [{"role": "user", "content": str(i) + "x" * 8000} for i in range(6)]
     requests = []
@@ -155,9 +155,18 @@ def test_codex_agent_trims_for_its_active_model_and_streams_default_parameters(
 
 
 def test_tool_schemas_count_toward_budget_and_current_tool_results_survive_trim():
+    from app.core.tools.base_tool import BaseTool, ToolResult
+
+    class DummyQuoteTool(BaseTool):
+        name = "quote"
+        description = "x" * 400
+        params = {}
+
+        def execute(self, params):
+            return ToolResult.success("ok")
+
     agent = Agent("system", max_context_tokens=240, enable_skills=False)
-    tool = SimpleNamespace(name="quote", description="x" * 400, params={})
-    executor = AgentStreamExecutor(agent, None, "system", [tool])
+    executor = AgentStreamExecutor(agent, None, "system", [DummyQuoteTool()])
     for i in ("old", "active"):
         executor.messages.extend(
             [

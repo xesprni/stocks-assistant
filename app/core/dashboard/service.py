@@ -46,6 +46,7 @@ from app.schemas.dashboard import (
     DashboardMarketModule,
     DashboardPortfolioMarket,
     DashboardPortfolioModule,
+    DashboardPortfolioPosition,
     DashboardPortfolioSnapshot,
     DashboardResponse,
     DashboardWatchlistModule,
@@ -918,7 +919,10 @@ class DashboardService:
             if previous_market_value not in (None, Decimal("0"))
             else None
         )
-        top_positions = sorted(items, key=_position_sort_value, reverse=True)[:5]
+        top_positions = [
+            DashboardPortfolioPosition.model_validate(item)
+            for item in sorted(items, key=_position_sort_value, reverse=True)[:5]
+        ]
 
         return DashboardPortfolioMarket(
             market=payload.market,

@@ -1,8 +1,10 @@
 import asyncio
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from threading import Event
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -10,25 +12,28 @@ from sqlalchemy import text
 
 from app import deps
 from app.config import Settings
+from app.core.market.service import MarketService
 from app.core.portfolio.close_schedule import market_close_at
 from app.core.portfolio.service import PortfolioService
 from app.core.portfolio.snapshot_scheduler import PortfolioSnapshotScheduler
 from app.core.portfolio.snapshot_service import PortfolioSnapshotService
 from app.schemas.market_data import Candle, HistoryCandlesticks, TradingDays
-from app.schemas.portfolio import PortfolioItemCreate, PortfolioItemUpdate
+from app.schemas.portfolio import PortfolioItemCreate, PortfolioItemUpdate, PortfolioMarket
 
 
-class FakeMarket:
+class FakeMarket(MarketService):
     def __init__(self):
         self.holiday = False
         self.half_day = False
-        self.price = "123.45"
+        self.price: str | None = "123.45"
         self.day_offset = 0
         self.calendar_calls = []
         self.price_calls = []
-        self.on_price = lambda: None
+        self.on_price: Callable[[], Any] = lambda: None
 
-    def get_trading_days(self, market, begin, end, settings):
+    def get_trading_days(
+        self, market: str, begin: str, end: str, settings: Any = None
+    ) -> TradingDays:
         self.calendar_calls.append((market, begin, settings))
         return TradingDays(
             source="fixture",
@@ -39,10 +44,28 @@ class FakeMarket:
             half_trading_days=[begin] if self.half_day else [],
         )
 
-    def get_history_candlesticks(self, symbol, **options):
+    def get_history_candlesticks(
+        self,
+        symbol: str,
+        period: str = "1D",
+        start: str | None = None,
+        end: str | None = None,
+        adjust_type: str = "forward",
+        trade_sessions: str | None = None,
+        settings: Any = None,
+    ) -> HistoryCandlesticks:
+        options = {
+            "period": period,
+            "start": start,
+            "end": end,
+            "adjust_type": adjust_type,
+            "trade_sessions": trade_sessions,
+            "settings": settings,
+        }
         self.price_calls.append((symbol, options))
         self.on_price()
-        timestamp = datetime.fromisoformat(options["start"] + "T14:30:00+00:00")
+        assert start is not None
+        timestamp = datetime.fromisoformat(start + "T14:30:00+00:00")
         timestamp += timedelta(days=self.day_offset)
         bars = (
             []
@@ -63,15 +86,15 @@ class FakeMarket:
             source="fixture",
             symbol=symbol,
             period="1D",
-            start=options["start"],
-            end=options["end"],
+            start=start,
+            end=end,
             adjust_type="none",
             trade_sessions="intraday",
             bars=bars,
         )
 
 
-def setup_portfolio(tmp_path, market="US", user="alice"):
+def setup_portfolio(tmp_path, market: PortfolioMarket = "US", user="alice"):
     portfolio = PortfolioService(str(tmp_path))
     portfolio.save_settings(market, "100.12", user)
     symbol = {"US": "MSFT.US", "A": "600519.SH", "H": "700.HK"}[market]

@@ -76,11 +76,11 @@ class GetSecurityNewsTool(BaseTool):
         self.settings = settings
         self.service = service
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        symbol = str(args.get("symbol") or "").strip().upper()
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        symbol = str(params.get("symbol") or "").strip().upper()
         if not symbol:
             return ToolResult.fail("Error: symbol is required")
-        limit = min(max(int(args.get("limit") or 20), 1), 50)
+        limit = min(max(int(params.get("limit") or 20), 1), 50)
         try:
             if self.service is None:
                 from app.deps import get_news_service
@@ -127,8 +127,8 @@ class GetSecurityInsightsTool(BaseTool):
         self.settings = settings
         self.service = service
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        symbol = str(args.get("symbol") or "").strip().upper()
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        symbol = str(params.get("symbol") or "").strip().upper()
         if not symbol:
             return ToolResult.fail("Error: symbol is required")
         try:

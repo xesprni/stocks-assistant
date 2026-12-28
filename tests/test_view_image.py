@@ -251,8 +251,18 @@ def test_sync_chat_response_keeps_artifact_references(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "_start_trace", lambda *args: None)
     monkeypatch.setattr(api, "_init_agent", lambda *args: agent)
     monkeypatch.setattr(api, "_schedule_memory_curate", lambda **kwargs: None)
+    from app.core.security import CurrentUser
+
     try:
-        response = api.chat(ChatRequest(message="draw"), SimpleNamespace(id="alice"))
+        alice = CurrentUser(
+            id="alice",
+            username="alice",
+            display_name="Alice",
+            roles=(),
+            permissions=frozenset(),
+            is_active=True,
+        )
+        response = api.chat(ChatRequest(message="draw"), alice)
         assert response.rendered_images == artifacts
         assert (
             to_payload(store.get_messages(session["id"]))[-1]["metadata"]["rendered_images"]

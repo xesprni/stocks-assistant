@@ -44,18 +44,20 @@ async def persist_config_update(update: ConfigUpdate, current: CurrentUser) -> S
         Permission.MCP_WRITE
     ):
         raise ConfigPermissionError("Updating MCP requires mcp:write")
+    raw_mcp_servers = patch.get("mcp_servers")
+    mcp_servers = raw_mcp_servers if isinstance(raw_mcp_servers, dict) else {}
     if not current.is_admin and any(
         server.get("transport", "stdio") not in {"sse", "streamable_http"}
-        for server in patch.get("mcp_servers", {}).values()
+        for server in mcp_servers.values()
     ):
         raise ConfigPermissionError("Only administrators can configure local MCP processes")
     stored = get_effective_config(current.id)
-    if "mcp_servers" in patch:
+    if "mcp_servers" in patch and isinstance(raw_mcp_servers, dict):
         patch["mcp_servers"] = preserve_masked_mcp_secrets(
             (store.get_user_config(current.id) if personal_only else store.get_config()).get(
                 "mcp_servers"
             ),
-            patch["mcp_servers"],
+            raw_mcp_servers,
         )
     # 在任何写入前校验整份有效配置，保留旧配置的补丁与 masked secret 语义。
     Settings(**{**stored, **patch})

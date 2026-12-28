@@ -137,7 +137,7 @@ def _normalize_indicators(indicators: list[str] | None) -> list[str]:
 
 
 def _resolve_params(params: dict[str, Any] | None) -> dict[str, Any]:
-    resolved = {
+    resolved: dict[str, Any] = {
         key: value[:] if isinstance(value, list) else value for key, value in DEFAULT_PARAMS.items()
     }
     if not params:
@@ -200,7 +200,7 @@ def _params_for_indicators(indicators: list[str], params: dict[str, Any]) -> dic
 
 
 def _calc_vol(volumes: list[float], periods: list[int]) -> dict[str, list[float | None]]:
-    result = {"volume": [float(value) for value in volumes]}
+    result: dict[str, list[float | None]] = {"volume": [float(value) for value in volumes]}
     for period in periods:
         result[f"volume_ma{period}"] = _sma(volumes, period)
     return result
@@ -345,12 +345,15 @@ def _calc_dmi(
     dx: list[float | None] = [None] * size
 
     for index in range(size):
-        if smooth_tr[index] is None or smooth_tr[index] == 0:
+        tr_value = smooth_tr[index]
+        if tr_value is None or tr_value == 0:
             continue
-        pdi[index] = (smooth_plus_dm[index] or 0.0) / smooth_tr[index] * 100
-        mdi[index] = (smooth_minus_dm[index] or 0.0) / smooth_tr[index] * 100
-        total = pdi[index] + mdi[index]
-        dx[index] = 0.0 if total == 0 else abs(pdi[index] - mdi[index]) / total * 100
+        pdi_value = (smooth_plus_dm[index] or 0.0) / tr_value * 100
+        mdi_value = (smooth_minus_dm[index] or 0.0) / tr_value * 100
+        pdi[index] = pdi_value
+        mdi[index] = mdi_value
+        total = pdi_value + mdi_value
+        dx[index] = 0.0 if total == 0 else abs(pdi_value - mdi_value) / total * 100
 
     adx: list[float | None] = [None] * size
     seed_index = period * 2 - 1
@@ -363,8 +366,10 @@ def _calc_dmi(
 
     adxr: list[float | None] = [None] * size
     for index in range(seed_index + period, size):
-        if adx[index] is not None and adx[index - period] is not None:
-            adxr[index] = (adx[index] + adx[index - period]) / 2
+        current_adx = adx[index]
+        previous_adx = adx[index - period]
+        if current_adx is not None and previous_adx is not None:
+            adxr[index] = (current_adx + previous_adx) / 2
 
     return {"pdi": pdi, "mdi": mdi, "adx": adx, "adxr": adxr}
 

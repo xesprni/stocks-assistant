@@ -30,7 +30,12 @@ from app.schemas.tool_outputs import (
     WatchlistToolList,
     WatchlistToolSearch,
 )
-from app.schemas.watchlist import WatchlistItem, WatchlistItemCreate, WatchlistSearchResult
+from app.schemas.watchlist import (
+    WatchlistCategory,
+    WatchlistItem,
+    WatchlistItemCreate,
+    WatchlistSearchResult,
+)
 
 
 class WatchlistTool(BaseTool):
@@ -264,8 +269,11 @@ class WatchlistTool(BaseTool):
         symbol = str(params.get("symbol") or "").strip().upper()
         if not symbol:
             raise ValueError("symbol is required")
+        category = self._category(params.get("category"), required=True)
+        if category is None:
+            raise ValueError("category is required")
         return WatchlistItemCreate(
-            category=self._category(params.get("category"), required=True),
+            category=category,
             symbol=symbol,
             name=str(params.get("name") or ""),
             name_cn=str(params.get("name_cn") or ""),
@@ -286,7 +294,7 @@ class WatchlistTool(BaseTool):
         return aliases.get(action, action)
 
     @staticmethod
-    def _category(value: Any, required: bool = False) -> str | None:
+    def _category(value: Any, required: bool = False) -> WatchlistCategory | None:
         if value is None or value == "":
             if required:
                 raise ValueError("category is required")
@@ -296,9 +304,13 @@ class WatchlistTool(BaseTool):
         category = aliases.get(normalized, normalized)
         if category is None and not required:
             return None
-        if category not in {"US", "A", "H"}:
-            raise ValueError("category must be one of: US, A, H")
-        return category
+        if category == "US":
+            return "US"
+        if category == "A":
+            return "A"
+        if category == "H":
+            return "H"
+        raise ValueError("category must be one of: US, A, H")
 
     _optional_int = staticmethod(optional_positive_int)
 

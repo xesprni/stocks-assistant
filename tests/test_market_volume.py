@@ -30,7 +30,7 @@ def test_cboe_aggregates_notional_and_shares_independently_across_year_end():
     with httpx.Client(transport=httpx.MockTransport(serve)) as client:
         points = volume._us_volumes(client, date(2026, 1, 4))
     assert points == {
-        date(2025, 12, 31): volume._TradingTotals(5, 50),
+        date(2025, 12, 31): volume._TradingTotals(Decimal(5), Decimal(50)),
         date(2026, 1, 2): volume._TradingTotals(Decimal("13.125"), Decimal("600.1234")),
     }
 
@@ -96,6 +96,7 @@ def test_us_turnover_adds_dated_postclose_and_replaces_it_with_the_official_day(
     preliminary = service.get_turnover(VolumeMarket.US)
     assert [p.trade_date for p in preliminary.points] == (days + [closing])[-20:]
     assert preliminary.points[-1].turnover == Decimal("1283860902615.691234")
+    assert preliminary.preliminary_as_of is not None
     assert preliminary.preliminary_as_of.isoformat() == "2026-11-30T19:44:00-05:00"
     assert preliminary.source_url == volume.CBOE_MARKET_SUMMARY_URL and not preliminary.stale
     assert service.get_turnover(VolumeMarket.US, 1).points == preliminary.points[-1:]
@@ -140,13 +141,18 @@ def test_us_after_rollover_uses_previous_session_and_ignores_empty_holiday_repor
         currency="USD",
         source="Cboe",
         source_url=volume.VOLUME_SOURCES[VolumeMarket.US][1],
-        points=[MarketTradingPoint(trade_date=date(2026, 6, 30), turnover=20, volume=2)],
+        points=[
+            MarketTradingPoint(
+                trade_date=date(2026, 6, 30), turnover=Decimal(20), volume=Decimal(2)
+            )
+        ],
     )
     service = volume.MarketVolumeService()
     monkeypatch.setattr(service, "_load", lambda *_: archive)
     result = service.get_turnover(VolumeMarket.US, 1)
     assert dates == [None, "2026-07-01"]
     assert result.points[0].trade_date == date(2026, 7, 1) and result.points[0].turnover == 456
+    assert result.preliminary_as_of is not None
     assert result.preliminary_as_of.isoformat() == "2026-07-01T20:05:00-04:00"
     now = datetime(2026, 7, 3, 17, tzinfo=now.tzinfo)
     responses.append(_cboe_summary("", 0))
@@ -188,15 +194,17 @@ def test_hkex_joins_both_boards_using_hkd_value_and_share_columns():
     with httpx.Client(transport=httpx.MockTransport(serve)) as client:
         points = volume._hk_archive_volumes(client)
     assert points == {
-        date(2026, 6, 1): volume._TradingTotals(0, 12000),
-        date(2026, 6, 2): volume._TradingTotals(2024, 12000),
+        date(2026, 6, 1): volume._TradingTotals(Decimal(0), Decimal(12000)),
+        date(2026, 6, 2): volume._TradingTotals(Decimal(2024), Decimal(12000)),
     }
 
 
 def test_hkex_appends_only_matching_published_daily_reports(monkeypatch):
     archive_day = date(2026, 10, 30)
     monkeypatch.setattr(
-        volume, "_hk_archive_volumes", lambda _: {archive_day: volume._TradingTotals(120, 5400)}
+        volume,
+        "_hk_archive_volumes",
+        lambda _: {archive_day: volume._TradingTotals(Decimal(120), Decimal(5400))},
     )
     previous = MarketTradingHistory(
         market=VolumeMarket.HK,
@@ -234,9 +242,9 @@ def test_hkex_appends_only_matching_published_daily_reports(monkeypatch):
             client, date(2026, 11, 5), previous, volume.MARKET_VOLUME_SESSIONS
         )
     assert points == {
-        archive_day: volume._TradingTotals(120, 5400),
-        date(2026, 11, 2): volume._TradingTotals(200, 4100),
-        date(2026, 11, 5): volume._TradingTotals(300001, 1000),
+        archive_day: volume._TradingTotals(Decimal(120), Decimal(5400)),
+        date(2026, 11, 2): volume._TradingTotals(Decimal(200), Decimal(4100)),
+        date(2026, 11, 5): volume._TradingTotals(Decimal(300001), Decimal(1000)),
     }
     assert all("261102" not in path for path in calls)
 
@@ -247,11 +255,11 @@ def test_all_a_uses_published_cny_turnover_and_waits_for_shanghai_close():
     tz = ZoneInfo("Asia/Shanghai")
     with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, text=body))) as c:
         assert volume._cn_volumes(c, datetime(2026, 6, 1, 14, 59, tzinfo=tz)) == {
-            date(2026, 5, 29): volume._TradingTotals(0, 999)
+            date(2026, 5, 29): volume._TradingTotals(Decimal(0), Decimal(999))
         }
         assert volume._cn_volumes(c, datetime(2026, 6, 1, 15, tzinfo=tz)) == {
-            date(2026, 5, 29): volume._TradingTotals(0, 999),
-            date(2026, 6, 1): volume._TradingTotals(120300, 4680000),
+            date(2026, 5, 29): volume._TradingTotals(Decimal(0), Decimal(999)),
+            date(2026, 6, 1): volume._TradingTotals(Decimal(120300), Decimal(4680000)),
         }
 
 
@@ -330,17 +338,17 @@ def test_all_a_archive_joins_year_end_and_filters_unclosed_session(new_year_publ
     with httpx.Client(transport=httpx.MockTransport(serve)) as client:
         now = datetime(2026, 1, 6, 12, tzinfo=ZoneInfo("Asia/Shanghai"))
         data = volume._cn_volumes(client, now)
-        expected = {date(2025, 12, 31): volume._TradingTotals(200, 999999999)}
+        expected = {date(2025, 12, 31): volume._TradingTotals(Decimal(200), Decimal(999999999))}
         if new_year_published:
-            expected[date(2026, 1, 5)] = volume._TradingTotals(300, 999999999)
+            expected[date(2026, 1, 5)] = volume._TradingTotals(Decimal(300), Decimal(999999999))
         assert data == expected
 
 
 def test_hk_preview_downloads_only_recent_reports_and_keeps_the_wider_cache(monkeypatch):
     service = volume.MarketVolumeService()
     days = [date(2026, 11, day) for day in (2, 3, 4, 5, 6, 9, 10)]
-    archive = Mock(return_value={days[0]: volume._TradingTotals(80, 900)})
-    reports = Mock(return_value=volume._TradingTotals(10, 200))
+    archive = Mock(return_value={days[0]: volume._TradingTotals(Decimal(80), Decimal(900))})
+    reports = Mock(return_value=volume._TradingTotals(Decimal(10), Decimal(200)))
     monkeypatch.setattr(volume, "_hk_archive_volumes", archive)
     monkeypatch.setattr(volume, "_hk_daily_volume", reports)
     paths = "".join(f"<a href='/d{day:%y%m%d}e.htm'>" for day in days)

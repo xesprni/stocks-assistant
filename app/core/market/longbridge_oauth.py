@@ -376,13 +376,17 @@ class LongbridgeOAuthService:
 
         connected = oauth_connected(SimpleNamespace(longbridge_oauth_client_id=client_id))
         session = self._sessions.get(self._key(current))
-        pending = (
-            session is not None
+        pending_session = (
+            session
+            if session is not None
             and session.error is None
             and session.task is not None
             and not session.task.done()
+            else None
         )
-        expires_at = session.expires_at if pending else token.get("expires_at")
+        expires_at = (
+            pending_session.expires_at if pending_session is not None else token.get("expires_at")
+        )
         try:
             expiry = (
                 datetime.fromtimestamp(float(expires_at), UTC).isoformat() if expires_at else None
@@ -391,7 +395,7 @@ class LongbridgeOAuthService:
             expiry = None
         return LongbridgeOAuthStatus(
             status="pending"
-            if pending
+            if pending_session is not None
             else "error"
             if session and session.error
             else "connected"
@@ -399,8 +403,10 @@ class LongbridgeOAuthService:
             else "disconnected",
             auth_mode=effective.longbridge_auth_mode,
             client_id=client_id,
-            authorization_url=session.authorization_url if pending else None,
-            callback_url=session.callback_url if pending else None,
+            authorization_url=pending_session.authorization_url
+            if pending_session is not None
+            else None,
+            callback_url=pending_session.callback_url if pending_session is not None else None,
             expires_at=expiry,
             error=session.error if session else None,
             scope="system" if current.can(Permission.CONFIG_WRITE) else "personal",

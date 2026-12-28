@@ -25,6 +25,6 @@ def get_session_traces(
         session = get_session_store().get_session(session_id)
     except ChatSessionNotFound as exc:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Session not found") from exc
-    if session.get("user_id") != current_user.id and not current_user.is_admin:
+    if session.user_id != current_user.id and not current_user.is_admin:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Session not found")
     return get_trace_store().get_session_traces(session_id=session_id, limit=limit)

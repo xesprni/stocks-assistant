@@ -18,7 +18,7 @@ from app.core.tools.render_artifacts import rendered_image_path
 from app.core.tools.result_metadata import normalize_tool_metadata, parse_image_artifacts
 from app.core.tools.tool_manager import ToolManager
 from app.deps import get_mcp_manager_for_user, get_memory_manager_for_user
-from app.schemas.tools import ToolExecuteRequest, ToolExecuteResponse, ToolListResponse
+from app.schemas.tools import ToolExecuteRequest, ToolExecuteResponse, ToolInfo, ToolListResponse
 
 router = APIRouter()
 
@@ -68,14 +68,14 @@ def list_tools(
         tools.extend(get_mcp_manager_for_user(current_user.id).get_tools())
     return ToolListResponse(
         tools=[
-            {
-                "name": t.name,
-                "description": t.description,
-                "parameters": t.params,
-                "source": "mcp" if t.name.startswith("mcp_") else "builtin",
-                "server_name": getattr(t, "server_name", None) or mcp_server_name_from_tool(t.name),
-                "enabled": is_tool_allowed_for_agent(t.name, settings),
-            }
+            ToolInfo(
+                name=t.name,
+                description=t.description,
+                parameters=t.params,
+                source="mcp" if t.name.startswith("mcp_") else "builtin",
+                server_name=getattr(t, "server_name", None) or mcp_server_name_from_tool(t.name),
+                enabled=is_tool_allowed_for_agent(t.name, settings),
+            )
             for t in tools
         ],
         total=len(tools),

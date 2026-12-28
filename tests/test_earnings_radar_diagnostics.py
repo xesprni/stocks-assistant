@@ -40,7 +40,7 @@ def test_same_day_periods_count_once_and_conflicting_times_are_not_guessed():
     ]
     bars = [DailyClose(day, Decimal(100)), DailyClose(day + timedelta(days=1), Decimal(110))]
     history = earnings_history(bars, events)
-    assert len(history) == 1 and history[0].move.move_pct == 10
+    assert len(history) == 1 and history[0].move is not None and history[0].move.move_pct == 10
     assert history[0].period == "FY2024 Q4 / FY2024 Annual"
     events.append(EarningsEvent(date=day, timing="before_open"))
     assert earnings_history(bars, events)[0].exclusion_reason == "unknown_timing"

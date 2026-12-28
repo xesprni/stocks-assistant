@@ -87,8 +87,10 @@ class ClawHubServiceTest(unittest.TestCase):
             response = to_payload(service.search("market", limit=99))
 
         self.assertEqual(service.json_requests[0][0], "/api/v1/search")
-        self.assertEqual(service.json_requests[0][1]["nonSuspiciousOnly"], "true")
-        self.assertEqual(service.json_requests[0][1]["limit"], "50")
+        params = service.json_requests[0][1]
+        assert params is not None
+        self.assertEqual(params["nonSuspiciousOnly"], "true")
+        self.assertEqual(params["limit"], "50")
         self.assertEqual(response["total"], 1)
         self.assertEqual(response["results"][0]["slug"], "market-research")
         self.assertEqual(response["results"][0]["owner"], "openclaw")

@@ -63,10 +63,13 @@ def _repair_tool_use_adjacency(messages: list[dict]) -> int:
             i += 1
             continue
 
-        required = [
-            b.get("id")
+        required: list[str] = [
+            tid
             for b in content
-            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id")
+            if isinstance(b, dict)
+            and b.get("type") == "tool_use"
+            and isinstance(tid := b.get("id"), str)
+            and tid
         ]
         if not required:
             i += 1

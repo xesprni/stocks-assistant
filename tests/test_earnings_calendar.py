@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace as NS
+from typing import Any
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
@@ -15,7 +16,7 @@ from app.core.market.longbridge_context import create_http_client
 from app.schemas.earnings import EarningsRadarRequest
 
 
-def page(day, symbols, next_date="", *, count=None):
+def page(day, symbols, next_date="", *, count=None) -> dict[str, Any]:
     return dict(
         list=[
             dict(
@@ -395,6 +396,7 @@ def test_scan_collects_latest_twelve_historical_reactions_from_later_pages(monke
     assert item.sample_count == 12
     assert [move.date for move in item.history] == past[-12:]
     assert item.historical_median_pct == 10
+    assert item.next_event is not None
     assert item.next_event.date == future
     assert item.name == "CRDO.US"
     assert not {

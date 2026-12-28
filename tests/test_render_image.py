@@ -210,7 +210,9 @@ def test_tools_register_lazily_with_user_workspace(tmp_path, monkeypatch):
     schemas = manager.get_tool_schemas_for_llm()
     assert {"render_image", "view_image"} <= {schema["function"]["name"] for schema in schemas}
     assert {"render_image", "view_image"} <= set(DEFAULT_AGENT_TOOL_ALLOWLIST)
-    assert manager.get_tool("render_image").service.workspace == tmp_path
+    render_tool = manager.get_tool("render_image")
+    assert isinstance(render_tool, RenderImageTool)
+    assert render_tool.service.workspace == tmp_path
     settings = Settings()
     assert "render_image" in settings.multi_agent_dangerous_tools
     assert "render_image" not in settings.multi_agent_roles["researcher"]["tool_allowlist"]

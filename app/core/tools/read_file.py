@@ -30,17 +30,17 @@ class ReadFileTool(BaseTool):
         "required": ["path"],
     }
 
-    def __init__(self, workspace_dir: str = ".", config: dict = None):
+    def __init__(self, workspace_dir: str = ".", config: dict | None = None):
         super().__init__()
         self.config = config or {}
         self.workspace_dir = Path(workspace_dir).resolve()
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        path = args.get("path", "").strip()
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        path = params.get("path", "").strip()
         if not path:
             return ToolResult.fail("Error: path is required")
-        start_line = args.get("start_line", 1)
-        num_lines = args.get("num_lines")
+        start_line = params.get("start_line", 1)
+        num_lines = params.get("num_lines")
         try:
             file_path = resolve_workspace_path(self.workspace_dir, path)
         except ValueError as exc:

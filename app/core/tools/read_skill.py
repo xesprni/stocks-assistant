@@ -37,11 +37,11 @@ class ReadSkillTool(BaseTool):
         "required": ["skill_name"],
     }
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        return self.invoke(args, ToolCallContext.from_legacy_tool(self))
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        return self.invoke(params, ToolCallContext.from_legacy_tool(self))
 
-    def invoke(self, args: dict[str, Any], context: ToolCallContext) -> ToolResult:
-        skill_name = str(args.get("skill_name") or "").strip()
+    def invoke(self, params: dict[str, Any], context: ToolCallContext) -> ToolResult:
+        skill_name = str(params.get("skill_name") or "").strip()
         if not skill_name:
             return ToolResult.fail("Error: skill_name is required")
 
@@ -67,8 +67,8 @@ class ReadSkillTool(BaseTool):
 
         content = entry.skill.content or ""
         lines = content.splitlines()
-        start_line = max(1, self._as_int(args.get("start_line"), 1))
-        num_lines_raw = args.get("num_lines")
+        start_line = max(1, self._as_int(params.get("start_line"), 1))
+        num_lines_raw = params.get("num_lines")
         num_lines = self._as_int(num_lines_raw, 0) if num_lines_raw is not None else 0
 
         start_idx = min(start_line - 1, len(lines))

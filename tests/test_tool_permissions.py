@@ -1,11 +1,20 @@
 import unittest
 from types import SimpleNamespace
 
+from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.permissions import (
     filter_agent_tools,
     is_tool_allowed_for_agent,
     mcp_server_name_from_tool,
 )
+
+
+class _DummyTool(BaseTool):
+    def __init__(self, name: str):
+        self.name = name
+
+    def execute(self, params: dict) -> ToolResult:
+        return ToolResult.success("ok")
 
 
 class ToolPermissionTest(unittest.TestCase):
@@ -15,10 +24,10 @@ class ToolPermissionTest(unittest.TestCase):
             agent_allow_all_mcp_tools=False,
         )
         tools = [
-            SimpleNamespace(name="read_file"),
-            SimpleNamespace(name="write_file"),
-            SimpleNamespace(name="mcp_demo_specific"),
-            SimpleNamespace(name="mcp_demo_other"),
+            _DummyTool("read_file"),
+            _DummyTool("write_file"),
+            _DummyTool("mcp_demo_specific"),
+            _DummyTool("mcp_demo_other"),
         ]
 
         self.assertEqual(

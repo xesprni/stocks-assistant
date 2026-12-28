@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from croniter import croniter
 
 from app.constants.scheduler import SCHEDULER_POLL_SECONDS
-from app.core.tools.scheduler.store import RunStore, TaskStore
+from app.core.tools.scheduler.store import RunStoreProtocol, TaskStoreProtocol
 from app.schemas.scheduler import ScheduledAgentOutput, TaskRunResponse
 
 logger = logging.getLogger("stocks-assistant.scheduler")
@@ -27,9 +27,9 @@ logger = logging.getLogger("stocks-assistant.scheduler")
 class SchedulerService:
     def __init__(
         self,
-        task_store: TaskStore,
+        task_store: TaskStoreProtocol,
         execute_callback: Callable,
-        run_store: RunStore | None = None,
+        run_store: RunStoreProtocol | None = None,
     ):
         self.task_store = task_store
         self.run_store = run_store

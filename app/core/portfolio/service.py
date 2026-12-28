@@ -166,7 +166,9 @@ class PortfolioService:
             market, user_id=user_id, limit=normalized_limit
         )
         result = PortfolioTransactionListResponse(
-            market=market, transactions=transactions, total=len(transactions)
+            market=market,
+            transactions=[PortfolioTransaction.model_validate(item) for item in transactions],
+            total=len(transactions),
         )
         self._fill_names(result.transactions, settings)
         return result
@@ -295,7 +297,7 @@ class PortfolioService:
             )
         return PortfolioSellResponse(
             item=self._empty_enriched_item(item),
-            transaction=saved_transaction,
+            transaction=PortfolioTransaction.model_validate(saved_transaction),
             total_capital=setting["total_capital"],
         )
 
@@ -372,7 +374,12 @@ class PortfolioService:
             row.stock_value = _money(item.stock_value)
             row.position_ratio = _ratio(item.position)
             row.pnl_ratio = _ratio(item.pnl)
-            row.valuation_price_source = item.source
+            if item.source == "live":
+                row.valuation_price_source = "live"
+            elif item.source == "cost":
+                row.valuation_price_source = "cost"
+            else:
+                row.valuation_price_source = "unavailable"
             enriched.append(row)
         return enriched, _money(valuation.total_assets) or "0.00", _ratio(valuation.cash_ratio)
 

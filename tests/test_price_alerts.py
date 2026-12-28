@@ -25,6 +25,7 @@ from app.constants.price_alerts import (
     ALERT_POLL_SECONDS,
     ALERT_QUOTE_MAX_AGE_SECONDS,
     VAPID_KEY_NAME,
+    AlertKind,
 )
 from app.constants.security import Permission
 from app.core.notifications import web_push
@@ -113,7 +114,7 @@ def quote(rig, price, *, stamp=None, symbol="700.HK", extended=None):
     )
 
 
-def save(rig, target="10.00000001", stop="8.25"):
+def save(rig, target: str | None = "10.00000001", stop: str | None = "8.25"):
     response = rig.client.put(
         "/rules", json={"symbol": " 00700.hk ", "target_price": target, "stop_loss_price": stop}
     )
@@ -413,7 +414,9 @@ def test_wire_encryption_vapid_and_test_push(rig, monkeypatch):
             device["endpoint"].encode() not in encrypted
             and device["keys"]["auth"].encode() not in encrypted
         )
-        assert "PRIVATE KEY" not in db.get(SystemKV, VAPID_KEY_NAME).value
+        vapid_row = db.get(SystemKV, VAPID_KEY_NAME)
+        assert vapid_row is not None
+        assert "PRIVATE KEY" not in vapid_row.value
     connection = Mock()
     connection.getresponse.return_value.status = HTTPStatus.CREATED
     connect = Mock(return_value=connection)
@@ -438,7 +441,7 @@ def test_wire_encryption_vapid_and_test_push(rig, monkeypatch):
     # 行情通知使用与测试通知相同的设备密钥，查看真实密文的解密结果。
     message = PricePushMessage(
         symbol="AAPL.US",
-        kind="target",
+        kind=AlertKind.TARGET,
         price="200",
         triggered_price="201.25",
         quote_at=rig.now,

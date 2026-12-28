@@ -13,10 +13,41 @@ import os
 import threading
 import uuid
 from datetime import datetime
+from typing import Protocol, Self
 
 from app.constants.common import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 
 logger = logging.getLogger("stocks-assistant.scheduler")
+
+
+class TaskStoreProtocol(Protocol):
+    def for_user(self, user_id: str) -> Self: ...
+
+    def load_tasks(self) -> dict[str, dict]: ...
+
+    def save_tasks(self, tasks: dict[str, dict]) -> None: ...
+
+    def add_task(self, task: dict) -> bool: ...
+
+    def update_task(self, task_id: str, updates: dict) -> bool: ...
+
+    def delete_task(self, task_id: str) -> bool: ...
+
+    def get_task(self, task_id: str) -> dict | None: ...
+
+    def list_tasks(self, enabled_only: bool = False) -> list[dict]: ...
+
+    def enable_task(self, task_id: str, enabled: bool = True) -> bool: ...
+
+
+class RunStoreProtocol(Protocol):
+    def for_user(self, user_id: str) -> Self: ...
+
+    def add_run(self, run: dict) -> dict: ...
+
+    def list_runs(
+        self, task_id: str | None = None, limit: int = DEFAULT_PAGE_LIMIT
+    ) -> list[dict]: ...
 
 
 class TaskStore:
@@ -27,6 +58,9 @@ class TaskStore:
         self.store_path = store_path
         self.lock = threading.Lock()
         os.makedirs(os.path.dirname(self.store_path), exist_ok=True)
+
+    def for_user(self, user_id: str) -> Self:
+        return self
 
     def load_tasks(self) -> dict[str, dict]:
         with self.lock:
@@ -51,6 +85,8 @@ class TaskStore:
     def add_task(self, task: dict) -> bool:
         tasks = self.load_tasks()
         task_id = task.get("id")
+        if not isinstance(task_id, str) or not task_id:
+            raise ValueError("Task id is required")
         if task_id in tasks:
             raise ValueError(f"Task '{task_id}' already exists")
         tasks[task_id] = task
@@ -99,6 +135,9 @@ class RunStore:
         self.max_records = max_records
         self.lock = threading.Lock()
         os.makedirs(os.path.dirname(self.store_path), exist_ok=True)
+
+    def for_user(self, user_id: str) -> Self:
+        return self
 
     def load_runs(self) -> list[dict]:
         with self.lock:

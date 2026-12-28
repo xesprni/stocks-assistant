@@ -46,7 +46,9 @@ def test_saved_complete_utf8_report_renders_using_its_own_styles(renderer, tmp_p
     result = renderer.render(RenderImageRequest(html_path=report.name, scale=1))
     with Image.open(tmp_path / result.image_path) as picture:
         assert picture.size == (result.width, result.height)
-        colors = {color for _, color in picture.convert("RGB").getcolors(100_000)}
+        raw_colors = picture.convert("RGB").getcolors(100_000)
+        assert raw_colors is not None
+        colors = {color for _, color in raw_colors}
         assert {(36, 87, 138), (220, 50, 25)} <= colors
 
 
@@ -331,6 +333,8 @@ def test_fractional_content_height_keeps_the_last_rendered_pixel(
     with Image.open(tmp_path / result["files"]["image"]) as image:
         assert image.size == (2400, 345)
         # 114.3 × 3 = 342.9，末条色带必须保留第 343 行，不能按 114px 裁切。
-        red, green, blue = image.convert("RGB").getpixel((1200, 342))
+        pixel = image.convert("RGB").getpixel((1200, 342))
+        assert isinstance(pixel, tuple)
+        red, green, blue = pixel
         assert red > 200 and green < 200 and blue < 200
         assert image.convert("RGB").getpixel((1200, 344)) == (255, 255, 255)

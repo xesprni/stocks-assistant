@@ -96,9 +96,16 @@ class QuantTool(BaseTool):
                     )
                 )
             if action == "order":
+                order_action = params.get("order_action")
+                if order_action == "buy":
+                    normalized_action = "buy"
+                elif order_action == "sell":
+                    normalized_action = "sell"
+                else:
+                    return ToolResult.fail("order_action must be 'buy' or 'sell'")
                 request = QuantOrderRequest(
                     symbol=symbol,
-                    action=params.get("order_action"),
+                    action=normalized_action,
                     quantity=int(params.get("quantity", 0)),
                     limit_price=Decimal(str(params.get("limit_price")))
                     if params.get("limit_price") is not None

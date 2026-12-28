@@ -50,14 +50,14 @@ class MemorySearchTool(BaseTool):
         self.memory_manager = memory_manager
         self.user_id = user_id
 
-    def execute(self, args: dict) -> ToolResult:
-        return self.invoke(args, ToolCallContext.from_legacy_tool(self))
+    def execute(self, params: dict) -> ToolResult:
+        return self.invoke(params, ToolCallContext.from_legacy_tool(self))
 
-    def invoke(self, args: dict, context: ToolCallContext) -> ToolResult:
+    def invoke(self, params: dict, context: ToolCallContext) -> ToolResult:
         mgr = self.memory_manager or context.memory_manager
         if not mgr:
             return ToolResult.fail("Memory not initialized")
-        query = args.get("query")
+        query = params.get("query")
         if not query:
             return ToolResult.fail("Error: query is required")
         try:
@@ -66,8 +66,8 @@ class MemorySearchTool(BaseTool):
                 mgr.search(
                     query=query,
                     user_id=self.user_id,
-                    max_results=args.get("max_results", 10),
-                    min_score=args.get("min_score", 0.1),
+                    max_results=params.get("max_results", 10),
+                    min_score=params.get("min_score", 0.1),
                     include_shared=self.user_id is None,
                 )
             )
@@ -87,18 +87,6 @@ def _get_or_create_loop():
     try:
         loop = asyncio.get_event_loop()
         if loop.is_running():
-            result = [None]
-            exc = [None]
-
-            def run():
-                new_loop = asyncio.new_event_loop()
-                try:
-                    result[0] = new_loop.run_until_complete(asyncio.sleep(0))
-                except Exception as e:
-                    exc[0] = e
-                finally:
-                    new_loop.close()
-
             return asyncio.new_event_loop()
         return loop
     except RuntimeError:

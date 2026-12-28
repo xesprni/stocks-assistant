@@ -1,6 +1,7 @@
 """股价规则、会话设备和可恢复的推送队列共享应用数据库。"""
 
 import hashlib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -102,7 +103,7 @@ class PriceAlertRepository:
             return results
 
     def save_rules(
-        self, user_id: str, symbol: str, prices: dict[AlertKind, Decimal | None], now: int
+        self, user_id: str, symbol: str, prices: Mapping[AlertKind, Decimal | None], now: int
     ) -> None:
         with session_scope(self.factory) as db:
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -114,13 +115,18 @@ class PriceAlertRepository:
                     )
                 )
             }
-            if len(prices) < len(AlertKind):
+            resolved_prices: dict[AlertKind, Decimal | None] = dict(prices)
+            if len(resolved_prices) < len(AlertKind):
                 # 单边编辑在写锁内合并另一侧，避免并发覆盖，也按最终两侧校验价格和配额。
-                prices = {**{r.kind: Decimal(r.price) for r in existing.values()}, **prices}
+                merged: dict[AlertKind, Decimal | None] = {
+                    AlertKind(r.kind): Decimal(r.price) for r in existing.values()
+                }
+                merged.update(resolved_prices)
+                resolved_prices = merged
                 PriceAlertWrite(
                     symbol=symbol,
-                    target_price=prices.get(AlertKind.TARGET),
-                    stop_loss_price=prices.get(AlertKind.STOP_LOSS),
+                    target_price=resolved_prices.get(AlertKind.TARGET),
+                    stop_loss_price=resolved_prices.get(AlertKind.STOP_LOSS),
                 )
             count = (
                 db.scalar(
@@ -129,11 +135,11 @@ class PriceAlertRepository:
                 or 0
             )
             if (
-                count - len(existing) + sum(p is not None for p in prices.values())
+                count - len(existing) + sum(p is not None for p in resolved_prices.values())
                 > MAX_ALERT_RULES
             ):
                 raise ValueError("Price alert limit reached")
-            for kind, price in prices.items():
+            for kind, price in resolved_prices.items():
                 old = existing.get(kind)
                 if old is not None:
                     if price == Decimal(old.price):

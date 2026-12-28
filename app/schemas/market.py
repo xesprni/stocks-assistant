@@ -50,17 +50,22 @@ class IntradayPeriod(BaseModel):
     trade_session: QuoteSession = QuoteSession.REGULAR
 
 
-class QuoteItem(SessionQuote):
-    """单条行情数据。"""
+class QuoteFieldsBase(SessionQuote):
+    """不含 category 的行情公共字段，供 QuoteItem 与 WatchlistOverviewRow 复用。"""
 
     symbol: str
     name: str = ""
-    category: str = ""
     open: str | None = None
     pre_market_quote: SessionQuote | None = None
     post_market_quote: SessionQuote | None = None
     overnight_quote: SessionQuote | None = None
     active_session: IntradayPeriod | None = None
+
+
+class QuoteItem(QuoteFieldsBase):
+    """单条行情数据。"""
+
+    category: str = ""
 
 
 class MarketQuotesResponse(BaseModel):

@@ -48,19 +48,19 @@ class BashTool(BaseTool):
         "required": ["command"],
     }
 
-    def __init__(self, config: dict = None):
+    def __init__(self, config: dict | None = None):
         super().__init__()
         self.config = config or {}
         self.cwd = self.config.get("cwd", os.getcwd())
         self.default_timeout = self.config.get("timeout", 30)
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        return self.invoke(args, ToolCallContext.from_legacy_tool(self))
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        return self.invoke(params, ToolCallContext.from_legacy_tool(self))
 
-    def invoke(self, args: dict[str, Any], context: ToolCallContext) -> ToolResult:
-        command = args.get("command", "").strip()
+    def invoke(self, params: dict[str, Any], context: ToolCallContext) -> ToolResult:
+        command = params.get("command", "").strip()
         try:
-            timeout = float(args.get("timeout", self.default_timeout))
+            timeout = float(params.get("timeout", self.default_timeout))
             if not math.isfinite(timeout) or timeout <= 0 or timeout > SHELL_MAX_TIMEOUT_SECONDS:
                 raise ValueError
         except (TypeError, ValueError):

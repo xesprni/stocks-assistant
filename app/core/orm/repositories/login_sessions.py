@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -481,7 +482,9 @@ class LoginSessionRepository:
                             token.revoked_at = now
             return revoke_ids
 
-    def _device_group_to_dict(self, session: Session, rows: list[LoginSession]) -> dict[str, Any]:
+    def _device_group_to_dict(
+        self, session: Session, rows: Sequence[LoginSession]
+    ) -> dict[str, Any]:
         now_dt = datetime.now(UTC).replace(microsecond=0)
         sorted_rows = sorted(rows, key=lambda row: (row.last_seen_at, row.created_at), reverse=True)
         row_payloads = [self._login_session_to_dict(session, row) for row in sorted_rows]

@@ -47,6 +47,7 @@ class SubAgentCancelledError(AgentCancelledError):
     def __init__(self, batch_result: SubAgentBatchResult):
         super().__init__("Parent run cancelled during delegation")
         self.batch_result = batch_result
+        self.metadata: dict[str, Any] = {}
 
 
 @dataclass
@@ -106,10 +107,11 @@ class SubAgentRunner:
         self.max_parallel = min(8, max(1, int(self.settings.multi_agent_max_parallel_agents or 1)))
         # Agent 正常运行会提前初始化；直接调用/测试的回退路径也必须在父实例上原子共享。
         with _RUNTIME_LOCK:
-            self.runtime = runtime or getattr(parent_agent, "delegation_runtime", None)
-            if self.runtime is None:
-                self.runtime = DelegationRuntime(self.max_parallel)
-                parent_agent.delegation_runtime = self.runtime
+            resolved_runtime = runtime or getattr(parent_agent, "delegation_runtime", None)
+            if resolved_runtime is None:
+                resolved_runtime = DelegationRuntime(self.max_parallel)
+                parent_agent.delegation_runtime = resolved_runtime
+            self.runtime: DelegationRuntime = resolved_runtime
         self._event_lock = threading.RLock()
 
     def run_batch(self, raw_tasks: Any, shared_context: str = "") -> SubAgentBatchResult:

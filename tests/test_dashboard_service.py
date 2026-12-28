@@ -254,14 +254,23 @@ class DashboardServiceTest(unittest.TestCase):
             "change_rate": "10.10%",
         }
 
+        from app.schemas.dashboard import DashboardWatchlistModule
+
         payload = to_payload(
             _strip_watchlist_quote_payload(
-                {
-                    "items": [row],
-                    "views": {"movers": [row], "gainers": [row], "losers": [row], "active": [row]},
-                    "source": "cache",
-                    "stale": True,
-                }
+                DashboardWatchlistModule.model_validate(
+                    {
+                        "items": [row],
+                        "views": {
+                            "movers": [row],
+                            "gainers": [row],
+                            "losers": [row],
+                            "active": [row],
+                        },
+                        "source": "cache",
+                        "stale": True,
+                    }
+                )
             )
         )
 

@@ -58,12 +58,12 @@ def test_runtime_limits_validate_defaults_boundaries_and_reject_invalid_values(f
     default, minimum, maximum = LIMITS[field]
     assert getattr(Settings(), field) == default
     for value in (minimum, maximum):
-        assert getattr(Settings(**{field: value}), field) == value
-        assert getattr(ConfigUpdate(**{field: value}), field) == value
+        assert getattr(Settings.model_validate({field: value}), field) == value
+        assert getattr(ConfigUpdate.model_validate({field: value}), field) == value
     for value in (minimum - 1, maximum + 1, minimum + 0.5):
         for model in (Settings, ConfigUpdate):
             with pytest.raises(ValidationError):
-                model(**{field: value})
+                model.model_validate({field: value})
 
 
 def test_temperature_reset_round_trips_without_overwriting_inherited_settings(

@@ -129,7 +129,7 @@ class AuthSecurityTest(unittest.TestCase):
         next_refresh = rotated.json()["refresh_token"]
 
         old_record = self.store.get_refresh_token(hash_refresh_token(tokens["refresh_token"]))
-        self.assertIsNotNone(old_record)
+        assert old_record is not None
         self.assertIsNotNone(old_record["revoked_at"])
 
         replay = self.client.post(
@@ -308,7 +308,10 @@ class AuthSecurityTest(unittest.TestCase):
     def test_revoke_others_preserves_all_current_device_records_and_is_idempotent(self):
         current = self.setup_admin()
         current_record = self.store.get_refresh_token(hash_refresh_token(current["refresh_token"]))
-        current_device = self.store.get_login_session(current_record["session_id"])["device_id"]
+        assert current_record is not None
+        current_session = self.store.get_login_session(current_record["session_id"])
+        assert current_session is not None
+        current_device = current_session["device_id"]
         current_second = self.login_device("admin", current_device)
         other = self.login_device("admin", "other-browser")
         other_second = self.login_device("admin", "other-browser")
@@ -341,6 +344,7 @@ class AuthSecurityTest(unittest.TestCase):
             self.assertEqual(refreshed.status_code, 200, refreshed.text)
         for tokens in (other, other_second):
             record = self.store.get_refresh_token(hash_refresh_token(tokens["refresh_token"]))
+            assert record is not None
             self.assertIsNotNone(record["revoked_at"])
         with self.store.connect() as conn:
             audits = conn.execute(
@@ -391,12 +395,16 @@ class AuthSecurityTest(unittest.TestCase):
         )
         self.assertEqual(offline_access.status_code, 401)
         expired_record = self.store.get_refresh_token(hash_refresh_token(expired["refresh_token"]))
-        self.assertIsNone(self.store.get_login_session(expired_record["session_id"])["revoked_at"])
+        assert expired_record is not None
+        expired_session = self.store.get_login_session(expired_record["session_id"])
+        assert expired_session is not None
+        self.assertIsNone(expired_session["revoked_at"])
 
     def test_concurrent_revoke_others_counts_each_session_once(self):
         current = self.setup_admin()
         self.login_device("admin", "other-browser")
         record = self.store.get_refresh_token(hash_refresh_token(current["refresh_token"]))
+        assert record is not None
         with ThreadPoolExecutor(max_workers=2) as executor:
             requests = [
                 executor.submit(
@@ -414,6 +422,7 @@ class AuthSecurityTest(unittest.TestCase):
         current = self.setup_admin()
         self.login_device("admin", "other-browser")
         user = self.store.get_user_by_id(current["user"]["id"])
+        assert user is not None
         legacy_token = create_access_token(user)
         response = self.client.post(
             "/api/v1/auth/sessions/revoke-others",
@@ -423,6 +432,7 @@ class AuthSecurityTest(unittest.TestCase):
         self.assertIn("sign in again", response.json()["detail"])
 
         current_record = self.store.get_refresh_token(hash_refresh_token(current["refresh_token"]))
+        assert current_record is not None
         with self.store.connect() as conn:
             conn.execute(
                 "UPDATE login_sessions SET device_id = '' WHERE id = ?",
@@ -442,7 +452,9 @@ class AuthSecurityTest(unittest.TestCase):
         current = self.setup_admin()
         other = self.login_device("admin", "other-browser")
         record = self.store.get_refresh_token(hash_refresh_token(current["refresh_token"]))
+        assert record is not None
         user = self.store.get_user_by_id(current["user"]["id"])
+        assert user is not None
         with patch("app.core.security.ACCESS_TOKEN_MINUTES", -1):
             expired_token = create_access_token(user, session_id=record["session_id"])
         for token in ("invalid-token", expired_token):
@@ -595,7 +607,7 @@ class AuthSecurityTest(unittest.TestCase):
     def test_refresh_requires_relogin_after_absolute_session_expiry(self):
         tokens = self.setup_admin()
         record = self.store.get_refresh_token(hash_refresh_token(tokens["refresh_token"]))
-        self.assertIsNotNone(record)
+        assert record is not None
         expired_at = (datetime.now(UTC) - timedelta(seconds=1)).replace(microsecond=0).isoformat()
         with self.store.connect() as conn:
             conn.execute(

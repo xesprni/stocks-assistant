@@ -1,7 +1,6 @@
 """手动重连只启动一次新连接，并保留其他用户及在途调用的连接。"""
 
 from contextlib import ExitStack
-from types import SimpleNamespace
 
 import pytest
 
@@ -53,7 +52,16 @@ def test_reconnect_starts_each_new_manager_once_and_preserves_active_leases(
     monkeypatch.setattr(mcp_tool, "MCPManager", FakeManager)
     monkeypatch.setattr(deps, "get_effective_settings", lambda user_id: settings)
     monkeypatch.setattr(mcp_api, "get_effective_settings", lambda user_id: settings)
-    user = SimpleNamespace(id="reconnecting-user")
+    from app.core.security import CurrentUser
+
+    user = CurrentUser(
+        id="reconnecting-user",
+        username="reconnecting-user",
+        display_name="Reconnecting User",
+        roles=(),
+        permissions=frozenset(),
+        is_active=True,
+    )
     unrelated = deps.get_mcp_manager_for_user("other-user")
     old = None
 

@@ -46,8 +46,11 @@ class FakeConnectMCPManager(MCPManager):
             self._states[server_name] = "connected"
 
 
-class McpErrorManager:
-    def call_tool_sync(self, server_name: str, tool_name: str, params: dict):
+class McpErrorManager(MCPManager):
+    def __init__(self):
+        super().__init__({})
+
+    def call_tool_sync(self, server_name: str, tool_name: str, params: dict, *, cancel_event=None):
         raise McpError(
             ErrorData(
                 code=1,
@@ -60,7 +63,7 @@ class McpErrorManager:
         )
 
     def _format_tool_error(self, exc: BaseException) -> str:
-        return MCPManager({})._format_tool_error(exc)
+        return super()._format_tool_error(exc)
 
 
 class FailingMCPTool(BaseTool):

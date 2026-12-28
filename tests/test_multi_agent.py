@@ -2,6 +2,7 @@ import tempfile
 import time
 import unittest
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from app.core.agent.agent import Agent
@@ -24,9 +25,9 @@ class NamedTool(BaseTool):
         return ToolResult.success(f"{self.name} ok")
 
 
-class FakeParentAgent:
+class FakeParentAgent(Agent):
     def __init__(self, tools=None, depth=0, settings=None):
-        self.model = object()
+        self.model: Any = object()
         self.tools = tools or [
             NamedTool("web_fetch"),
             NamedTool("bash"),
@@ -40,6 +41,13 @@ class FakeParentAgent:
         self.enable_skills = True
         self.multi_agent_depth = depth
         self.settings = settings
+        self.user_id: str | None = None
+        self.active_skill_filter: set[str] | None = None
+        self.delegation_runtime: Any = None
+        self._borrow_fn: Any = None
+
+    def borrow_runtime_resources(self):
+        return self._borrow_fn() if self._borrow_fn is not None else None
 
 
 class FakeAgent:
@@ -47,15 +55,9 @@ class FakeAgent:
         self.tools = kwargs.get("tools") or []
         self.multi_agent_depth = kwargs.get("multi_agent_depth", 0)
 
-    def run_stream(
-        self,
-        user_message: str,
-        on_event=None,
-        clear_history=False,
-        skill_filter=None,
-        cancel_event=None,
-        thinking_enabled=False,
-    ):
+    def run_stream(self, **kwargs: Any):
+        user_message = str(kwargs.get("user_message", ""))
+        on_event = kwargs.get("on_event")
         if "slow" in user_message:
             time.sleep(0.02)
         if on_event:
@@ -117,7 +119,7 @@ def fake_settings(**overrides):
 
 class DelegateAgentToolTest(unittest.TestCase):
     def run_tool(self, params, settings=None, parent=None):
-        tool = DelegateAgentTool()
+        tool: Any = DelegateAgentTool()
         tool.context = parent or FakeParentAgent()
         events = []
         tool.event_emitter = lambda event_type, data: events.append(
@@ -279,7 +281,7 @@ class DelegateAgentToolTest(unittest.TestCase):
     def test_clone_tool_preserves_injected_market_dependencies(self):
         service = object()
         settings = SimpleNamespace(longbridge_app_key="demo")
-        tool = GetLongbridgeRealtimeQuotesTool(
+        tool: Any = GetLongbridgeRealtimeQuotesTool(
             market_service=service, user_id="user-1", settings=settings
         )
         tool.model = object()
@@ -290,6 +292,7 @@ class DelegateAgentToolTest(unittest.TestCase):
         cloned = SubAgentRunner._clone_tool(tool)
 
         self.assertIsInstance(cloned, GetLongbridgeRealtimeQuotesTool)
+        assert isinstance(cloned, GetLongbridgeRealtimeQuotesTool)
         self.assertIs(cloned.market_service, service)
         self.assertEqual(cloned.user_id, "user-1")
         self.assertIs(cloned.settings, settings)

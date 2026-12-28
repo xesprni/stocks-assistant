@@ -57,6 +57,7 @@ def test_chat_and_scheduler_use_fresh_shared_factory(monkeypatch, tmp_path):
     assert len(agents) == 2 and agents[0] is not agents[1]
     assert chat_agent.settings is settings
     assert chat_agent.workspace_dir == str(tmp_path / "users" / "alice")
+    assert chat_agent.model is not None
     assert chat_agent.model.call is provider.call
     agents[1].run_stream.assert_called_once_with(
         user_message="scheduled prompt", clear_history=True
@@ -105,6 +106,7 @@ def test_factory_tools_share_explicit_or_loaded_settings(monkeypatch, tmp_path, 
     )
     agent = factory.create_agent(user_id, settings=snapshot if explicit else None)
     assert agent.settings is snapshot
+    assert isinstance(agent.tools[0], SnapshotTool)
     assert agent.tools[0].settings is snapshot
     provider_factory.assert_called_once_with(snapshot)
     assert load_snapshot.call_count == (0 if explicit else 1)

@@ -42,8 +42,12 @@ def test_revoke_devices_rolls_back_sessions_and_tokens_when_audit_fails(tmp_path
     finally:
         event.remove(store.session_factory, "before_flush", reject_audit)
 
-    assert store.get_login_session(other["id"])["revoked_at"] is None
-    assert store.get_refresh_token("refresh-hash")["revoked_at"] is None
+    other_session = store.get_login_session(other["id"])
+    assert other_session is not None
+    assert other_session["revoked_at"] is None
+    refresh_token = store.get_refresh_token("refresh-hash")
+    assert refresh_token is not None
+    assert refresh_token["revoked_at"] is None
 
 
 def test_legacy_config_migrates_once_and_stays_encrypted(tmp_path):

@@ -352,6 +352,8 @@ class MemoryFlushManager:
             stream=False,
             system=SUMMARIZE_SYSTEM_PROMPT,
         )
+        if self.llm_provider is None:
+            raise RuntimeError("LLM provider is not configured")
         response = self.llm_provider.call(request)
         return _extract_response_text(response)
 
@@ -398,6 +400,7 @@ def _extract_response_text(response) -> str:
         choices = response.get("choices", [])
         if choices:
             return choices[0].get("message", {}).get("content", "")
+        return ""
     if hasattr(response, "choices") and response.choices:
         return response.choices[0].message.content or ""
     return ""

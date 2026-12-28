@@ -165,6 +165,8 @@ def test_api_resume_recreates_agent_and_reads_persisted_user_file(
         assert Path(agent.workspace_dir).resolve() == expected_workspace
         assert len(model.requests) == 2
         for request in model.requests:
+            assert request.system is not None
+            assert request.tools is not None
             context = workspace_context(request.system)
             assert json.dumps(str(expected_workspace), ensure_ascii=False) in context
             assert "read_file" in context and "bash" in context

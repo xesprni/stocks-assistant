@@ -174,7 +174,7 @@ class AgentStreamExecutor:
             for tool in self.tools.values()
         ]
 
-    def _emit_event(self, event_type: str, data: dict = None):
+    def _emit_event(self, event_type: str, data: dict[str, Any] | None = None) -> None:
         """发射事件到回调函数（用于 SSE 流式输出）"""
         if self.on_event:
             try:
@@ -957,6 +957,7 @@ class AgentStreamExecutor:
             choices = response.get("choices", [])
             if choices:
                 return choices[0].get("message", {}).get("content", "")
+            return ""
         if hasattr(response, "choices") and response.choices:
             return response.choices[0].message.content or ""
         return ""

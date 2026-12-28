@@ -240,6 +240,7 @@ class MarketServiceConfigTest(unittest.TestCase):
             ),
         )
         self.assertEqual(chart.trading_date, day)
+        assert chart.session is not None
         self.assertEqual(chart.session.time_zone, zone.key)
         self.assertEqual(chart.prev_close, "98")
         self.assertEqual([b.price for b in chart.bars], ["101", "105"])
@@ -270,6 +271,7 @@ class MarketServiceConfigTest(unittest.TestCase):
             ]
             ctx.history_candlesticks_by_offset.side_effect = RuntimeError("no daily history")
             chart = service.get_historical_intraday("0700.hk", opening.date())
+            assert chart.session is not None
             self.assertEqual(chart.session.time_zone, zone.key)
             self.assertEqual([bar.price for bar in chart.bars], ["10"])
             self.assertIsNone(chart.prev_close)
@@ -295,6 +297,7 @@ class MarketServiceConfigTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             chart = FakeMarketService(tmp, ctx).get_historical_intraday("600519.SH", morning.date())
 
+        assert chart.session is not None
         self.assertEqual(chart.session.time_zone, zone.key)
         self.assertEqual([bar.avg_price for bar in chart.bars], ["10", "10.5", "11"])
         self.assertEqual(
@@ -362,6 +365,7 @@ class MarketServiceConfigTest(unittest.TestCase):
             )
             self.assertEqual(chart.bars[1].avg_price, "103")
             self.assertEqual(chart.bars[-1].avg_price, "106")
+            assert chart.session is not None
             self.assertEqual(
                 [p.opens_at for p in chart.session.periods],
                 [int(t.timestamp()) for t in (friday, post_open.timestamp, sunday_night)],
@@ -531,6 +535,7 @@ class MarketServiceConfigTest(unittest.TestCase):
         ):
             service = FakeMarketService(tmp, ctx)
             q = service._fetch_quotes(["AAPL.US"])[0]
+            assert q.active_session is not None
             self.assertEqual(q.active_session.trade_session, "post")
             self.assertEqual(
                 q.active_session.closes_at,
@@ -593,13 +598,17 @@ class MarketServiceConfigTest(unittest.TestCase):
                 [bar.trade_session for bar in chart.bars],
                 ["overnight", "overnight", "pre", "intraday", "post"],
             )
+            assert chart.session is not None
             self.assertEqual(chart.session.periods[0].opens_at, int(evening.timestamp()))
             self.assertEqual(
                 chart.session.periods[0].closes_at,
                 int(midnight.replace(hour=3, minute=50).timestamp()),
             )
+            assert chart.quote is not None
             self.assertEqual(chart.quote.change_rate, "4.00%")
+            assert chart.quote.post_market_quote is not None
             self.assertEqual(chart.quote.post_market_quote.change_rate, "0.96%")
+            assert chart.quote.overnight_quote is not None
             self.assertIsNone(chart.quote.overnight_quote.change_rate)
             self.assertIsNone(chart.quote.pre_market_quote)
             self.assertEqual(ctx.intraday.call_count, 1)
@@ -690,6 +699,7 @@ class MarketServiceConfigTest(unittest.TestCase):
             clock.now.return_value = opening
             first = service.get_intraday("SKHY.US", include_session=True)
             self.assertEqual(first.prev_close, "119.500")
+            assert first.session is not None
             self.assertEqual(first.session.time_zone, zone.key)
             self.assertEqual(
                 [(p.opens_at, p.closes_at) for p in first.session.periods],
@@ -710,10 +720,12 @@ class MarketServiceConfigTest(unittest.TestCase):
                 since=int((opening - timedelta(days=1)).timestamp()),
                 include_session=True,
             )
+            assert rollover.session is not None
             self.assertEqual(rollover.session.periods, [])
             self.assertEqual(rollover.bars, first.bars)
             clock.now.return_value = opening + timedelta(days=1)
             stale = service.get_intraday("SKHY.US", include_session=True)
+            assert stale.session is not None
             self.assertEqual(stale.session.periods, [])
             self.assertEqual(ctx.trading_session.call_count, 2)
 
@@ -983,6 +995,7 @@ class MarketServiceConfigTest(unittest.TestCase):
                 )
             )
 
+        assert quote_context.candlestick_args is not None
         self.assertEqual(quote_context.candlestick_args[0], "HSI.HK")
         self.assertEqual(quote_context.candlestick_args[1], "Period.Min_5")
         self.assertEqual(quote_context.candlestick_args[2], 1000)
@@ -1006,6 +1019,7 @@ class MarketServiceConfigTest(unittest.TestCase):
                 )
             )
 
+        assert quote_context.candlestick_args is not None
         self.assertEqual(quote_context.candlestick_args[0], "HSI.HK")
         self.assertEqual(payload["symbol"], "HSI.HK")
         self.assertEqual(payload["requested_indicators"], ["MA", "MACD"])
@@ -1030,14 +1044,17 @@ class MarketServiceConfigTest(unittest.TestCase):
             )
             capital_flow = to_payload(service.get_capital_flow(".HSI.HK"))
 
+        assert quote_context.history_args is not None
         self.assertEqual(quote_context.history_args[3], date(2026, 1, 1))
         self.assertEqual(history["bars"][0]["close"], "10")
         self.assertEqual(quote_context.trades_args, ("HSI.HK", 500))
         self.assertEqual(trades["trades"][0]["direction"], "Up")
         self.assertEqual(depth["bids"][0]["price"], "10.9")
+        assert quote_context.trading_days_args is not None
         self.assertEqual(quote_context.trading_days_args[0], "Market.US")
         self.assertEqual(days["trading_days"], ["2026-01-02"])
         self.assertEqual(status["market_time"][0]["market"], "US")
+        assert quote_context.calc_indexes_args is not None
         self.assertEqual(
             quote_context.calc_indexes_args[1], ["CalcIndex.LastDone", "CalcIndex.PeTtmRatio"]
         )

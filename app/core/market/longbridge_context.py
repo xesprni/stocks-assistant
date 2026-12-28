@@ -89,11 +89,13 @@ def longbridge_config(settings: Any = None, *, localize: bool = True):
             **(dotenv_values(dotenv_path) if dotenv_path else {}),
             **os.environ,
         }
-        credentials = [
+        app_key, app_secret, access_token = (
             environment.get(f"LONGBRIDGE_{key}", environment.get(f"LONGPORT_{key}"))
             for key in ("APP_KEY", "APP_SECRET", "ACCESS_TOKEN")
-        ]
-        return Config.from_apikey(*credentials, **options)
+        )
+        if not app_key or not app_secret or not access_token:
+            raise ValueError("Missing Longbridge API key environment variables")
+        return Config.from_apikey(app_key, app_secret, access_token, **options)
     except Exception as exc:
         raise LongbridgeUnavailableError(
             "Longbridge credentials are not configured. Set LONGBRIDGE_APP_KEY, "

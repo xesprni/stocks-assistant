@@ -4,6 +4,7 @@ import copy
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import pytest
 
@@ -86,7 +87,8 @@ class ScriptedModel:
         if index >= len(self.steps):
             raise AssertionError("The executor made an unexpected extra model call")
         step = self.steps[index]
-        yield from step() if callable(step) else step
+        chunks: Any = step() if callable(step) else step
+        yield from chunks
 
 
 class RecordingTool(BaseTool):

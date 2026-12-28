@@ -22,8 +22,8 @@ class ToolStage(Enum):
 
 
 class ToolResult:
-    def __init__(self, status: str = None, result: Any = None, ext_data: Any = None):
-        self.status = status
+    def __init__(self, status: str | None = None, result: Any = None, ext_data: Any = None):
+        self.status: str = status or ""
         self.result = result
         self.ext_data = ext_data
 
@@ -43,6 +43,7 @@ class BaseTool:
     name: str = "base_tool"
     description: str = "Base tool"
     params: dict = {}
+    config: dict[str, Any] = {}
     model: Any | None = None
     read_only = False
 

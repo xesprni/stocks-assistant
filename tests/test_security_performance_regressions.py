@@ -261,10 +261,12 @@ def test_public_requests_pin_each_destination_and_stream_with_a_limit(monkeypatc
 
 def test_session_pages_have_constant_select_count_and_stable_cursors(tmp_path):
     sessions = ChatSessionStore(str(tmp_path))
+    last_chat = None
     for index in range(5):
-        chat = sessions.create_session("owner", str(index))
+        last_chat = sessions.create_session("owner", str(index))
         for content in ("one", "two", "three"):
-            sessions.append_message(chat.id, "user", content)
+            sessions.append_message(last_chat.id, "user", content)
+    assert last_chat is not None
     selects = []
 
     @event.listens_for(sessions.repository.engine, "before_cursor_execute")
@@ -275,8 +277,8 @@ def test_session_pages_have_constant_select_count_and_stable_cursors(tmp_path):
     summaries = sessions.list_sessions("owner")
     assert len(selects) == 1 and len(summaries) == 5
     assert all(item.message_count == 3 and item.last_message == "three" for item in summaries)
-    last = sessions.get_detail(chat.id, limit=2)
-    first = sessions.get_detail(chat.id, limit=2, before_seq=last.next_before_seq)
+    last = sessions.get_detail(last_chat.id, limit=2)
+    first = sessions.get_detail(last_chat.id, limit=2, before_seq=last.next_before_seq)
     assert first.next_before_seq is None
     assert [item.content for item in first.messages + last.messages] == ["one", "two", "three"]
 

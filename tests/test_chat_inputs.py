@@ -4,6 +4,7 @@ import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -49,6 +50,7 @@ def inputs(monkeypatch, tmp_path):
 
         def __init__(self):
             self.messages = []
+            self.input_channel: Any = None
 
         def run_stream(self, *, user_message, cancel_event, on_event, **kwargs):
             calls.append({"message": user_message, "history": list(self.messages), **kwargs})
@@ -395,11 +397,13 @@ def test_long_run_finalizes_all_inputs_and_retains_visible_pending(tmp_path):
                 ),
                 MagicMock(),
             )
+            assert run.input_channel is not None
             run.input_channel.drain()
         visible = store.repository.list_inputs(sid)
         assert len(visible) == 100 and visible[0]["id"] == pending.id
         service.finish_run(run, success=True)
         assert store.repository.unfinished_run_inputs(sid, run.id) == []
+        assert run.input_channel is not None
         assert len(run.input_channel.applied) == 105
     finally:
         run.close()

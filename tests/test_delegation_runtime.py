@@ -11,13 +11,15 @@ import pytest
 from app.core.agent.agent import Agent
 from app.core.agent.delegation_runtime import DelegationRuntime, LinkedCancellation
 from app.core.agent.executor import AgentCancelledError
+from app.core.agent.models import LLMModel
 from app.core.skills.manager import SkillManager
 from app.core.tools.base_tool import BaseTool, ToolResult
 from app.core.tools.read_skill import ReadSkillTool
 
 
-class ScriptedModel:
+class ScriptedModel(LLMModel):
     def __init__(self, calls):
+        super().__init__(model="scripted")
         self.calls = calls
         self.requests = []
 
@@ -107,11 +109,16 @@ def test_agent_run_shares_runtime_with_parallel_tools_and_restores_context(cance
         read_only = True
 
         def execute(self, params):
-            observations.append(self.delegation_runtime)
-            assert self.context.delegation_runtime is self.delegation_runtime
-            assert self.cancel_event is self.context.active_cancel_event is token
-            assert self.thinking_enabled is self.context.active_thinking_enabled is True
-            assert self.context.active_skill_filter == set()
+            runtime = getattr(self, "delegation_runtime", None)
+            parent_ctx = getattr(self, "context", None)
+            cancel = getattr(self, "cancel_event", None)
+            thinking = getattr(self, "thinking_enabled", None)
+            observations.append(runtime)
+            assert parent_ctx is not None
+            assert parent_ctx.delegation_runtime is runtime
+            assert cancel is parent_ctx.active_cancel_event is token
+            assert thinking is parent_ctx.active_thinking_enabled is True
+            assert parent_ctx.active_skill_filter == set()
             started.wait(timeout=2)
             if cancelled:
                 raise AgentCancelledError("stopped inside tool")
@@ -156,7 +163,9 @@ def test_cancellation_inside_tool_never_finishes_parent_successfully(mode):
         def execute(self, params):
             if mode == "raise":
                 raise AgentCancelledError("cancelled")
-            self.cancel_event.set()
+            cancel = getattr(self, "cancel_event", None)
+            assert cancel is not None
+            cancel.set()
             if mode == "return_error":
                 raise RuntimeError("upstream interrupted")
             return ToolResult.success("late result")

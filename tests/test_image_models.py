@@ -169,6 +169,7 @@ def test_chat_routes_single_image_operation_to_configured_model(
     # 保留真实 Provider 和工具执行循环，仅在 HTTP 边界记录对话与图像请求的目的地。
     monkeypatch.setattr(deps.create_llm_provider(settings), "client", serve(respond))
     agent = create_agent("alice", settings)
+    assert agent.workspace_dir is not None
     (Path(agent.workspace_dir) / "input.png").write_bytes(png)
     message = "Transcribe input.png" if tool_name == "ocr_image" else "Create a cover"
     assert agent.run_stream(message) == "done"

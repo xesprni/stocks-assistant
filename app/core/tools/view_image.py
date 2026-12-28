@@ -37,8 +37,8 @@ class ViewImageTool(BaseTool):
         super().__init__()
         self.workspace_dir = Path(workspace_dir).expanduser().resolve()
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        path = args.get("path")
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        path = params.get("path")
         if not isinstance(path, str) or not path.strip():
             return ToolResult.fail("path must be a non-empty string")
         try:

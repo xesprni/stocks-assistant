@@ -23,7 +23,7 @@ from app.core.rendering.layout import LAYOUT_AUDIT_JS
 from app.schemas.rendering import RenderChecks, RenderWorkerResult
 
 
-def render(job_path: Path) -> dict[str, Any]:
+def render(job_path: Path) -> RenderWorkerResult:
     from PIL import Image
     from playwright.sync_api import Route, sync_playwright
 

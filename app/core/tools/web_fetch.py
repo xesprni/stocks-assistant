@@ -34,12 +34,12 @@ class WebFetchTool(BaseTool):
         "required": ["url"],
     }
 
-    def __init__(self, config: dict = None):
+    def __init__(self, config: dict | None = None):
         super().__init__()
         self.config = config or {}
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        url = args.get("url", "").strip()
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        url = params.get("url", "").strip()
         if not url:
             return ToolResult.fail("Error: url is required")
         parsed = urlparse(url)

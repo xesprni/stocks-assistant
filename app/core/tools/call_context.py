@@ -15,6 +15,10 @@ class CancellationSignal(Protocol):
 class AgentCancelledError(RuntimeError):
     """工具和 Agent 共用的停止信号，不作为普通失败重试。"""
 
+    def __init__(self, *args: Any, metadata: dict[str, Any] | None = None) -> None:
+        super().__init__(*args)
+        self.metadata: dict[str, Any] = dict(metadata) if metadata else {}
+
 
 @dataclass(frozen=True)
 class ToolCallContext:

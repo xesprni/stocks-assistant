@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -606,7 +607,7 @@ class QuantService:
         )
 
     @staticmethod
-    def _sharpe_ratio(equity_curve: list[tuple[int, float]]) -> float | None:
+    def _sharpe_ratio(equity_curve: Sequence[tuple[int, float]]) -> float | None:
         returns = [
             current / previous - 1.0
             for (_, previous), (_, current) in zip(equity_curve, equity_curve[1:], strict=False)

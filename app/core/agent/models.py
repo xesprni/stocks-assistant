@@ -4,6 +4,8 @@ LLMRequest 封装了发送给大语言模型的请求参数，
 LLMModel 定义了模型调用接口（call / call_stream）。
 """
 
+from typing import Any
+
 
 class LLMRequest:
     """LLM 请求参数
@@ -13,7 +15,7 @@ class LLMRequest:
 
     def __init__(
         self,
-        messages: list[dict[str, str]] = None,
+        messages: list[dict[str, Any]] | None = None,
         model: str | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
@@ -39,7 +41,7 @@ class LLMModel:
     子类需实现 call()（同步调用）和 call_stream()（流式调用）。
     """
 
-    def __init__(self, model: str = None, **kwargs):
+    def __init__(self, model: str | None = None, **kwargs):
         self.model = model  # 模型标识符
         self.config = kwargs  # 额外配置
 

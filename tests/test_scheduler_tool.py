@@ -47,7 +47,7 @@ class SchedulerToolTest(unittest.TestCase):
         manager.load_builtin_tools(memory_manager=None, user_id=self.user["id"])
 
         tool = manager.get_tool("scheduler")
-        self.assertIsNotNone(tool)
+        assert tool is not None
         result = tool.execute_tool({"action": "list"})
 
         self.assertEqual(result.status, "success")

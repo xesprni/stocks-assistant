@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Awaitable, Mapping
+from typing import TYPE_CHECKING, Any
+
+from pydantic import AnyUrl
 
 from app.core.tools.mcp.config import (
     LEGACY_SSE_TRANSPORT,
@@ -14,11 +18,39 @@ from app.core.tools.mcp.config import (
     normalize_transport,
 )
 
+if TYPE_CHECKING:
+    from app.core.tools.mcp.token_store import MCPTokenStore
+
 logger = logging.getLogger("stocks-assistant.mcp")
 
 
 class MCPOAuthMixin:
     """OAuth token restore, login, and HTTP auth helpers for MCPManager."""
+
+    if TYPE_CHECKING:
+        server_configs: dict[str, dict[str, Any]]
+        _token_store: MCPTokenStore | None
+        _errors: dict[str, str]
+        _states: dict[str, str]
+        _oauth_tokens: dict[str, tuple[str, float]]
+        _oauth_login_tokens: dict[str, Any]
+        _oauth_client_infos: dict[str, Any]
+        _oauth_authorization_urls: dict[str, str]
+        _oauth_authorization_ready: dict[str, asyncio.Future[Any]]
+        _oauth_callback_futures: dict[str, asyncio.Future[Any]]
+        _lock: threading.RLock
+
+        def _stop_server(self, server_name: str) -> Awaitable[None]: ...
+
+        def _connect_server(
+            self,
+            server_name: str,
+            config: dict[str, Any],
+            wait: bool = False,
+            timeout: float | None = None,
+        ) -> Awaitable[None]: ...
+
+        def _format_connect_error(self, exc: Exception) -> str: ...
 
     def _restore_tokens(self) -> None:
         """从持久化存储恢复 OAuth 令牌到内存缓存。"""
@@ -192,24 +224,26 @@ class MCPOAuthMixin:
         from mcp.client.auth import OAuthClientProvider, TokenStorage
         from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
 
+        manager = self
+
         class PersistentTokenStorage(TokenStorage):
-            async def get_tokens(storage_self) -> OAuthToken | None:
-                return self._oauth_login_tokens.get(server_name)
+            async def get_tokens(self) -> OAuthToken | None:
+                return manager._oauth_login_tokens.get(server_name)
 
-            async def set_tokens(storage_self, tokens: OAuthToken) -> None:
-                self._oauth_login_tokens[server_name] = tokens
-                if self._token_store:
-                    self._token_store.set_tokens(server_name, tokens.model_dump(exclude_none=True))
+            async def set_tokens(self, tokens: OAuthToken) -> None:
+                manager._oauth_login_tokens[server_name] = tokens
+                if manager._token_store:
+                    manager._token_store.set_tokens(
+                        server_name, tokens.model_dump(exclude_none=True)
+                    )
 
-            async def get_client_info(storage_self) -> OAuthClientInformationFull | None:
-                return self._oauth_client_infos.get(server_name)
+            async def get_client_info(self) -> OAuthClientInformationFull | None:
+                return manager._oauth_client_infos.get(server_name)
 
-            async def set_client_info(
-                storage_self, client_info: OAuthClientInformationFull
-            ) -> None:
-                self._oauth_client_infos[server_name] = client_info
-                if self._token_store:
-                    self._token_store.set_client_info(
+            async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
+                manager._oauth_client_infos[server_name] = client_info
+                if manager._token_store:
+                    manager._token_store.set_client_info(
                         server_name, client_info.model_dump(exclude_none=True)
                     )
 
@@ -248,7 +282,7 @@ class MCPOAuthMixin:
             return await asyncio.wait_for(future, timeout=timeout)
 
         metadata = OAuthClientMetadata(
-            redirect_uris=[redirect_uri],
+            redirect_uris=[AnyUrl(redirect_uri)],
             client_name=str(
                 auth.get("client_name") or config.get("client_name") or "Stocks Assistant"
             ),
@@ -323,7 +357,7 @@ class MCPOAuthMixin:
                 token_url,
                 data=data,
                 headers={"Accept": "application/json"},
-                auth=request_auth,
+                auth=request_auth if request_auth is not None else httpx.USE_CLIENT_DEFAULT,
             )
         if response.status_code >= 400:
             raise RuntimeError(

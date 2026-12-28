@@ -82,9 +82,8 @@ class MCPTokenStore:
         sanitized = self._sanitize(data)
         for server_name, entry in sanitized.items():
             if isinstance(entry, dict):
-                get_app_store().set_mcp_oauth_entry(
-                    self._destinations.get(server_name, server_name), entry, user_id=self._user_id
-                )
+                destination = self._destinations.get(server_name) or server_name
+                get_app_store().set_mcp_oauth_entry(destination, entry, user_id=self._user_id)
         self._cache = sanitized
 
     def _entry(self, server_name: str) -> dict[str, Any]:

@@ -36,15 +36,15 @@ class WebSearchTool(BaseTool):
         "required": ["query"],
     }
 
-    def __init__(self, config: dict = None):
+    def __init__(self, config: dict | None = None):
         super().__init__()
         self.config = config or {}
 
-    def execute(self, args: dict[str, Any]) -> ToolResult:
-        query = args.get("query", "").strip()
+    def execute(self, params: dict[str, Any]) -> ToolResult:
+        query = params.get("query", "").strip()
         if not query:
             return ToolResult.fail("Error: query is required")
-        count = min(max(args.get("count", 10), 1), 50)
+        count = min(max(params.get("count", 10), 1), 50)
         # SQLite 中的用户有效配置优先；环境变量仅保留给旧部署做兼容回退。
         api_url = str(
             self.config.get("api_url")

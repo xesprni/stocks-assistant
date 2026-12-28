@@ -4,12 +4,14 @@ import json
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
+from typing import Any
 
 import pytest
 from test_multi_agent import FakeAgent, FakeParentAgent, NamedTool, fake_settings
 
 from app.core.agent import subagent
 from app.core.agent.delegation_runtime import AgentCancelledError, DelegationRuntime
+from app.core.agent.models import LLMModel
 from app.core.agent.subagent import SubAgentCancelledError, SubAgentRunner, SubAgentValidationError
 from app.core.tools.delegate_agent import DelegateAgentTool
 
@@ -190,7 +192,7 @@ def test_failed_dependency_skips_review_while_another_prerequisite_is_running(mo
         ]
     )
     review, slow, failed = result.results
-    assert review.status == "skipped" and "failed" in review.error
+    assert review.status == "skipped" and review.error is not None and "failed" in review.error
     assert slow.final_response == "independent result" and failed.status == "error"
 
 
@@ -202,7 +204,7 @@ def test_cleanup_failure_preserves_findings_and_releases_worker_slot(monkeypatch
             raise RuntimeError("cleanup failed")
 
     leases = iter([BrokenLease(), None])
-    outer.borrow_runtime_resources = lambda: next(leases)
+    outer._borrow_fn = lambda: next(leases)
     result = SubAgentRunner(outer).run_batch([task("first"), task("second")])
     first, second = result.results
     assert first.status == "error" and first.final_response == "done:first"
@@ -367,7 +369,7 @@ def test_tool_reports_all_failed_batch_as_error_and_preserves_source_metadata(mo
             raise RuntimeError("analysis failed after fetching data")
 
     monkeypatch.setattr(subagent, "Agent", Child)
-    tool = DelegateAgentTool()
+    tool: Any = DelegateAgentTool()
     tool.context = parent()
     result = tool.execute({"tasks": [task("facts")]})
     assert result.status == "error"
@@ -385,13 +387,13 @@ def test_cloning_does_not_run_constructor_and_clears_new_runtime_fields():
             self.__class__.constructed += 1
             self.config = {"headers": {"test": "value"}}
 
-    original = Tool()
+    original: Any = Tool()
     original.cancel_event = threading.Event()
     original.delegation_runtime = DelegationRuntime(1)
     cloned = SubAgentRunner._clone_tool(original)
     assert Tool.constructed == 1
-    assert cloned.cancel_event is None
-    assert cloned.delegation_runtime is None
+    assert getattr(cloned, "cancel_event", None) is None
+    assert getattr(cloned, "delegation_runtime", None) is None
     cloned.config["headers"]["test"] = "changed"
     assert original.config["headers"]["test"] == "value"
 
@@ -436,7 +438,7 @@ def test_real_parent_receives_source_and_image_paths_even_if_child_later_stops(
                 raise RuntimeError("Analysis failed after rendering")
             return "Findings with a chart"
 
-    class Model:
+    class Model(LLMModel):
         def call_stream(self, request):
             if not observed:
                 observed.append(None)

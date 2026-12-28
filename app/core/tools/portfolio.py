@@ -26,6 +26,7 @@ from app.schemas.portfolio import (
     PortfolioItemCreate,
     PortfolioItemUpdate,
     PortfolioListResponse,
+    PortfolioMarket,
     PortfolioPositionFields,
     PortfolioSearchResult,
     PortfolioSettings,
@@ -181,7 +182,9 @@ class PortfolioTool(BaseTool):
             return None
 
     def _list(self, service: Any, params: dict[str, Any]) -> PortfolioToolList:
-        market = self._market(params.get("market") or "US", allow_all=True)
+        market = self._market(params.get("market") or "US", required=True, allow_all=True)
+        if market is None:
+            raise ValueError("market is required")
         markets = ["US", "A", "H"] if market == "ALL" else [market]
         results = [
             self._sanitize_portfolio_list(
@@ -201,7 +204,7 @@ class PortfolioTool(BaseTool):
         query = str(params.get("query") or params.get("q") or params.get("symbol") or "").strip()
         if not query:
             raise ValueError("query is required for search")
-        market = self._market(params.get("market") or "US")
+        market = self._require_market(params.get("market") or "US")
         limit = self._bounded_int(
             params.get("limit"),
             default=DEFAULT_SYMBOL_SEARCH_LIMIT,
@@ -262,7 +265,7 @@ class PortfolioTool(BaseTool):
             "shares_delta",
             required=True,
         )
-        if delta == 0:
+        if delta is None or delta == 0:
             raise ValueError("shares_delta must not be zero")
 
         current = self._try_find_item(service, params)
@@ -301,7 +304,7 @@ class PortfolioTool(BaseTool):
         )
 
     def _set_total_capital(self, service: Any, params: dict[str, Any]) -> PortfolioSettingsResult:
-        market = self._market(params.get("market") or "US")
+        market = self._require_market(params.get("market") or "US")
         amount = (
             params.get("total_capital")
             if params.get("total_capital") is not None
@@ -347,7 +350,7 @@ class PortfolioTool(BaseTool):
         )
 
     def _create_payload(self, params: dict[str, Any]) -> PortfolioItemCreate:
-        market = self._market(params.get("market"), required=True)
+        market = self._require_market(params.get("market"))
         symbol = str(params.get("symbol") or "").strip().upper()
         if not symbol:
             raise ValueError("symbol is required")
@@ -441,6 +444,17 @@ class PortfolioTool(BaseTool):
         action = str(value or "").strip().lower().replace("-", "_")
         aliases = PORTFOLIO_ACTION_ALIASES
         return aliases.get(action, action)
+
+    @classmethod
+    def _require_market(cls, value: Any) -> PortfolioMarket:
+        market = cls._market(value, required=True)
+        if market == "US":
+            return "US"
+        if market == "A":
+            return "A"
+        if market == "H":
+            return "H"
+        raise ValueError("market must be one of: US, A, H")
 
     @staticmethod
     def _market(value: Any, required: bool = False, allow_all: bool = False) -> str | None:

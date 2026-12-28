@@ -9,12 +9,12 @@ from unittest import mock
 import httpx
 
 from app.core.memory.config import MemoryConfig
-from app.core.memory.embedding import OpenAIEmbeddingProvider
+from app.core.memory.embedding import EmbeddingProvider, OpenAIEmbeddingProvider
 from app.core.memory.manager import MemoryManager
 from app.core.serialization import to_payload
 
 
-class FlakyEmbeddingProvider:
+class FlakyEmbeddingProvider(EmbeddingProvider):
     fail = False
 
     @property

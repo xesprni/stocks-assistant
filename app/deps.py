@@ -7,10 +7,10 @@
 import hashlib
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from functools import lru_cache
+from functools import lru_cache, update_wrapper
 from pathlib import Path
 from threading import Event, Lock, RLock
 from typing import Any
@@ -22,6 +22,18 @@ from app.constants.configuration import (
 )
 from app.core.configuration.resources import ManagedResource
 from app.schemas.scheduler import ScheduledAgentOutput
+
+
+class _CachedProvider[**P, R]:
+    """带显式 cache_clear 方法的依赖工厂包装器，避免动态给函数对象挂属性。"""
+
+    def __init__(self, func: Callable[P, R], cache_clear: Callable[..., None]) -> None:
+        self._func = func
+        self.cache_clear = cache_clear
+        update_wrapper(self, func)
+
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> R:
+        return self._func(*args, **kwargs)
 
 
 def _resource_signature(settings: Settings, fields: tuple[str, ...]) -> str:
@@ -126,7 +138,7 @@ def _own_memory_manager(manager, settings: Settings):
     return manager
 
 
-def get_memory_manager_for_user(user_id: str | None):
+def _get_memory_manager_for_user(user_id: str | None):
     if not user_id:
         return get_memory_manager()
     with _user_memory_lock:
@@ -143,7 +155,9 @@ def clear_user_memory_managers(user_id: str | None = None) -> None:
             _user_memory_managers.pop(user_id, None)
 
 
-get_memory_manager_for_user.cache_clear = clear_user_memory_managers
+get_memory_manager_for_user = _CachedProvider(
+    _get_memory_manager_for_user, clear_user_memory_managers
+)
 
 
 @contextmanager
@@ -672,12 +686,12 @@ _mcp_resources: dict[int, ManagedResource[Any]] = {}
 _mcp_manager_signatures: dict[int, str] = {}
 
 
-def get_mcp_manager():
+def _get_mcp_manager():
     """获取应用级 MCP manager。"""
     return get_mcp_manager_for_user(None)
 
 
-def get_mcp_manager_for_user(user_id: str | None):
+def _get_mcp_manager_for_user(user_id: str | None):
     """获取当前用户的 MCP manager，冷启动也只创建一个实例。"""
     with _mcp_managers_lock:
         settings = _authorized_mcp_settings(user_id, _settings_for_resource(user_id))
@@ -810,8 +824,8 @@ def close_mcp_managers(user_id: str | None = None, *, all_users: bool = True) ->
 
 
 # 兼容测试和旧集成中的缓存清理入口，同时确保连接与后台线程被释放。
-get_mcp_manager.cache_clear = close_mcp_managers
-get_mcp_manager_for_user.cache_clear = close_mcp_managers
+get_mcp_manager = _CachedProvider(_get_mcp_manager, close_mcp_managers)
+get_mcp_manager_for_user = _CachedProvider(_get_mcp_manager_for_user, close_mcp_managers)
 
 
 @lru_cache

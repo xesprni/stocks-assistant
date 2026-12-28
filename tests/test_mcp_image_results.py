@@ -48,7 +48,7 @@ def image_call(tmp_path):
 def test_mcp_images_are_downloadable_private_artifacts(image_call, tmp_path, with_text):
     run, events = image_call
     png, jpeg = image_block(), image_block("JPEG")
-    blocks = [png, jpeg]
+    blocks: list[ImageContent | TextContent] = [png, jpeg]
     if with_text:
         blocks.insert(1, TextContent(type="text", text="Report caption"))
     result = run(blocks)

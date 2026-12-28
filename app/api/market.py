@@ -25,6 +25,7 @@ from app.schemas.market import (
     MarketVolumeResponse,
     QuoteItem,
 )
+from app.schemas.watchlist import WatchlistCategory
 
 router = APIRouter()
 
@@ -108,7 +109,7 @@ def get_index_quotes(
 
 @router.get("/stock-quotes", response_model=MarketQuotesResponse)
 def get_stock_quotes(
-    category: str | None = None,
+    category: WatchlistCategory | None = None,
     current_user: CurrentUser = Depends(require_permissions(Permission.MARKET_READ)),
 ) -> MarketQuotesResponse:
     """拉取自选股列表的实时报价，可按市场分类过滤。"""

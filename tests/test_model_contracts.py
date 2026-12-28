@@ -148,7 +148,7 @@ def test_real_domain_models_reach_tools_as_json_without_private_fields(tmp_path,
     assert isinstance(item, PortfolioItem)
     assert item.symbol == "AAPL.US"
     with pytest.raises(TypeError):
-        item["symbol"]
+        item["symbol"]  # type: ignore[index]
     monkeypatch.setattr(portfolio, "_fetch_live_data", lambda *args, **kwargs: ({}, {}))
     response = portfolio.list_items("US", user_id="alice")
     assert isinstance(response, PortfolioListResponse)
@@ -214,6 +214,8 @@ def test_static_module_constants_live_in_domain_constant_files():
         if "constants" in path.parts:
             continue
         for node in ast.parse(path.read_text()).body:
+            if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+                continue
             target = (
                 node.targets[0]
                 if isinstance(node, ast.Assign) and len(node.targets) == 1

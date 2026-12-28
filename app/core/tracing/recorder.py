@@ -514,6 +514,7 @@ class TraceRecorder:
         if handler is None:
             return
         # 子任务先统一解析定位信息，再按原事件类型处理，避免并行任务共享当前节点。
+        child_data = data.get("child_data")
         handler(
             _SubagentEvent(
                 batch_id=batch_id,
@@ -521,7 +522,7 @@ class TraceRecorder:
                 role=str(data.get("role") or "subagent"),
                 event_type=child_type,
                 envelope=data,
-                data=data.get("child_data") if isinstance(data.get("child_data"), dict) else {},
+                data=child_data if isinstance(child_data, dict) else {},
                 timestamp=data.get("child_timestamp") or timestamp,
                 parent_id=self._subagent_parent_id(batch_id, task_id),
             )
@@ -584,9 +585,8 @@ class TraceRecorder:
         if info:
             is_error = event.event_type == "llm_call_error"
             duration = event.data.get("duration_ms")
-            response_payload = (
-                event.data.get("response") if isinstance(event.data.get("response"), dict) else {}
-            )
+            raw_response = event.data.get("response")
+            response_payload = raw_response if isinstance(raw_response, dict) else {}
             self.store.update_event(
                 info["event_id"],
                 status="error" if is_error else "done",

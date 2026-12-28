@@ -36,14 +36,14 @@ class MemoryGetTool(BaseTool):
         self.memory_manager = memory_manager
         self.user_id = user_id
 
-    def execute(self, args: dict) -> ToolResult:
-        return self.invoke(args, ToolCallContext.from_legacy_tool(self))
+    def execute(self, params: dict) -> ToolResult:
+        return self.invoke(params, ToolCallContext.from_legacy_tool(self))
 
-    def invoke(self, args: dict, context: ToolCallContext) -> ToolResult:
+    def invoke(self, params: dict, context: ToolCallContext) -> ToolResult:
         mgr = self.memory_manager or context.memory_manager
         if not mgr:
             return ToolResult.fail("Memory not initialized")
-        path = args.get("path")
+        path = params.get("path")
         if not path:
             return ToolResult.fail("Error: path is required")
         try:
@@ -67,9 +67,9 @@ class MemoryGetTool(BaseTool):
                 return ToolResult.fail(f"Error: file not found: {path}")
             content = file_path.read_text(encoding="utf-8")
             lines = content.split("\n")
-            start_line = max(1, args.get("start_line", 1))
+            start_line = max(1, params.get("start_line", 1))
             start_idx = start_line - 1
-            num_lines = args.get("num_lines")
+            num_lines = params.get("num_lines")
             selected = lines[start_idx : start_idx + num_lines] if num_lines else lines[start_idx:]
             output = (
                 f"File: {path}\nLines: {start_line}-{start_line + len(selected) - 1} (total: {len(lines)})\n\n"

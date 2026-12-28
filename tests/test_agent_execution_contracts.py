@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import FrozenInstanceError
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import httpx
@@ -155,7 +156,8 @@ def test_legacy_tool_config_and_call_context_are_isolated_for_parallel_calls():
             self.service = service
 
         def execute(self, params):
-            self.config["calls"].append(self.current_tool_call["id"])
+            legacy: Any = self
+            self.config["calls"].append(legacy.current_tool_call["id"])
             gate.wait(timeout=2)
             assert self.service is service
             return ToolResult.success(self.config["calls"])
@@ -175,8 +177,9 @@ def test_explicit_context_does_not_require_agent_or_mutate_tool_instance():
     class ExplicitTool(BaseTool):
         def invoke(self, params, context):
             assert context.user_id == "user-1"
+            mutable_context: Any = context
             with pytest.raises(FrozenInstanceError):
-                context.user_id = "other"
+                mutable_context.user_id = "other"
             return ToolResult.success(context.tool_call_id)
 
     tool = ExplicitTool()
@@ -490,8 +493,19 @@ def test_direct_tools_api_supplies_explicit_context_and_holds_resource_lease(mon
         "_tool_manager_for_user",
         lambda *args, **kwargs: SimpleNamespace(get_tool=lambda name: DirectTool()),
     )
+    from app.core.security import CurrentUser
+
     result = tools_api.execute_tool(
-        "direct", ToolExecuteRequest(arguments={}), SimpleNamespace(id="user-1")
+        "direct",
+        ToolExecuteRequest(arguments={}),
+        CurrentUser(
+            id="user-1",
+            username="user-1",
+            display_name="user-1",
+            roles=(),
+            permissions=frozenset(),
+            is_active=True,
+        ),
     )
     assert result.result == "done"
     assert result.sources == [{"id": "source"}]

@@ -201,7 +201,12 @@ def _issue_login_tokens(
         device_id=resolve_device_id(device_id, request=http_request),
         **metadata,
     )
-    refresh_token, _ = create_refresh_token(user["id"], session_id=session["id"], **metadata)
+    refresh_token, _ = create_refresh_token(
+        user["id"],
+        session_id=session["id"],
+        user_agent=metadata["user_agent"],
+        ip_address=metadata["ip_address"],
+    )
     _enforce_device_limit(user["id"], session["id"])
     get_app_store().audit(user["id"], audit_action, "users", audit_details)
     return _deliver_tokens(
@@ -248,11 +253,8 @@ def _session_response(
     current_user_id: str | None = None,
 ) -> LoginSessionResponse:
     base = _record_response(session, current_session_id=current_session_id)
-    session_ids = (
-        session.get("session_ids")
-        if isinstance(session.get("session_ids"), list)
-        else [session["id"]]
-    )
+    raw_session_ids = session.get("session_ids")
+    session_ids = raw_session_ids if isinstance(raw_session_ids, list) else [session["id"]]
     records = [
         _record_response(record, current_session_id=current_session_id)
         for record in session.get("records", [])
@@ -270,11 +272,8 @@ def _session_response(
 
 
 def _device_matches_current(session: dict, current_user, http_request: Request) -> bool:
-    session_ids = (
-        session.get("session_ids")
-        if isinstance(session.get("session_ids"), list)
-        else [session.get("id")]
-    )
+    raw_session_ids = session.get("session_ids")
+    session_ids = raw_session_ids if isinstance(raw_session_ids, list) else [session.get("id")]
     if current_user.session_id and current_user.session_id in session_ids:
         return True
     if current_user.session_id:
@@ -578,9 +577,8 @@ def delete_login_record(
     store = get_app_store()
     target_user_id = user_id if current_user.is_admin else current_user.id
     device = store.get_login_device(device_id, user_id=target_user_id)
-    session_ids = (
-        device.get("session_ids") if device and isinstance(device.get("session_ids"), list) else []
-    )
+    raw_session_ids = device.get("session_ids") if device else None
+    session_ids = raw_session_ids if isinstance(raw_session_ids, list) else []
     if not device or record_id not in session_ids:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Login record not found")
     deleted_current = _record_matches_current(record_id, device, current_user, http_request)

@@ -19,7 +19,13 @@ from app.core.tools.scheduler.helpers import (
     task_to_response,
 )
 from app.schemas.common import StatusResponse, ToggleResponse
-from app.schemas.scheduler import TaskListResponse, TaskRunListResponse, TaskSchedule
+from app.schemas.scheduler import (
+    TaskListResponse,
+    TaskResponse,
+    TaskRunListResponse,
+    TaskRunResponse,
+    TaskSchedule,
+)
 
 logger = logging.getLogger("stocks-assistant.scheduler")
 
@@ -104,8 +110,13 @@ class SchedulerTool(BaseTool):
             run_store or getattr(scheduler_service, "run_store", None), user_id
         )
 
+    def _require_task_store(self) -> Any:
+        if not self.task_store:
+            raise RuntimeError("Scheduler not initialized")
+        return self.task_store
+
     def execute(self, params: dict) -> ToolResult:
-        action = params.get("action")
+        action = str(params.get("action") or "")
         if not self.task_store:
             return ToolResult.fail("Scheduler not initialized")
         try:
@@ -130,7 +141,8 @@ class SchedulerTool(BaseTool):
         except Exception as e:
             return ToolResult.fail(str(e))
 
-    def _create(self, p: dict) -> dict:
+    def _create(self, p: dict) -> TaskResponse:
+        task_store = self._require_task_store()
         name = self._optional_str(p.get("name"))
         prompt = self._optional_str(p.get("prompt")) or self._optional_str(p.get("ai_task"))
         message = self._optional_str(p.get("message"))
@@ -167,22 +179,25 @@ class SchedulerTool(BaseTool):
         next_run = self._calculate_next(task_data, datetime.now())
         if next_run:
             task_data["next_run_at"] = next_run.isoformat()
-        self.task_store.add_task(task_data)
+        task_store.add_task(task_data)
         return task_to_response(task_data)
 
     def _list(self, p: dict) -> TaskListResponse:
-        tasks = self.task_store.list_tasks(enabled_only=bool(p.get("enabled_only", False)))
+        task_store = self._require_task_store()
+        tasks = task_store.list_tasks(enabled_only=bool(p.get("enabled_only", False)))
         return TaskListResponse(tasks=[task_to_response(task) for task in tasks], total=len(tasks))
 
-    def _get(self, p: dict) -> dict:
-        task = self.task_store.get_task(self._task_id(p))
+    def _get(self, p: dict) -> TaskResponse:
+        task_store = self._require_task_store()
+        task = task_store.get_task(self._task_id(p))
         if not task:
             raise ValueError("Task not found")
         return task_to_response(task)
 
-    def _update(self, p: dict) -> dict:
+    def _update(self, p: dict) -> TaskResponse:
+        task_store = self._require_task_store()
         task_id = self._task_id(p)
-        task = self.task_store.get_task(task_id)
+        task = task_store.get_task(task_id)
         if not task:
             raise ValueError("Task not found")
 
@@ -218,34 +233,37 @@ class SchedulerTool(BaseTool):
         if not updates:
             return task_to_response(task)
 
-        self.task_store.update_task(task_id, updates)
-        updated = self.task_store.get_task(task_id)
+        task_store.update_task(task_id, updates)
+        updated = task_store.get_task(task_id)
         if not updated:
             raise ValueError("Task not found")
         return task_to_response(updated)
 
     def _delete(self, p: dict) -> StatusResponse:
+        task_store = self._require_task_store()
         task_id = self._task_id(p)
-        task = self.task_store.get_task(task_id)
+        task = task_store.get_task(task_id)
         if not task:
             raise ValueError("Task not found")
-        self.task_store.delete_task(task_id)
+        task_store.delete_task(task_id)
         return StatusResponse(status=OperationStatus.OK)
 
     def _toggle(self, p: dict) -> ToggleResponse:
+        task_store = self._require_task_store()
         task_id = self._task_id(p)
-        task = self.task_store.get_task(task_id)
+        task = task_store.get_task(task_id)
         if not task:
             raise ValueError("Task not found")
         enabled = not task.get("enabled", True)
-        self.task_store.update_task(task_id, {"enabled": enabled})
+        task_store.update_task(task_id, {"enabled": enabled})
         return ToggleResponse(status=OperationStatus.OK, enabled=enabled)
 
-    def _run(self, p: dict) -> dict:
+    def _run(self, p: dict) -> TaskRunResponse:
         if not self.scheduler_service:
             raise ValueError("Scheduler service not initialized")
+        task_store = self._require_task_store()
         task_id = self._task_id(p)
-        task = self.task_store.get_task(task_id)
+        task = task_store.get_task(task_id)
         if not task:
             raise ValueError("Task not found")
 
@@ -260,35 +278,40 @@ class SchedulerTool(BaseTool):
             )
         else:
             run = self._run_coro_sync(self.scheduler_service.execute_task_now(task_id))
+        if run is None:
+            raise RuntimeError("Scheduled task returned no run record")
         return run_to_response(run)
 
     def _list_runs(self, p: dict) -> TaskRunListResponse:
         if not self.run_store:
             return TaskRunListResponse(runs=[], total=0)
 
+        task_store = self._require_task_store()
         task_id = self._optional_str(p.get("task_id"))
-        if task_id and not self.task_store.get_task(task_id):
+        if task_id and not task_store.get_task(task_id):
             raise ValueError("Task not found")
         limit = max(1, min(int(p.get("limit") or 50), 200))
         runs = self.run_store.list_runs(task_id=task_id, limit=limit)
         return TaskRunListResponse(runs=[run_to_response(run) for run in runs], total=len(runs))
 
-    def _list_task_runs(self, p: dict) -> dict:
+    def _list_task_runs(self, p: dict) -> TaskRunListResponse:
         self._task_id(p)
         return self._list_runs(p)
 
     def _enable(self, p: dict) -> ToggleResponse:
+        task_store = self._require_task_store()
         task_id = self._task_id(p)
-        if not self.task_store.get_task(task_id):
+        if not task_store.get_task(task_id):
             raise ValueError("Task not found")
-        self.task_store.enable_task(task_id, True)
+        task_store.enable_task(task_id, True)
         return ToggleResponse(status=OperationStatus.OK, enabled=True)
 
     def _disable(self, p: dict) -> ToggleResponse:
+        task_store = self._require_task_store()
         task_id = self._task_id(p)
-        if not self.task_store.get_task(task_id):
+        if not task_store.get_task(task_id):
             raise ValueError("Task not found")
-        self.task_store.enable_task(task_id, False)
+        task_store.enable_task(task_id, False)
         return ToggleResponse(status=OperationStatus.OK, enabled=False)
 
     def _calculate_next(self, task: dict, from_time: datetime) -> datetime | None:

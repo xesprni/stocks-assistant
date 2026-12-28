@@ -84,7 +84,7 @@ def earnings_history(
     # 先确定最近十二个日期，再计算反应；未知时段仍占一个位置，不能被旧样本替换。
     for day in sorted(by_date)[-RADAR_HISTORY_SAMPLES:]:
         group = by_date[day]
-        known = {event.timing for event in group if event.timing != "unknown"}
+        known: set[EarningsTiming] = {event.timing for event in group if event.timing != "unknown"}
         timing: EarningsTiming = next(iter(known)) if len(known) == 1 else "unknown"
         # 同日季度/年度记录只计算一次；冲突时段保守保留未知，期间文案仍全部展示。
         recent.append(

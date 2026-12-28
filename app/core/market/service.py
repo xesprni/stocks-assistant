@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -23,13 +24,14 @@ from app.core.market.utils import (
 )
 from app.schemas.market import IndexConfig, MarketDashboardConfig, QuoteItem
 from app.schemas.market_data import SecurityStaticInfo
+from app.schemas.watchlist import WatchlistItem
 
 # 默认监控指数列表
 
 
 def _default_config() -> MarketDashboardConfig:
     return MarketDashboardConfig(
-        indices=[dict(index) for index in DEFAULT_INDICES],
+        indices=[IndexConfig.model_validate(index) for index in DEFAULT_INDICES],
         refresh_interval=DEFAULT_CONFIG["refresh_interval"],
     )
 
@@ -106,16 +108,16 @@ class MarketService(LongbridgeMarketDataMixin):
         return self._fetch_quotes(symbols, name_map=name_map, settings=settings)
 
     def get_watchlist_quotes(
-        self, watchlist_items: list[dict], settings: Any = None
+        self, watchlist_items: Sequence[WatchlistItem | dict[str, Any]], settings: Any = None
     ) -> list[QuoteItem]:
         if not watchlist_items:
             return []
-        watchlist_items = [QuoteItem.model_validate(item) for item in watchlist_items]
-        symbols = [canonical_symbol(item.symbol) for item in watchlist_items]
+        normalized_items = [QuoteItem.model_validate(item) for item in watchlist_items]
+        symbols = [canonical_symbol(item.symbol) for item in normalized_items]
         name_map = {
-            canonical_symbol(item.symbol): (item.name or item.symbol) for item in watchlist_items
+            canonical_symbol(item.symbol): (item.name or item.symbol) for item in normalized_items
         }
-        category_map = {canonical_symbol(item.symbol): item.category for item in watchlist_items}
+        category_map = {canonical_symbol(item.symbol): item.category for item in normalized_items}
         return self._fetch_quotes(
             symbols, name_map=name_map, category_map=category_map, settings=settings
         )

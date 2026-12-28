@@ -464,12 +464,13 @@ def _run_stream_chat(
 
 
 def _start_queued_input(item: dict, user_id: str, service: ChatInputService) -> ChatRun:
+    request_id = f"input:{item['id']}"
     request = ChatRequest(
         message=item["message"],
         session_id=item["session_id"],
         user_id=user_id,
         thinking_enabled=bool(item["thinking_enabled"]),
-        request_id=f"input:{item['id']}",
+        request_id=request_id,
     )
 
     def prepare():
@@ -482,7 +483,7 @@ def _start_queued_input(item: dict, user_id: str, service: ChatInputService) -> 
 
     return chat_runs.start(
         user_id=user_id,
-        request_id=request.request_id,
+        request_id=request_id,
         fingerprint=request.model_dump_json(),
         session_id=item["session_id"],
         user_message=request.message,
@@ -598,7 +599,8 @@ def list_sessions(
     effective_user_id = user_id if (user_id and current_user.is_admin) else current_user.id
     sessions = store.list_sessions(user_id=effective_user_id, limit=limit, offset=offset)
     return ChatSessionListResponse(
-        sessions=sessions, total=store.count_sessions(user_id=effective_user_id)
+        sessions=list[ChatSessionSummary](sessions),
+        total=store.count_sessions(user_id=effective_user_id),
     )
 
 
@@ -680,7 +682,10 @@ def list_inputs(
     with chat_runs.lock:
         service = _owned_input_service(session_id, current_user)
         return ChatInputList(
-            inputs=service.repository.list_inputs(session_id),
+            inputs=[
+                ChatInput.model_validate(item)
+                for item in service.repository.list_inputs(session_id)
+            ],
             input_queue_paused=service.store.get_session(session_id).input_queue_paused,
         )
 

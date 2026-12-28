@@ -135,10 +135,11 @@ class MemoryManager:
     ) -> list[SearchResult]:
         """在线程池执行 embedding 与 SQLite 检索，避免阻塞 API 事件循环。"""
         vector_results = []
-        vector_available = self.embedding_provider is not None and not self._embedding_in_cooldown()
-        if vector_available:
+        embedding_provider = self.embedding_provider
+        vector_available = embedding_provider is not None and not self._embedding_in_cooldown()
+        if vector_available and embedding_provider is not None:
             try:
-                query_embedding = self.embedding_provider.embed(query)
+                query_embedding = embedding_provider.embed(query)
                 vector_results = self.storage.search_vector(
                     query_embedding=query_embedding,
                     user_id=user_id,

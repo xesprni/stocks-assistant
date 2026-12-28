@@ -1,5 +1,7 @@
 """量化模块的安全边界和固定协议回归测试。"""
 
+from decimal import Decimal
+
 import pytest
 from pydantic import ValidationError
 
@@ -53,9 +55,9 @@ def test_order_request_requires_positive_bounded_quantity_and_explicit_confirmat
     with pytest.raises(ValidationError):
         QuantOrderRequest(symbol="AAPL.US", action="buy", quantity=1_000_001)
     with pytest.raises(ValidationError):
-        QuantOrderRequest(symbol="AAPL.US", action="buy", quantity=1, limit_price=0)
+        QuantOrderRequest(symbol="AAPL.US", action="buy", quantity=1, limit_price=Decimal(0))
     with pytest.raises(ValidationError):
-        QuantOrderRequest(symbol="AAPL.US", action="short", quantity=1)
+        QuantOrderRequest.model_validate({"symbol": "AAPL.US", "action": "short", "quantity": 1})
 
 
 def _bars(count: int = 30):
@@ -178,41 +180,43 @@ def test_quant_service_order_guard_requires_confirmation_and_position_limit():
     settings = _settings(quant_enabled=True, quant_auto_trading_enabled=True, ibkr_enabled=True)
     with pytest.raises(QuantRiskError, match="confirmation"):
         service.place_order(
-            QuantOrderRequest(symbol="AAPL.US", action="buy", quantity=1, limit_price=100),
+            QuantOrderRequest(symbol="AAPL.US", action="buy", quantity=1, limit_price=Decimal(100)),
             settings,
         )
     with pytest.raises(QuantRiskError, match="position limit"):
         service.place_order(
             QuantOrderRequest(
-                symbol="AAPL.US", action="buy", quantity=201, limit_price=100, confirm=True
+                symbol="AAPL.US", action="buy", quantity=201, limit_price=Decimal(100), confirm=True
             ),
             settings,
         )
 
 
 def test_quant_service_submits_only_after_all_guards_pass():
-    from app.core.quant.ibkr import IBKROrderResult
+    from app.core.quant.ibkr import IBKRAdapter, IBKROrderResult
     from app.core.quant.service import QuantService
     from app.schemas.quant import QuantOrderRequest
 
-    class FakeAdapter:
+    class FakeAdapter(IBKRAdapter):
         def __init__(self):
+            super().__init__("127.0.0.1", 7497, 1001)
             self.calls = []
 
-        def connect(self):
+        def connect(self, timeout: float = 5.0) -> bool:
             self.calls.append("connect")
+            return True
 
-        def place_market_order(self, symbol, action, quantity):
+        def place_market_order(self, symbol: str, action: str, quantity: int) -> IBKROrderResult:
             self.calls.append((symbol, action, quantity))
             return IBKROrderResult(order_id="42", status="Submitted")
 
-        def disconnect(self):
+        def disconnect(self) -> None:
             self.calls.append("disconnect")
 
     adapter = FakeAdapter()
     result = QuantService(object()).place_order(
         QuantOrderRequest(
-            symbol=" aapl.us ", action="buy", quantity=2, limit_price=100, confirm=True
+            symbol=" aapl.us ", action="buy", quantity=2, limit_price=Decimal(100), confirm=True
         ),
         _settings(quant_enabled=True, quant_auto_trading_enabled=True, ibkr_enabled=True),
         adapter=adapter,

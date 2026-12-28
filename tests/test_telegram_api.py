@@ -113,8 +113,10 @@ class TelegramPhotoIntegrationTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
-    def _stored_task(self, task_id):
-        return get_scheduler_service().task_store.for_user(self.current.id).get_task(task_id)
+    def _stored_task(self, task_id) -> dict:
+        task = get_scheduler_service().task_store.for_user(self.current.id).get_task(task_id)
+        assert task is not None
+        return task
 
     def test_config_test_forwards_photos_and_uses_each_users_effective_settings(self):
         for user in (self.alice, self.bob):
