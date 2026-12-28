@@ -90,14 +90,13 @@ export const CONFIG_PAYLOAD_KEYS_BY_DRAFT_KEY: Partial<Record<keyof ConfigDraft,
   debug: ["debug"],
 };
 
+// 与后端 app/constants/configuration.py 中的 USER_CONFIG_KEYS 保持一致，避免非管理员发送系统级字段触发 403。
 export const PERSONAL_CONFIG_PAYLOAD_KEYS = new Set([
   "llm_provider",
   "llm_auth_mode",
   "llm_api_key",
   "llm_api_base",
   "llm_model",
-  "llm_codex_auth_file",
-  "llm_codex_api_base",
   "llm_codex_model",
   "llm_temperature",
   "llm_max_output_tokens",
@@ -114,8 +113,6 @@ export const PERSONAL_CONFIG_PAYLOAD_KEYS = new Set([
   "embedding_api_base",
   "embedding_model",
   "embedding_provider",
-  "embedding_codex_auth_file",
-  "embedding_codex_api_base",
   "embedding_codex_model",
   "telegram_enabled",
   "telegram_bot_token",
@@ -128,8 +125,6 @@ export const PERSONAL_CONFIG_PAYLOAD_KEYS = new Set([
   "longbridge_auth_mode",
   "longbridge_app_secret",
   "longbridge_access_token",
-  "longbridge_http_url",
-  "longbridge_quote_ws_url",
   "search_api_url",
   "search_api_key",
   "app_language",

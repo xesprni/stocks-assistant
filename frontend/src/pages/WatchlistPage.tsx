@@ -109,11 +109,15 @@ function SortableWatchlistItem({
     zIndex: isDragging ? 10 : undefined,
   };
   const isSelected = activeSymbol === item.symbol;
+  const lastDone = quoteNumber(item.last_done);
+  const changeRate = quoteNumber(item.change_rate);
+  const rateTone = changeRate == null || changeRate === 0 ? "flat" : changeRate > 0 ? "up" : "down";
 
   return (
     <div
       className={cn(
-        "watchlist-sortable-row finance-row-card message-bubble select-none rounded-md border border-border/80 bg-card/80 p-2.5 outline-none transition-colors hover:border-primary/50 focus-visible:border-primary",
+        "watchlist-sortable-row group/row select-none outline-none",
+        editing && "watchlist-sortable-row-editing",
         isDragging && "watchlist-sortable-row-dragging",
         isDropTarget && "watchlist-sortable-row-over",
         isSorting && !isDragging && "watchlist-sortable-row-sorting",
@@ -153,7 +157,7 @@ function SortableWatchlistItem({
       style={style}
       tabIndex={0}
     >
-      <div className="flex items-center gap-1.5 sm:gap-2">
+      <div className="flex items-center gap-2.5 sm:gap-3">
         {editing && <button
           {...attributes}
           {...listeners}
@@ -161,7 +165,7 @@ function SortableWatchlistItem({
           title={sortingEnabled ? copy.dragSort : copy.sortPreviewHint}
           disabled={!sortingEnabled}
           className={cn(
-            "watchlist-drag-handle grid size-7 shrink-0 disabled:cursor-default disabled:opacity-20 cursor-grab touch-none select-none place-items-center text-muted-foreground/50 hover:text-muted-foreground active:cursor-grabbing",
+            "watchlist-drag-handle grid size-7 shrink-0 disabled:cursor-default disabled:opacity-20 cursor-grab touch-none select-none place-items-center text-muted-foreground/60 hover:text-foreground active:cursor-grabbing",
             (isDragging || isDropTarget) && "text-primary",
           )}
           onClick={(event) => event.stopPropagation()}
@@ -169,20 +173,30 @@ function SortableWatchlistItem({
         >
           <GripVertical className="size-3.5" />
         </button>}
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold" title={stockName(item)}>{stockName(item)}</p>
-          <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{item.symbol}</p>
+        <div className="min-w-0 flex-1 pr-1">
+          <p className="truncate text-[13.5px] font-semibold leading-5 tracking-[-0.01em] text-foreground" title={stockName(item)}>{stockName(item)}</p>
+          <p className="mt-0.5 truncate font-mono text-[11px] font-medium leading-4 tracking-tight text-muted-foreground/80">{item.symbol}</p>
         </div>
-        <div className="shrink-0 text-right font-mono tabular-nums">
-          <p className="text-xs font-medium" title={item.currency}>{quoteNumber(item.last_done)?.toLocaleString(undefined, { maximumFractionDigits: 3 }) ?? "—"}</p>
-          <p className={cn("mt-0.5 text-[11px]", (quoteNumber(item.change_rate) ?? 0) > 0 ? "text-[var(--color-up)]" : (quoteNumber(item.change_rate) ?? 0) < 0 ? "text-[var(--color-down)]" : "text-muted-foreground")}>
-            {quoteNumber(item.change_rate) == null ? "—" : `${quoteNumber(item.change_rate)! > 0 ? "+" : ""}${quoteNumber(item.change_rate)!.toFixed(2)}%`}
+        <div className="flex shrink-0 flex-col items-end font-mono tabular-nums">
+          <p className="text-[13.5px] font-semibold leading-5 tracking-tight text-foreground" title={item.currency}>
+            {lastDone?.toLocaleString(undefined, { maximumFractionDigits: 3 }) ?? "—"}
           </p>
+          <span
+            className={cn(
+              "watchlist-change-pill mt-1 inline-flex min-w-[4.25rem] items-center justify-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-none",
+              rateTone === "up" && "watchlist-change-pill-up",
+              rateTone === "down" && "watchlist-change-pill-down",
+              rateTone === "flat" && "watchlist-change-pill-flat",
+            )}
+          >
+            {changeRate == null ? "—" : `${changeRate > 0 ? "+" : ""}${changeRate.toFixed(2)}%`}
+          </span>
           <SessionQuotes quote={item} language={language} />
         </div>
         <RowActions
           copy={copy}
           disabled={busy}
+          editing={editing}
           onDelete={() => onDelete(item)}
           onOpenFinancials={() => onOpenFinancials(item.symbol)}
           showDelete
@@ -225,23 +239,45 @@ function WatchlistDragPreview({
 function RowActions({
   copy,
   disabled = false,
+  editing = false,
   onDelete,
   onOpenFinancials,
   showDelete = false,
 }: {
   copy: typeof i18n.zh.watchlist;
   disabled?: boolean;
+  editing?: boolean;
   onDelete?: () => void;
   onOpenFinancials: () => void;
   showDelete?: boolean;
 }) {
   return (
-    <div className="ml-auto flex shrink-0 justify-end gap-0.5">
-      <Button aria-label={copy.financials} className="h-8 w-8 text-muted-foreground hover:text-primary" onClick={(event) => { event.stopPropagation(); onOpenFinancials(); }} size="icon" title={copy.financials} variant="ghost">
+    <div className="watchlist-row-actions flex shrink-0 items-center justify-end gap-0.5 pl-0.5">
+      <Button
+        aria-label={copy.financials}
+        className="size-7 rounded-lg text-muted-foreground/65 transition-colors hover:bg-primary/10 hover:text-primary group-hover/row:text-muted-foreground group-data-[selected=true]/row:text-muted-foreground [&_svg]:size-3.5"
+        onClick={(event) => { event.stopPropagation(); onOpenFinancials(); }}
+        size="icon"
+        title={copy.financials}
+        variant="ghost"
+      >
         <FileText />
       </Button>
       {showDelete ? (
-        <Button aria-label={copy.deleteItem} disabled={disabled} className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={(event) => { event.stopPropagation(); onDelete?.(); }} size="icon" title={copy.deleteItem} variant="ghost">
+        <Button
+          aria-label={copy.deleteItem}
+          disabled={disabled}
+          className={cn(
+            "size-7 rounded-lg transition-colors hover:bg-destructive/10 hover:text-destructive [&_svg]:size-3.5",
+            editing
+              ? "text-muted-foreground"
+              : "text-muted-foreground/55 group-hover/row:text-muted-foreground group-data-[selected=true]/row:text-muted-foreground",
+          )}
+          onClick={(event) => { event.stopPropagation(); onDelete?.(); }}
+          size="icon"
+          title={copy.deleteItem}
+          variant="ghost"
+        >
           <Trash2 />
         </Button>
       ) : null}
@@ -404,11 +440,12 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
       <div className="watchlist-page-grid grid min-h-0 flex-1 grid-rows-[max-content_max-content] gap-3 pb-3 pt-2 lg:grid-cols-[370px_minmax(0,1fr)] lg:grid-rows-1 lg:gap-3 lg:overflow-hidden lg:pb-4">
         <aside className="watchlist-list-shell finance-module flex min-h-0 min-w-0 flex-col rounded-md border border-border/80 bg-card/45">
           <Tabs value={String(group)} onValueChange={(value) => setGroup(value === "all" || value === "ungrouped" ? value : Number(value))} className="flex min-h-0 flex-1 flex-col">
-          <div className="relative z-20 shrink-0 space-y-3 border-b border-border/70 p-3">
-            <TabsList data-history-scroll="groups" ref={groupsTabListRef} aria-label={copy.groups} className="watchlist-group-tabs flex w-full justify-start gap-1 overflow-x-auto rounded-none border-x-0 border-t-0 border-b border-border/70 bg-transparent p-0 shadow-none">
+          <div className="relative z-20 shrink-0 space-y-2.5 border-b border-border/60 px-3 pb-2.5 pt-2.5">
+            <TabsList data-history-scroll="groups" ref={groupsTabListRef} aria-label={copy.groups} className="watchlist-group-tabs flex w-full justify-start gap-1 overflow-x-auto rounded-none border-x-0 border-t-0 border-b border-border/60 bg-transparent p-0 shadow-none">
               {groupTabs.map((tab) => <TabsTrigger key={tab.value} value={tab.value} disabled={savingOrder} aria-label={tab.label} title={tab.label}
-                className="shrink-0 gap-1.5 rounded-none border-b-2 border-transparent px-2.5 py-2 text-xs font-medium data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none">
-                <span className="max-w-32 truncate">{tab.label}</span><span aria-hidden="true" className="rounded bg-muted/70 px-1 text-[10px] tabular-nums text-muted-foreground">{tab.count}</span>
+                className="shrink-0 gap-1.5 rounded-none border-b-2 border-transparent px-2.5 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none">
+                <span className="max-w-32 truncate">{tab.label}</span>
+                <span aria-hidden="true" className="rounded-full bg-muted/70 px-1.5 py-0.5 text-[10px] leading-none tabular-nums text-muted-foreground">{tab.count}</span>
               </TabsTrigger>)}
             </TabsList>
             <SegmentedControl
@@ -419,11 +456,11 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
               value={category}
             />
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input aria-label={copy.localFilter} className="pl-8 pr-9" placeholder={copy.localFilterPlaceholder} value={localQuery} onChange={(event) => setLocalQuery(event.target.value)} />
-              {localQuery && <button className="absolute right-0 top-0 grid size-9 place-items-center text-muted-foreground" aria-label={common.clear} onClick={() => setLocalQuery("")}><X className="size-4" /></button>}
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/75" />
+              <Input aria-label={copy.localFilter} className="h-9 rounded-lg pl-8 pr-9 text-xs" placeholder={copy.localFilterPlaceholder} value={localQuery} onChange={(event) => setLocalQuery(event.target.value)} />
+              {localQuery && <button className="absolute right-0 top-0 grid size-9 place-items-center text-muted-foreground hover:text-foreground" aria-label={common.clear} onClick={() => setLocalQuery("")}><X className="size-3.5" /></button>}
             </div>
-            {editing && <div className="space-y-2 rounded-lg border border-primary/20 bg-primary/[0.035] p-2">
+            {editing && <div className="space-y-2 rounded-xl border border-primary/20 bg-primary/[0.04] p-2.5">
             <Select aria-label={copy.sortLabel} value={sort} disabled={savingOrder || activeDragId != null} onValueChange={(value) => controller.setSort(value as WatchlistSort)} options={[
               { value: "manual", label: copy.manualOrder }, { value: "name", label: copy.nameOrder },
               { value: "gainers", label: copy.gainersOrder }, { value: "losers", label: copy.losersOrder },
@@ -431,12 +468,12 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
               <p role="status" className="flex items-start gap-1 text-[11px] leading-5 text-muted-foreground">{savingOrder && <Loader2 className="mt-1 size-3 shrink-0 animate-spin" />}{savingOrder ? copy.savingOrder : sort === "manual" ? copy.editHint : copy.sortPreviewHint}</p>
               {orderError && <p role="alert" className="text-xs leading-5 text-destructive">{copy.reorderFailed}</p>}
             </div>}
-            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+            <div className="flex items-center justify-between px-1 pt-0.5 text-[11px] font-medium text-muted-foreground/80">
               <span aria-live="polite">{formatTemplate(copy.visibleCount, { visible: visibleItems.length, total: items.length })}</span>
               <span>{copy.price} / {copy.rate}</span>
             </div>
           </div>
-          <TabsContent value={String(group)} data-history-scroll="watchlist" className="mt-0 min-h-0 max-h-[320px] flex-1 overflow-y-auto p-2 lg:max-h-none">
+          <TabsContent value={String(group)} data-history-scroll="watchlist" className="mt-0 min-h-0 max-h-[320px] flex-1 overflow-y-auto px-2 py-2 lg:max-h-none">
             {!isLoading && !visibleItems.length && items.length > 0 ? <SoftState icon={<Search className="size-6" />}>
               <span className="block">{copy.localNoMatch}</span><Button variant="ghost" size="sm" className="mt-2" onClick={resetFilters}>{copy.resetFilters}</Button>
             </SoftState> : <ManageList language={language} activeDragItem={activeDragItem} activeDragSize={activeDragSize} activeSymbol={activeSymbol}
@@ -528,7 +565,7 @@ function ManageList({
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragCancel={onDragCancel} onDragEnd={onDragEnd} onDragStart={onDragStart}>
       <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-        <div className="grid gap-1">
+        <div className="flex flex-col gap-0.5">
           {items.map((item) => (
             <SortableWatchlistItem
               language={language}

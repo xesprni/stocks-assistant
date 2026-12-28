@@ -23,6 +23,7 @@ export type ConfigPageProps = {
   canReadMarket: boolean;
   canWriteMarket: boolean;
   config: AppConfig | null;
+  configError?: string | null;
   configState: "idle" | "pending" | "saving" | "saved" | "error";
   draft: ConfigDraft | null;
   enabledCount: number;
@@ -42,6 +43,7 @@ export function useSettings({
   canReadMarket,
   canWriteMarket,
   config,
+  configError = null,
   configState: appConfigState,
   draft,
   enabledCount,
@@ -98,7 +100,11 @@ export function useSettings({
 
   const [demoDataLoading, setDemoDataLoading] = useState(false);
 
-  const hasChanges = useMemo(() => Boolean(config && draft && JSON.stringify(draft) !== JSON.stringify(toDraft(config))), [config, draft]);
+  const hasChanges = useMemo(
+    () => marketSettings.saveState === "pending"
+      || Boolean(config && draft && JSON.stringify(draft) !== JSON.stringify(toDraft(config))),
+    [config, draft, marketSettings.saveState],
+  );
 
   const navigationGroups: { label: string; items: { value: SettingsTab; label: string; description: string; icon: ReactNode }[] }[] = [
     {
@@ -343,7 +349,7 @@ export function useSettings({
     patchDraft({ embedding_auth_mode: "api_key" });
   }
   return {
-    canManageSystem, canReadMarket, canWriteMarket, config, configState,
+    canManageSystem, canReadMarket, canWriteMarket, config, configError, configState,
     draft, enabledCount, handleSaveConfig, initialTab, language,
     onConfigBlur, onConfigCompositionStart, onConfigCompositionEnd, onLongbridgeAuthChanged, marketSettings,
     patchDraft, setDraft, copy, layoutCopy, hasChanges,

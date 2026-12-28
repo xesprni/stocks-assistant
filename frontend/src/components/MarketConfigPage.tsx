@@ -1,10 +1,20 @@
-import { formatTemplate } from "@/i18n";
-import { catalogsFor, type AppLanguage } from "@/i18n";
+import { IndicatorSettings } from "@/components/charts/IndicatorSettings";
+import { ConfigField as Field } from "@/components/config/ConfigForm";
+import { ConfigSection } from "@/components/config/ConfigSection";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { DropdownPanel } from "@/components/ui/dropdown-panel";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { catalogsFor, formatTemplate, type AppLanguage } from "@/i18n";
+import { MARKET_REFRESH_MAX, MARKET_REFRESH_MIN, type MarketConfigEditor } from "@/lib/market-config-controller";
+import type { IndexConfig, MarketDashboardConfig } from "@/types/app";
 import {
-  ArrowLeft,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   Check,
+  ListOrdered,
   Loader2,
   Plus,
   RotateCcw,
@@ -14,17 +24,6 @@ import {
   Trash2,
 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-
-import { Badge } from "@/components/ui/badge";
-import { IndicatorSettings } from "@/components/charts/IndicatorSettings";
-import { Button } from "@/components/ui/button";
-import { DropdownPanel } from "@/components/ui/dropdown-panel";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
-import { MARKET_REFRESH_MAX, MARKET_REFRESH_MIN, type MarketConfigEditor } from "@/lib/market-config-controller";
-import { cn } from "@/lib/utils";
-import type { IndexConfig, MarketDashboardConfig } from "@/types/app";
 
 const marketConfigCopy = catalogsFor("marketConfig");
 
@@ -78,7 +77,16 @@ interface Props extends MarketConfigEditor {
   readOnly?: boolean;
 }
 
-export function MarketConfigPage({ embedded = false, language, onBack, config, saveState, onPatch, onSave, readOnly = false }: Props) {
+export function MarketConfigPage({
+  embedded = false,
+  language,
+  onBack,
+  config,
+  saveState,
+  onPatch,
+  onSave,
+  readOnly = false,
+}: Props) {
   const copy = marketConfigCopy[language];
   const [newSymbol, setNewSymbol] = useState("");
   const [newName, setNewName] = useState("");
@@ -172,22 +180,237 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
     onSave();
   }
 
+  const refreshSection = config ? (
+    <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+      <Field label={copy.refreshInterval} description={copy.intervalRange}>
+        <Input
+          className="max-w-[180px]"
+          min={MARKET_REFRESH_MIN}
+          max={MARKET_REFRESH_MAX}
+          required
+          aria-label={copy.refreshInterval}
+          type="number"
+          disabled={readOnly}
+          value={config.refresh_interval}
+          onChange={(e) => {
+            const parsed = Number(e.target.value);
+            if (Number.isFinite(parsed)) patchConfig({ refresh_interval: parsed });
+          }}
+        />
+      </Field>
+      <div className="flex flex-wrap items-center gap-2 sm:pb-6" data-autosave-ignore="">
+        <IndicatorSettings />
+      </div>
+    </div>
+  ) : null;
+
+  const indexListSection = config ? (
+    <div className="space-y-4">
+      <div className="relative" data-autosave-ignore="">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          className="pl-9"
+          placeholder={copy.searchIndex}
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
+      </div>
+
+      <div className="space-y-2">
+        {filteredIndices.map((idx, position) => (
+          <div
+            key={idx.symbol}
+            className="flex items-center gap-3 rounded-xl border border-border/65 bg-background/55 px-3.5 py-2.5 transition-colors hover:border-border"
+          >
+            <Switch
+              checked={idx.enabled}
+              disabled={readOnly}
+              onCheckedChange={(checked) => toggleIndex(idx.symbol, checked)}
+              aria-label={formatTemplate(copy.enabledLabel, { name: idx.name })}
+            />
+            <div className="min-w-0 flex-1">
+              <p className="break-words text-sm font-medium leading-5">{idx.name}</p>
+              <p className="break-all font-mono text-xs text-muted-foreground">{idx.symbol}</p>
+            </div>
+            {!readOnly ? (
+              <div className="flex shrink-0 items-center gap-0.5">
+                <Button
+                  aria-label={formatTemplate(copy.moveUp, { symbol: idx.symbol })}
+                  title={formatTemplate(copy.moveUp, { symbol: idx.symbol })}
+                  size="icon"
+                  variant="ghost"
+                  className="size-8 rounded-lg"
+                  type="button"
+                  disabled={position === 0}
+                  onClick={() => moveIndex(idx, filteredIndices[position - 1])}
+                >
+                  <ArrowUp className="size-3.5" />
+                </Button>
+                <Button
+                  aria-label={formatTemplate(copy.moveDown, { symbol: idx.symbol })}
+                  title={formatTemplate(copy.moveDown, { symbol: idx.symbol })}
+                  size="icon"
+                  variant="ghost"
+                  className="size-8 rounded-lg"
+                  type="button"
+                  disabled={position === filteredIndices.length - 1}
+                  onClick={() => moveIndex(idx, filteredIndices[position + 1])}
+                >
+                  <ArrowDown className="size-3.5" />
+                </Button>
+                <Button
+                  aria-label={copy.delete}
+                  size="icon"
+                  variant="ghost"
+                  disabled={readOnly}
+                  className="size-8 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  onClick={() => removeIndex(idx.symbol)}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </div>
+
+      {!readOnly ? (
+        <div className="config-subpanel space-y-3" data-autosave-ignore="">
+          <p className="text-xs font-medium text-muted-foreground">{copy.addIndex}</p>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              className="pl-9"
+              ref={addSearchRef}
+              placeholder={copy.addSearch}
+              value={addSearch}
+              onChange={(e) => {
+                setAddSearch(e.target.value);
+                setShowAddDropdown(true);
+              }}
+              onFocus={() => setShowAddDropdown(true)}
+              onClick={() => setShowAddDropdown(true)}
+            />
+            {showAddDropdown ? (
+              <DropdownPanel
+                anchorRef={addSearchRef}
+                maxHeight="14rem"
+                onDismiss={() => setShowAddDropdown(false)}
+                className="rounded-xl border border-border bg-background p-1 text-foreground shadow-lg"
+              >
+                {addSearchResults.length === 0 ? (
+                  <div className="px-3 py-2 text-xs text-muted-foreground">
+                    {addSearch.trim() ? copy.noMatchedIndex : copy.allKnownAdded}
+                  </div>
+                ) : (
+                  addSearchResults.map((entry) => (
+                    <button
+                      key={entry.symbol}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted/60"
+                      type="button"
+                      onClick={() => addIndex(entry.symbol, entry.name)}
+                    >
+                      <Badge variant="outline" className="shrink-0 text-[10px]">
+                        {entry.market}
+                      </Badge>
+                      <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                        {entry.symbol}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </DropdownPanel>
+            ) : null}
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              className="font-mono"
+              placeholder={copy.manualSymbol}
+              value={newSymbol}
+              onChange={(e) => setNewSymbol(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) addIndex();
+              }}
+            />
+            <Input
+              placeholder={copy.displayName}
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) addIndex();
+              }}
+            />
+            <Button
+              className="shrink-0"
+              disabled={!newSymbol.trim()}
+              onClick={() => addIndex()}
+              type="button"
+            >
+              <Plus />
+              {copy.add}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
+  if (embedded) {
+    if (!config) {
+      return (
+        <ConfigSection
+          description={readOnly ? copy.readOnlyHint : copy.subtitle}
+          icon={<Settings2 className="size-4 text-secondary" />}
+          title={copy.title}
+        >
+          <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            {copy.loading}
+          </div>
+        </ConfigSection>
+      );
+    }
+
+    return (
+      <>
+        <ConfigSection
+          actions={
+            <Button size="sm" variant="outline" disabled={readOnly} onClick={resetToDefault} type="button">
+              <RotateCcw />
+              {copy.resetDefault}
+            </Button>
+          }
+          badge={readOnly ? <Badge variant="outline" className="rounded-full text-[11px]">{copy.readOnly}</Badge> : null}
+          description={readOnly ? copy.readOnlyHint : copy.subtitle}
+          icon={<Settings2 className="size-4 text-secondary" />}
+          title={copy.title}
+        >
+          {refreshSection}
+        </ConfigSection>
+        <ConfigSection
+          badge={
+            <Badge variant="outline" className="rounded-full text-[11px] font-normal">
+              {formatTemplate(copy.enabledCount, {
+                enabled: config.indices.filter((i) => i.enabled).length,
+                total: config.indices.length,
+              })}
+            </Badge>
+          }
+          icon={<ListOrdered className="size-4 text-primary" />}
+          title={copy.indexList}
+        >
+          {indexListSection}
+        </ConfigSection>
+      </>
+    );
+  }
+
   return (
-    <section
-      className={cn(
-        embedded
-          ? "rounded-md border border-border/80 bg-background/50"
-          : "panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full",
-      )}
-    >
-      <div
-        className={cn(
-          "flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between",
-          embedded ? "border-b border-border/80 p-4" : "panel-header",
-        )}
-      >
+    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-xl lg:h-full">
+      <div className="panel-header flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          {!embedded && onBack ? (
+          {onBack ? (
             <Button size="icon" variant="ghost" className="h-7 w-7" onClick={onBack} aria-label={copy.back}>
               <ArrowLeft />
             </Button>
@@ -220,178 +443,12 @@ export function MarketConfigPage({ embedded = false, language, onBack, config, s
       </div>
 
       {config ? (
-        <div className={cn("min-h-0 flex-1 space-y-6", embedded ? "p-4" : "panel-body lg:overflow-y-auto")}>
-          <IndicatorSettings />
-          {/* Refresh interval */}
-          <div className="space-y-2">
-            <Label>{copy.refreshInterval}</Label>
-            <div className="flex items-center gap-3">
-              <Input
-                className="w-32"
-                min={MARKET_REFRESH_MIN}
-                max={MARKET_REFRESH_MAX}
-                required
-                aria-label={copy.refreshInterval}
-                type="number"
-                disabled={readOnly}
-                value={config.refresh_interval}
-                onChange={(e) => patchConfig({ refresh_interval: Number(e.target.value) })}
-              />
-              <p className="text-xs text-muted-foreground">{copy.intervalRange}</p>
-            </div>
-          </div>
-
-          {/* Index list */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Label>{copy.indexList}</Label>
-              <Badge variant="outline">{formatTemplate(copy.enabledCount, { enabled: config.indices.filter((i) => i.enabled).length, total: config.indices.length })}</Badge>
-            </div>
-
-            {/* Search */}
-            <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                className="pl-8"
-                placeholder={copy.searchIndex}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-2">
-              {filteredIndices.map((idx, position) => (
-                <div
-                  key={idx.symbol}
-                  className="flex items-center gap-3 rounded-md border border-border/80 bg-background/50 px-3 py-2.5"
-                >
-                  <Switch
-                    checked={idx.enabled}
-                    disabled={readOnly}
-                    onCheckedChange={(checked) => toggleIndex(idx.symbol, checked)}
-                    aria-label={formatTemplate(copy.enabledLabel, { name: idx.name })}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words text-sm font-medium">{idx.name}</p>
-                    <p className="break-all text-xs text-muted-foreground font-mono">{idx.symbol}</p>
-                  </div>
-                  {!readOnly && (
-                    <div className="flex shrink-0">
-                      <Button
-                        aria-label={formatTemplate(copy.moveUp, { symbol: idx.symbol })}
-                        title={formatTemplate(copy.moveUp, { symbol: idx.symbol })}
-                        size="icon" variant="ghost" className="size-8" type="button"
-                        disabled={position === 0}
-                        onClick={() => moveIndex(idx, filteredIndices[position - 1])}
-                      >
-                        <ArrowUp />
-                      </Button>
-                      <Button
-                        aria-label={formatTemplate(copy.moveDown, { symbol: idx.symbol })}
-                        title={formatTemplate(copy.moveDown, { symbol: idx.symbol })}
-                        size="icon" variant="ghost" className="size-8" type="button"
-                        disabled={position === filteredIndices.length - 1}
-                        onClick={() => moveIndex(idx, filteredIndices[position + 1])}
-                      >
-                        <ArrowDown />
-                      </Button>
-                    </div>
-                  )}
-                  <Button
-                    aria-label={copy.delete}
-                    size="icon"
-                    variant="ghost"
-                    disabled={readOnly}
-                    className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => removeIndex(idx.symbol)}
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
-              ))}
-            </div>
-
-            {/* Add new index — search catalog */}
-            {!readOnly ? (
-              <div className="rounded-lg border border-dashed border-border/70 bg-muted/10 p-3">
-                <p className="mb-2 text-xs font-medium text-muted-foreground">{copy.addIndex}</p>
-                <div className="relative">
-                  <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    className="pl-8"
-                    ref={addSearchRef}
-                    placeholder={copy.addSearch}
-                    value={addSearch}
-                    onChange={(e) => {
-                      setAddSearch(e.target.value);
-                      setShowAddDropdown(true);
-                    }}
-                    onFocus={() => setShowAddDropdown(true)}
-                    onClick={() => setShowAddDropdown(true)}
-                  />
-                  {showAddDropdown && (
-                    <DropdownPanel anchorRef={addSearchRef} maxHeight="14rem" onDismiss={() => setShowAddDropdown(false)}
-                      className="rounded-md border border-border bg-background p-0 text-foreground shadow-lg">
-                      {addSearchResults.length === 0 ? (
-                        <div className="px-3 py-2 text-xs text-muted-foreground">
-                          {addSearch.trim() ? copy.noMatchedIndex : copy.allKnownAdded}
-                        </div>
-                      ) : (
-                        addSearchResults.map((entry) => (
-                          <button
-                            key={entry.symbol}
-                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/60 transition-colors"
-                            type="button"
-                            onClick={() => addIndex(entry.symbol, entry.name)}
-                          >
-                            <Badge variant="outline" className="shrink-0 text-[10px]">
-                              {entry.market}
-                            </Badge>
-                            <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-                            <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                              {entry.symbol}
-                            </span>
-                          </button>
-                        ))
-                      )}
-                    </DropdownPanel>
-                  )}
-                </div>
-                {/* Manual fallback */}
-                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                  <Input
-                    className="font-mono"
-                    placeholder={copy.manualSymbol}
-                    value={newSymbol}
-                    onChange={(e) => setNewSymbol(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.nativeEvent.isComposing) addIndex();
-                    }}
-                  />
-                  <Input
-                    placeholder={copy.displayName}
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.nativeEvent.isComposing) addIndex();
-                    }}
-                  />
-                  <Button
-                    className="shrink-0"
-                    disabled={!newSymbol.trim()}
-                    onClick={() => addIndex()}
-                    type="button"
-                  >
-                    <Plus />
-                    {copy.add}
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </div>
+        <div className="panel-body min-h-0 flex-1 space-y-6 lg:overflow-y-auto">
+          {refreshSection}
+          {indexListSection}
         </div>
       ) : (
-        <div className={cn(embedded ? "p-4" : "panel-body")}>
+        <div className="panel-body">
           <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" />
             {copy.loading}

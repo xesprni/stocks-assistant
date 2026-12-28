@@ -21,9 +21,8 @@ import {
 import { useAuth } from "@/lib/auth";
 import { toDraft } from "@/lib/config";
 import { createConfigAutosave, type ConfigSaveState } from "@/lib/config-autosave";
-import { CONFIG_PAYLOAD_KEYS_BY_DRAFT_KEY, PERSONAL_CONFIG_PAYLOAD_KEYS } from "@/lib/config-fields";
+import { buildConfigPayload } from "@/lib/config-payload";
 import { ChartIndicatorContext } from "@/lib/chart-indicator-context";
-import { parseJsonObject } from "@/lib/json";
 import { readStoredText, readStoredValue, writeStoredBoolean, writeStoredValue } from "@/lib/local-storage";
 import { PageViewContext } from "@/lib/page-view";
 import { companyRouteFromPath, DEFAULT_COMPANY_ROUTE, DEFAULT_PAGE_PERMISSION, pageFromPath, pathForCompany, pathForPage, type CompanyTab } from "@/lib/routes";
@@ -161,6 +160,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [draft, setDraft] = useState<ConfigDraft | null>(null);
   const [configState, setConfigState] = useState<ConfigSaveState>("idle");
+  const [configError, setConfigError] = useState<string | null>(null);
   const { intensity, acceptIntensity, publishIntensity } = useGlassAppearance();
   const refractWorkspace = useWorkspaceGlassBackdrop();
   const previewGlass = draft && config && draft.app_glass_intensity !== (config.app_glass_intensity ?? DEFAULT_GLASS_INTENSITY);
@@ -198,13 +198,23 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
       }
     } : null,
   }), [savedIndicators, savingIndicators]);
-  const configSuccessRef = useRef(() => showConfigToast("success", ui.config.saved));
-  configSuccessRef.current = () => showConfigToast("success", ui.config.saved);
+  const configSuccessRef = useRef(() => {
+    setConfigError(null);
+    showConfigToast("success", ui.config.saved);
+  });
+  configSuccessRef.current = () => {
+    setConfigError(null);
+    showConfigToast("success", ui.config.saved);
+  };
   const configErrorRef = useRef((caught: unknown) => {
-    showConfigToast("error", caught instanceof Error ? caught.message : ui.config.saveFailed);
+    const message = caught instanceof Error ? caught.message : ui.config.saveFailed;
+    setConfigError(message);
+    showConfigToast("error", message);
   });
   configErrorRef.current = (caught) => {
-    showConfigToast("error", caught instanceof Error ? caught.message : ui.config.saveFailed);
+    const message = caught instanceof Error ? caught.message : ui.config.saveFailed;
+    setConfigError(message);
+    showConfigToast("error", message);
   };
 
   const pagePermissions = auth.user?.page_permissions ?? DEFAULT_PAGE_PERMISSION;
@@ -251,16 +261,29 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
     writeStoredBoolean(MOBILE_HEADER_VISIBLE_KEY, isMobileHeaderVisible);
   }, [isMobileHeaderVisible]);
 
+  function findInvalidConfigField(): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null {
+    const form = document.getElementById("config-form");
+    if (!form) return null;
+    const candidates = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input:invalid, textarea:invalid, select:invalid");
+    for (const candidate of candidates) {
+      if (!candidate.closest("[data-autosave-ignore]")) return candidate;
+    }
+    return null;
+  }
+
   useEffect(() => {
     const autosave = createConfigAutosave({
       persist: (source, patch) => persistConfigRef.current(source, patch),
       toDraft,
       onDraft: setDraft,
       onSaved: setConfig,
-      onState: setConfigState,
+      onState: (next) => {
+        setConfigState(next);
+        if (next !== "error") setConfigError(null);
+      },
       onError: (caught) => configErrorRef.current(caught),
       onPersisted: () => configSuccessRef.current(),
-      canSave: () => !document.getElementById("config-form")?.querySelector("input:invalid, textarea:invalid, select:invalid"),
+      canSave: () => !findInvalidConfigField(),
     });
     configAutosaveRef.current = autosave;
     const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -310,139 +333,6 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
     return [config.memory_enabled, config.knowledge_enabled, config.scheduler_enabled, config.tracing_enabled].filter(Boolean).length;
   }, [config]);
 
-  function buildConfigPayload(source: ConfigDraft, changedKeys?: Array<keyof ConfigDraft>) {
-    const isSystemManager = auth.can("config:write");
-    let allowedPayloadKeys: Set<string> | null = null;
-    if (changedKeys?.length) {
-      allowedPayloadKeys = new Set<string>();
-      for (const key of changedKeys) {
-        for (const payloadKey of CONFIG_PAYLOAD_KEYS_BY_DRAFT_KEY[key] ?? []) {
-          allowedPayloadKeys.add(payloadKey);
-        }
-      }
-    } else if (!isSystemManager) {
-      return {};
-    }
-    if (!isSystemManager && allowedPayloadKeys) {
-      allowedPayloadKeys = new Set([...allowedPayloadKeys].filter((key) => PERSONAL_CONFIG_PAYLOAD_KEYS.has(key)));
-      if (allowedPayloadKeys.size === 0) {
-        return {};
-      }
-    }
-
-    const shouldInclude = (key: string) => !allowedPayloadKeys || allowedPayloadKeys.has(key);
-    const mcpServers = shouldInclude("mcp_servers")
-      ? parseJsonObject(source.mcp_servers_text || "{}", "MCP Servers JSON") as Record<string, Record<string, unknown>>
-      : {};
-    const isCodexOAuth = source.llm_provider === "openai_responses" && source.llm_auth_mode === "codex";
-    const payload: Record<string, unknown> = {
-      llm_provider: isCodexOAuth ? "openai_responses" : "openai_compatible",
-      llm_auth_mode: isCodexOAuth ? "codex" : "api_key",
-      llm_api_base: source.llm_api_base,
-      llm_model: source.llm_model,
-      llm_codex_auth_file: source.llm_codex_auth_file ?? "",
-      llm_codex_api_base: source.llm_codex_api_base ?? "https://chatgpt.com/backend-api/codex",
-      llm_codex_model: source.llm_codex_model,
-      llm_temperature: source.llm_temperature,
-      llm_max_output_tokens: Math.max(0, Math.floor(Number(source.llm_max_output_tokens) || 0)),
-      llm_reasoning_effort: source.llm_reasoning_effort,
-      llm_tool_choice: source.llm_tool_choice || "auto",
-      image_generation_model: source.image_generation_model,
-      image_generation_api_base: source.image_generation_api_base,
-      ocr_model: source.ocr_model,
-      ocr_api_base: source.ocr_api_base,
-      embedding_auth_mode: source.embedding_auth_mode ?? "api_key",
-      embedding_api_base: source.embedding_api_base,
-      embedding_model: source.embedding_model,
-      embedding_provider: source.embedding_provider,
-      embedding_codex_auth_file: source.embedding_codex_auth_file ?? "",
-      embedding_codex_api_base: source.embedding_codex_api_base ?? "https://chatgpt.com/backend-api/codex",
-      embedding_codex_model: source.embedding_codex_model ?? "text-embedding-3-small",
-      workspace_dir: source.workspace_dir,
-      app_language: source.app_language,
-      app_theme_color: source.app_theme_color,
-      app_glass_intensity: source.app_glass_intensity,
-      auth_max_devices_per_user: Number(source.auth_max_devices_per_user) || 5,
-      agent_max_steps: Number(source.agent_max_steps),
-      agent_max_context_tokens: Number(source.agent_max_context_tokens),
-      agent_max_context_turns: Number(source.agent_max_context_turns),
-      agent_tool_allowlist: source.agent_tool_allowlist,
-      agent_allow_all_mcp_tools: source.agent_allow_all_mcp_tools,
-      multi_agent_enabled: source.multi_agent_enabled,
-      multi_agent_max_parallel_agents: Number(source.multi_agent_max_parallel_agents),
-      multi_agent_max_tasks_per_batch: Number(source.multi_agent_max_tasks_per_batch ?? 12),
-      multi_agent_task_timeout_seconds: Number(source.multi_agent_task_timeout_seconds ?? 180),
-      multi_agent_default_max_steps: Number(source.multi_agent_default_max_steps),
-      multi_agent_max_depth: Number(source.multi_agent_max_depth),
-      multi_agent_dangerous_tools: source.multi_agent_dangerous_tools,
-      multi_agent_roles: source.multi_agent_roles,
-      knowledge_enabled: source.knowledge_enabled,
-      memory_enabled: source.memory_enabled,
-      memory_auto_curate_enabled: source.memory_auto_curate_enabled,
-      memory_curator_min_importance: Number(source.memory_curator_min_importance),
-      memory_curator_min_confidence: Number(source.memory_curator_min_confidence),
-      scheduler_enabled: source.scheduler_enabled,
-      tracing_enabled: source.tracing_enabled,
-      product_analytics_enabled: source.product_analytics_enabled,
-      quant_enabled: source.quant_enabled,
-      quant_auto_trading_enabled: source.quant_auto_trading_enabled,
-      quant_initial_capital: Number(source.quant_initial_capital),
-      quant_max_position_pct: Number(source.quant_max_position_pct),
-      quant_max_daily_loss_pct: Number(source.quant_max_daily_loss_pct),
-      ibkr_enabled: source.ibkr_enabled,
-      ibkr_host: source.ibkr_host,
-      ibkr_port: Number(source.ibkr_port),
-      ibkr_client_id: Number(source.ibkr_client_id),
-      ibkr_account: source.ibkr_account,
-      ibkr_paper_trading: source.ibkr_paper_trading,
-      telegram_enabled: source.telegram_enabled,
-      telegram_chat_id: source.telegram_chat_id ?? "",
-      telegram_api_base: source.telegram_api_base ?? "https://api.telegram.org",
-      telegram_parse_mode: source.telegram_parse_mode ?? "",
-      debug: source.debug,
-      system_prompt: source.system_prompt,
-      mcp_servers: mcpServers,
-      mcp_tool_timeout_seconds: Number(source.mcp_tool_timeout_seconds) || 60,
-      longbridge_http_url: source.longbridge_http_url ?? "",
-      longbridge_auth_mode: source.longbridge_auth_mode ?? "apikey",
-      longbridge_quote_ws_url: source.longbridge_quote_ws_url ?? "",
-      search_api_url: source.search_api_url ?? "https://api.bocha.cn/v1/web-search",
-    };
-
-    if (source.llm_api_key.trim()) {
-      payload.llm_api_key = source.llm_api_key.trim();
-    }
-    if (source.embedding_api_key.trim()) {
-      payload.embedding_api_key = source.embedding_api_key.trim();
-    }
-    if (source.image_generation_api_key.trim()) payload.image_generation_api_key = source.image_generation_api_key.trim();
-    if (source.ocr_api_key.trim()) payload.ocr_api_key = source.ocr_api_key.trim();
-    if (source.telegram_bot_token.trim()) {
-      payload.telegram_bot_token = source.telegram_bot_token.trim();
-    }
-    if (source.longbridge_app_key.trim()) {
-      payload.longbridge_app_key = source.longbridge_app_key.trim();
-    }
-    if (source.longbridge_app_secret.trim()) {
-      payload.longbridge_app_secret = source.longbridge_app_secret.trim();
-    }
-    if (source.longbridge_access_token.trim()) {
-      payload.longbridge_access_token = source.longbridge_access_token.trim();
-    }
-    if (source.search_api_key.trim()) {
-      payload.search_api_key = source.search_api_key.trim();
-    }
-    // 账户编号与其他凭据一样，空输入表示保留已保存的掩码值。
-    if (source.ibkr_account?.trim()) {
-      payload.ibkr_account = source.ibkr_account.trim();
-    } else {
-      delete payload.ibkr_account;
-    }
-    return Object.fromEntries(
-      Object.entries(payload).filter(([key]) => shouldInclude(key)),
-    );
-  }
-
   function showConfigToast(kind: "success" | "error", message: string) {
     showToast({ kind, message, title: ui.config.title });
   }
@@ -450,7 +340,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
   async function persistConfigChanges(source: ConfigDraft, patch: Partial<ConfigDraft>) {
     const changedKeys = Object.keys(patch) as Array<keyof ConfigDraft>;
     if (changedKeys.length === 0) return null;
-    const payload = buildConfigPayload(source, changedKeys);
+    const payload = buildConfigPayload(source, changedKeys, auth.can("config:write"));
     if (!Object.keys(payload).length) return null;
     const saved = await saveConfig(payload);
     if ("app_glass_intensity" in payload) publishIntensity(saved.app_glass_intensity);
@@ -458,8 +348,14 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
   }
 
   function handleSaveConfig() {
-    const invalid = document.getElementById("config-form")?.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input:invalid, textarea:invalid, select:invalid");
+    const invalid = findInvalidConfigField();
     if (invalid) { invalid.reportValidity(); return; }
+    void configAutosaveRef.current?.flush();
+    marketSettings.editor.onSave();
+  }
+
+  function handleConfigBlur() {
+    if (findInvalidConfigField()) return;
     void configAutosaveRef.current?.flush();
     marketSettings.editor.onSave();
   }
@@ -749,11 +645,12 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
                       canReadMarket={auth.can("market:read")}
                       canWriteMarket={auth.can("market:write")}
                       config={config}
+                      configError={configError}
                       configState={configState}
                       draft={draft}
                       enabledCount={enabledCount}
                       handleSaveConfig={handleSaveConfig}
-                      onConfigBlur={handleSaveConfig}
+                      onConfigBlur={handleConfigBlur}
                       onConfigCompositionStart={() => configAutosaveRef.current?.compositionStart()}
                       onConfigCompositionEnd={() => configAutosaveRef.current?.compositionEnd()}
                       onLongbridgeAuthChanged={applyLongbridgeOAuthStatus}
@@ -761,7 +658,11 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
                       language={language}
                       marketSettings={marketSettings.editor}
                       patchDraft={patchDraft}
-                      setDraft={() => { configAutosaveRef.current?.reset(); marketSettings.reset(); }}
+                      setDraft={() => {
+                        setConfigError(null);
+                        configAutosaveRef.current?.reset();
+                        marketSettings.reset();
+                      }}
                     />
                   ) : null}
                 </Suspense>
