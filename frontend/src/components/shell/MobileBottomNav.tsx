@@ -1,7 +1,6 @@
 import { getMessages, i18n, type AppLanguage } from "@/i18n";
 import { followInternalLink, pathForPage } from "@/lib/routes";
 import type { Page } from "@/types/ui";
-import { Button as GlassButton, TabBar, type TabBarItem } from "glisse";
 import {
   BookOpen,
   BriefcaseBusiness,
@@ -12,22 +11,61 @@ import {
   Radar,
   Star,
 } from "lucide-react";
-import { forwardRef, useMemo, type AnchorHTMLAttributes, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { memo, useMemo, type CSSProperties, type ReactNode, type RefObject } from "react";
+
+export const QUICK_NAV_CANDIDATES: readonly Page[] = [
+  "overview",
+  "watchlist",
+  "portfolio",
+  "earnings",
+  "knowledge",
+  "scheduler",
+  "quant",
+];
+
+export const MAX_QUICK_TABS = 4;
 
 interface QuickNavSpec {
   id: Page;
+  href: string;
   label: string;
   icon: ReactNode;
 }
 
-const MAX_QUICK_TABS = 4;
+function quickNavIcon(id: Page): ReactNode {
+  switch (id) {
+    case "overview": return <Home strokeWidth={1.85} />;
+    case "watchlist": return <Star strokeWidth={1.85} />;
+    case "portfolio": return <BriefcaseBusiness strokeWidth={1.85} />;
+    case "earnings": return <Radar strokeWidth={1.85} />;
+    case "knowledge": return <BookOpen strokeWidth={1.85} />;
+    case "scheduler": return <Clock strokeWidth={1.85} />;
+    case "quant": return <LineChart strokeWidth={1.85} />;
+    default: return <Home strokeWidth={1.85} />;
+  }
+}
+
+function quickNavLabel(id: Page, language: AppLanguage): string {
+  const primary = getMessages(language).shell.primary;
+  const nav = i18n[language].nav;
+  switch (id) {
+    case "overview": return primary.today;
+    case "watchlist": return primary.companies;
+    case "portfolio": return primary.portfolio;
+    case "earnings": return primary.earnings;
+    case "knowledge": return primary.knowledge;
+    case "scheduler": return primary.alerts;
+    case "quant": return nav.quant[0];
+    default: return nav[id as keyof typeof nav]?.[0] ?? id;
+  }
+}
 
 /**
- * 移动端底部液态玻璃导航栏：左侧为可拖拽/弹性折射的快捷切换胶囊，右侧为独立 AI 对话玻璃球。
+ * 移动端底部液态玻璃导航栏：纯 CSS 液态玻璃材质 + GPU 合成滑动指示器，
+ * 避免 JS 弹簧循环、Canvas 位移贴图与 SVG 滤镜在移动端滚动/点击时引发掉帧。
  */
-export function MobileBottomNav({
+export const MobileBottomNav = memo(function MobileBottomNav({
   canChat,
-  canPage,
   chatOpen,
   chatTriggerRef,
   language,
@@ -35,9 +73,9 @@ export function MobileBottomNav({
   onOpenChat,
   page,
   refractWorkspace,
+  tabSignature,
 }: {
   canChat: boolean;
-  canPage: (target: Page) => boolean;
   chatOpen: boolean;
   chatTriggerRef?: RefObject<HTMLButtonElement | null>;
   language: AppLanguage;
@@ -45,67 +83,25 @@ export function MobileBottomNav({
   onOpenChat: () => void;
   page: Page | null;
   refractWorkspace: boolean;
+  tabSignature: string;
 }) {
   const shell = getMessages(language).shell;
-  const nav = i18n[language].nav;
 
-  // 优先展示高频主能力（今日、公司、组合、财报），若角色裁剪了某项则顺延补齐其余主工作台入口。
   const quickTabs = useMemo<QuickNavSpec[]>(() => {
-    const candidates: QuickNavSpec[] = [
-      { id: "overview", label: shell.primary.today, icon: <Home strokeWidth={1.85} /> },
-      { id: "watchlist", label: shell.primary.companies, icon: <Star strokeWidth={1.85} /> },
-      { id: "portfolio", label: shell.primary.portfolio, icon: <BriefcaseBusiness strokeWidth={1.85} /> },
-      { id: "earnings", label: shell.primary.earnings, icon: <Radar strokeWidth={1.85} /> },
-      { id: "knowledge", label: shell.primary.knowledge, icon: <BookOpen strokeWidth={1.85} /> },
-      { id: "scheduler", label: shell.primary.alerts, icon: <Clock strokeWidth={1.85} /> },
-      { id: "quant", label: nav.quant[0], icon: <LineChart strokeWidth={1.85} /> },
-    ];
-    return candidates.filter((entry) => canPage(entry.id)).slice(0, MAX_QUICK_TABS);
-  }, [canPage, nav.quant, shell.primary]);
+    if (!tabSignature) return [];
+    const ids = tabSignature.split(",") as Page[];
+    return ids.map((id) => ({
+      id,
+      href: pathForPage(id),
+      label: quickNavLabel(id, language),
+      icon: quickNavIcon(id),
+    }));
+  }, [language, tabSignature]);
 
-  const tabItems = useMemo<TabBarItem[]>(
-    () =>
-      quickTabs.map((item) => ({
-        value: item.id,
-        label: item.label,
-        icon: item.icon,
-        href: pathForPage(item.id),
-      })),
-    [quickTabs],
-  );
-
-  const pageByHref = useMemo(
-    () => new Map<string, Page>(quickTabs.map((item) => [pathForPage(item.id), item.id])),
-    [quickTabs],
-  );
-
-  // 自定义链接组件拦截普通点击，支持在子路由（如 /dashboard/watchlist、/security/...）上再次点按同组 Tab 返回主视图。
-  const BottomTabLink = useMemo(
-    () =>
-      forwardRef<HTMLAnchorElement, AnchorHTMLAttributes<HTMLAnchorElement>>(function BottomTabLink(
-        { href, onClick, ...props },
-        ref,
-      ) {
-        return (
-          <a
-            {...props}
-            href={href}
-            onClick={(event) => {
-              onClick?.(event);
-              const target = href ? pageByHref.get(href) : undefined;
-              if (target) followInternalLink(event, () => onNavigate(target));
-            }}
-            ref={ref}
-          />
-        );
-      }),
-    [onNavigate, pageByHref],
-  );
-
-  if (chatOpen || (tabItems.length === 0 && !canChat)) return null;
+  if (chatOpen || (quickTabs.length === 0 && !canChat)) return null;
 
   const sectionPage: Page | null = page === "company" ? "watchlist" : page;
-  const activeTabValue = sectionPage && tabItems.some((item) => item.value === sectionPage) ? sectionPage : null;
+  const activeIndex = sectionPage ? quickTabs.findIndex((item) => item.id === sectionPage) : -1;
   const refraction = refractWorkspace ? undefined : "off";
   const chatLabel = shell.mobileChatButton;
 
@@ -115,37 +111,54 @@ export function MobileBottomNav({
       data-glisse-refraction={refraction}
     >
       <div className="mobile-bottom-nav-dock">
-        {tabItems.length > 0 ? (
-          <div
-            className="mobile-bottom-nav-tabs-wrap"
-            style={{ "--tab-count": tabItems.length } as CSSProperties}
+        {quickTabs.length > 0 ? (
+          <nav
+            aria-label={shell.bottomNavigation}
+            className="mobile-bottom-nav-tabs"
+            data-glisse-refraction={refraction}
+            data-has-active={activeIndex >= 0 ? "true" : "false"}
+            style={{
+              "--tab-count": quickTabs.length,
+              "--active-index": Math.max(activeIndex, 0),
+            } as CSSProperties}
           >
-            <TabBar
-              aria-label={shell.bottomNavigation}
-              className="mobile-bottom-nav-tabs"
-              data-glisse-refraction={refraction}
-              items={tabItems}
-              link={BottomTabLink}
-              onValueChange={(next) => onNavigate(next as Page)}
-              value={activeTabValue}
-            />
-          </div>
+            <span aria-hidden="true" className="mobile-bottom-nav-indicator" />
+            {quickTabs.map((item) => {
+              const active = item.id === sectionPage;
+              return (
+                <a
+                  aria-current={active ? "page" : undefined}
+                  className="mobile-bottom-nav-tab"
+                  data-active={active ? "true" : undefined}
+                  draggable={false}
+                  href={item.href}
+                  key={item.id}
+                  onClick={(event) => followInternalLink(event, () => onNavigate(item.id))}
+                >
+                  <span aria-hidden="true" className="mobile-bottom-nav-icon">
+                    {item.icon}
+                  </span>
+                  <span className="mobile-bottom-nav-label">{item.label}</span>
+                </a>
+              );
+            })}
+          </nav>
         ) : null}
         {canChat ? (
-          <GlassButton
+          <button
             aria-expanded={chatOpen}
             aria-label={chatLabel}
             className="mobile-bottom-nav-chat"
             data-glisse-refraction={refraction}
-            icon={<MessageSquareText strokeWidth={1.9} />}
             onClick={onOpenChat}
             ref={chatTriggerRef}
-            tint="hsl(var(--primary))"
             title={chatLabel}
             type="button"
-          />
+          >
+            <MessageSquareText aria-hidden="true" strokeWidth={1.9} />
+          </button>
         ) : null}
       </div>
     </div>
   );
-}
+});

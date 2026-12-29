@@ -5,7 +5,7 @@ import { useConfirmDialog } from "@/components/common/ConfirmDialog";
 import { useToast } from "@/components/common/Toast";
 import { DashboardMobileChatDock } from "@/components/shell/DashboardMobileChatDock";
 import { Header } from "@/components/shell/Header";
-import { MobileBottomNav } from "@/components/shell/MobileBottomNav";
+import { MAX_QUICK_TABS, MobileBottomNav, QUICK_NAV_CANDIDATES } from "@/components/shell/MobileBottomNav";
 import { PageFallback } from "@/components/shell/PageFallback";
 import { ScreenWakeLockProvider } from "@/components/shell/ScreenWakeLock";
 import { Button } from "@/components/ui/button";
@@ -173,6 +173,9 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
     return readStoredText(LEGACY_MOBILE_CHROME_HIDDEN_KEY, "") !== "true";
   });
   const [isMobileViewport, setIsMobileViewport] = useState(() => isCompactChatViewport());
+  const [isCompactNavViewport, setIsCompactNavViewport] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(max-width: 1119px)").matches,
+  );
   const [dashboardChatExpanded, setDashboardChatExpanded] = useState(false);
   const [dashboardChatDrawerOpen, setDashboardChatDrawerOpen] = useState(false);
   const [dashboardChatFullscreen, setDashboardChatFullscreen] = useState(false);
@@ -256,6 +259,14 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
     handleChange();
     media.addEventListener("change", handleChange);
     return () => media.removeEventListener("change", handleChange);
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 1119px)");
+    const sync = () => setIsCompactNavViewport(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
   }, []);
 
   useEffect(() => {
@@ -504,7 +515,17 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
     ],
   );
 
-  const hasBottomNav = Boolean(activePage);
+  const handleNavigateRef = useRef(handleNavigate);
+  handleNavigateRef.current = handleNavigate;
+  const stableNavigate = useCallback((nextPage: Page) => {
+    handleNavigateRef.current(nextPage);
+  }, []);
+  const handleOpenBottomChat = useCallback(() => {
+    lastChatTriggerRef.current = bottomChatTriggerRef.current;
+    setDashboardChatDrawerOpen(true);
+  }, []);
+  const quickTabSignature = QUICK_NAV_CANDIDATES.filter((id) => canPage(id)).slice(0, MAX_QUICK_TABS).join(",");
+  const hasBottomNav = Boolean(activePage) && isCompactNavViewport;
   const isChartWorkspace = activePage === "watchlist" || (activePage === "company" && companyRoute.tab === "chart");
 
   return (
@@ -713,14 +734,14 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
           {hasBottomNav ? (
             <MobileBottomNav
               canChat={canReadChat}
-              canPage={canPage}
               chatOpen={dashboardChatDrawerOpen}
               chatTriggerRef={bottomChatTriggerRef}
               language={language}
-              onNavigate={handleNavigate}
-              onOpenChat={() => openMobileChatFrom(bottomChatTriggerRef.current)}
+              onNavigate={stableNavigate}
+              onOpenChat={handleOpenBottomChat}
               page={activePage}
               refractWorkspace={refractWorkspace}
+              tabSignature={quickTabSignature}
             />
           ) : null}
           {isMobileViewport && canReadChat ? (
