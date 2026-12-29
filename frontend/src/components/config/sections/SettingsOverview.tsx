@@ -75,11 +75,11 @@ export function SettingsOverview({
 
               return (
                 <div
-                  className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3.5 first:pt-0 last:pb-0"
+                  className="flex min-w-0 items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                   key={check.component}
                 >
-                  <div className="min-w-0 flex-1 basis-52">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                       <span
                         className={cn(
                           "size-2 shrink-0 rounded-full",
@@ -109,13 +109,14 @@ export function SettingsOverview({
                             : layoutCopy.needsSetup}
                       </Badge>
                     </div>
-                    <p className="mt-1 pl-4 text-xs leading-5 text-muted-foreground">{check.detail}</p>
+                    <p className="mt-1 pl-3.5 text-xs leading-5 text-muted-foreground sm:pl-4">{check.detail}</p>
                   </div>
                   {testable ? (
                     <Button
+                      className="shrink-0"
                       disabled={!check.configured || testingComponent !== null}
                       onClick={() => handleConnectionTest(check.component as "llm" | "embedding" | "longbridge")}
-                      size="sm"
+                      size="xs"
                       type="button"
                       variant="outline"
                     >
@@ -134,18 +135,18 @@ export function SettingsOverview({
         {connectionMessage ? (
           <p
             role="status"
-            className="mt-4 flex items-start gap-2 rounded-xl border border-border/60 bg-muted/35 px-3.5 py-2.5 text-xs leading-5 text-foreground"
+            className="mt-3.5 flex items-start gap-2 rounded-lg border border-border/60 bg-muted/35 px-3 py-2 text-xs leading-5 text-foreground"
           >
             <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
             <span>{connectionMessage}</span>
           </p>
         ) : null}
 
-        <div className="config-subpanel mt-5 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs leading-5 text-muted-foreground">
+        <div className="config-subpanel mt-4 flex flex-wrap items-center justify-between gap-2.5 sm:mt-5">
+          <span className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
             {getMessages(language).settings.sampleDataHint}
           </span>
-          <Button disabled={demoDataLoading} onClick={handleSeedDemoData} size="sm" type="button" variant="outline">
+          <Button className="shrink-0" disabled={demoDataLoading} onClick={handleSeedDemoData} size="xs" type="button" variant="outline">
             {demoDataLoading ? <Loader2 className="animate-spin" /> : <WandSparkles />}
             {getMessages(language).settings.loadSampleData}
           </Button>

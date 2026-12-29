@@ -28,21 +28,21 @@ export function CompanyWorkspacePage({
   const tabs = companyTabs.filter(({ permission }) => canPermission(permission));
   const allowed = tabs.some(({ id }) => id === tab);
   return (
-    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full">
+    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-xl lg:h-full">
       <div className="page-toolbar flex items-center gap-2">
-        <Building2 className="size-5 text-primary" />
-        <h1 className="text-base font-semibold">{symbol}</h1>
+        <Building2 className="size-4 text-primary" />
+        <h1 className="truncate text-base font-semibold">{symbol}</h1>
         {onReturnToMovers && (
-          <Button asChild className="ml-auto" size="sm" variant="ghost">
+          <Button asChild className="ml-auto shrink-0" size="sm" variant="ghost">
             <a href={pathForPage("overview")} onClick={(event) => followInternalLink(event, onReturnToMovers)}>
               <ArrowLeft />{getMessages(language).dashboard.backToWatchlist}
             </a>
           </Button>
         )}
       </div>
-      <div className="flex flex-wrap gap-1 border-b border-border/70 px-3 py-2">
+      <div className="scrollbar-none flex items-center gap-1 overflow-x-auto border-b border-border/60 px-3 py-2">
         {tabs.map(({ id, icon: Icon }) => (
-          <Button key={id} onClick={() => onNavigateTab(id)} size="sm" variant={tab === id ? "secondary" : "ghost"}>
+          <Button className="shrink-0" key={id} onClick={() => onNavigateTab(id)} size="sm" variant={tab === id ? "secondary" : "ghost"}>
             <Icon />{getMessages(language).company.tabs[id]}
           </Button>
         ))}

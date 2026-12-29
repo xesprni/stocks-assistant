@@ -199,8 +199,8 @@ export function SkillsPage({ confirmAction, language }: SkillsPageProps) {
   const selectedInstalled = Boolean(selectedLocalSkill);
 
   return (
-    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full">
-      <div className="page-toolbar flex flex-wrap items-center justify-end gap-2">
+    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-xl lg:h-full">
+      <div className="page-toolbar flex flex-wrap items-center justify-between gap-2">
         <Badge variant="outline">{formatTemplate(copy.count, { count: skills.length })}</Badge>
         <Button variant="outline" size="sm" onClick={loadSkills} disabled={isLoading}>
           {isLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
@@ -210,7 +210,7 @@ export function SkillsPage({ confirmAction, language }: SkillsPageProps) {
 
       <div className="panel-body min-h-0 flex-1 lg:overflow-y-auto">
         <div className="space-y-5">
-          <div className="min-w-0 space-y-3 rounded-md border border-border/80 bg-background/50 p-3">
+          <div className="min-w-0 space-y-3 rounded-xl border border-border/80 bg-background/50 p-3 sm:p-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -221,8 +221,9 @@ export function SkillsPage({ confirmAction, language }: SkillsPageProps) {
               </div>
             </div>
 
-            <form className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]" onSubmit={handleSearch}>
+            <form className="flex gap-2" onSubmit={handleSearch}>
               <Input
+                className="min-w-0 flex-1"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={copy.searchPlaceholder}
@@ -305,9 +306,9 @@ export function SkillsPage({ confirmAction, language }: SkillsPageProps) {
                 {skills.map((skill) => (
                   <div
                     key={skill.name}
-                    className="message-bubble min-w-0 overflow-hidden rounded-md border border-border/80 bg-card/80 p-3 transition-colors hover:border-primary/50"
+                    className="message-bubble min-w-0 overflow-hidden rounded-xl border border-border/80 bg-card/80 p-3 transition-colors hover:border-primary/50"
                   >
-                    <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex min-w-0 flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
                           <span className="min-w-0 max-w-full break-all text-sm font-semibold sm:truncate">{skill.name}</span>
@@ -325,7 +326,7 @@ export function SkillsPage({ confirmAction, language }: SkillsPageProps) {
                           <p className="mt-1 max-w-full overflow-hidden text-ellipsis whitespace-nowrap font-mono text-[10px] text-muted-foreground/60">{skill.file_path}</p>
                         ) : null}
                       </div>
-                      <div className="flex shrink-0 items-center justify-end gap-2 self-end sm:self-auto">
+                      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border/50 pt-2 sm:border-t-0 sm:pt-0">
                         {toggling === skill.name ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
                         <Switch
                           aria-label={skill.name}
@@ -335,8 +336,9 @@ export function SkillsPage({ confirmAction, language }: SkillsPageProps) {
                         />
                         <Button
                           aria-label={`${copy.delete} ${skill.name}`}
+                          className="text-muted-foreground hover:text-destructive"
                           disabled={skill.source === "builtin" || deleting === skill.name}
-                          size="icon"
+                          size="icon-sm"
                           variant="ghost"
                           onClick={() => handleDeleteSkill(skill)}
                         >
@@ -417,16 +419,16 @@ function SkillPreviewDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative flex max-h-[min(88dvh,calc(100dvh-3rem))] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-border bg-card shadow-2xl"
+        className="relative flex max-h-[min(88dvh,calc(100dvh-3rem))] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
       >
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/80 px-4 py-3">
           <div className="flex items-center gap-2">
             <FileText className="size-4 text-primary" />
             <p id={titleId} className="text-sm font-semibold">{copy.previewTitle}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {publicHttpUrl(detail?.canonical_url) ? (
-              <Button asChild variant="outline" size="sm">
+              <Button asChild variant="outline" size="xs">
                 <a href={publicHttpUrl(detail?.canonical_url)} target="_blank" rel="noopener noreferrer">
                   <ExternalLink />
                   {copy.openInClawHub}
@@ -434,12 +436,12 @@ function SkillPreviewDialog({
               </Button>
             ) : null}
             {detail ? (
-              <Button size="sm" disabled={installed || installing} onClick={onInstall}>
+              <Button size="xs" disabled={installed || installing} onClick={onInstall}>
                 {installing ? <Loader2 className="animate-spin" /> : <Download />}
                 {installed ? copy.installed : installing ? copy.installing : copy.install}
               </Button>
             ) : null}
-            <Button ref={closeRef} aria-label={commonClose} size="icon" variant="ghost" onClick={onClose}>
+            <Button ref={closeRef} aria-label={commonClose} size="icon-sm" variant="ghost" onClick={onClose}>
               <X />
             </Button>
           </div>

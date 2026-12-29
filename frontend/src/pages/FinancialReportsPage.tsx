@@ -270,9 +270,9 @@ function WatchlistSearchSelect({
         aria-haspopup="listbox"
         aria-label={copy.selectWatchlist}
         className={cn(
-          "flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-background/70 px-3 py-1.5 text-left text-sm text-foreground shadow-sm transition-all",
-          "hover:border-primary/45 hover:bg-background focus-visible:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20",
-          open && "border-primary/60 bg-background ring-2 ring-primary/15",
+          "apple-control apple-pressable flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-border/90 bg-[var(--control-bg)] px-3 py-1.5 text-left text-sm text-foreground shadow-[var(--control-shadow)] transition-[background-color,border-color,box-shadow,transform] duration-150",
+          "hover:border-primary/45 hover:bg-[var(--control-hover-bg)] focus-visible:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/18",
+          open && "border-primary/60 bg-[var(--control-selected-bg)] ring-2 ring-primary/15",
           disabled && "cursor-not-allowed opacity-50",
         )}
         disabled={disabled}
@@ -451,10 +451,10 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
   return (
     <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full">
       <div className="page-toolbar flex flex-col items-end gap-2">
-        <form className="grid w-full min-w-0 gap-2 min-[480px]:grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center lg:justify-end" onSubmit={handleSubmit}>
-          {data?.symbol ? <Badge variant="outline" className="h-8">{data.symbol}</Badge> : null}
+        <form className="grid w-full min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center lg:justify-end" onSubmit={handleSubmit}>
+          {data?.symbol ? <Badge variant="outline" className="col-span-2 h-7 w-fit sm:col-span-3 lg:col-span-1 lg:h-8">{data.symbol}</Badge> : null}
           <WatchlistSearchSelect
-            className="lg:w-52"
+            className="col-span-2 sm:col-span-1 lg:w-52"
             copy={copy}
             disabled={isLoadingWatchlist}
             isLoading={isLoadingWatchlist}
@@ -463,9 +463,9 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
             value={selectedWatchlistSymbol}
           />
           <div className="relative min-w-0 lg:w-40">
-            <Building2 className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Building2 className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
-              className="pl-8 uppercase"
+              className="pl-7 pr-2 text-xs uppercase sm:text-sm"
               value={draftSymbol}
               onChange={(event) => setDraftSymbol(event.target.value)}
               placeholder={copy.symbolPlaceholder}
@@ -485,7 +485,7 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
             options={periodOptions}
             value={period}
           />
-          <Button type="submit" disabled={isLoading || !draftSymbol.trim()}>
+          <Button className="col-span-1 sm:col-span-1" type="submit" disabled={isLoading || !draftSymbol.trim()}>
             {isLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
             {copy.refresh}
           </Button>
@@ -493,7 +493,7 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
       </div>
 
       <div className="panel-body flex min-h-0 flex-1 flex-col gap-3 lg:overflow-hidden">
-        <div className="grid shrink-0 grid-cols-2 gap-3 md:grid-cols-3">
+        <div className="grid shrink-0 grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3">
           <div className="metric-tile">
             <p className="text-[11px] text-muted-foreground">{copy.statements}</p>
             <p className="text-lg font-semibold tabular-nums">{data?.statements.length ?? 0}</p>
@@ -502,7 +502,7 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
             <p className="text-[11px] text-muted-foreground">{copy.rows}</p>
             <p className="text-lg font-semibold tabular-nums">{totalRows}</p>
           </div>
-          <div className="metric-tile">
+          <div className="metric-tile col-span-2 md:col-span-1">
             <p className="text-[11px] text-muted-foreground">{copy.source}</p>
             <p className="truncate text-lg font-semibold">Longbridge SDK</p>
           </div>
@@ -533,7 +533,7 @@ export function FinancialReportsPage({ initialSymbol, language }: FinancialRepor
           </div>
         ) : data?.statements.length ? (
           <Tabs value={activeStatement?.code ?? ""} onValueChange={setActive} className="flex min-h-0 flex-1 flex-col">
-            <TabsList className="mb-3 max-w-full shrink-0 justify-start overflow-x-auto">
+            <TabsList className="scrollbar-none mb-3 max-w-full shrink-0 justify-start overflow-x-auto">
               {data.statements.map((statement) => (
                 <TabsTrigger key={statement.code} value={statement.code}>
                   {statement.name}

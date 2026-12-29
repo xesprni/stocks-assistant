@@ -533,8 +533,8 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
                 <Suspense fallback={<PageFallback />}>
                   {!activePage ? (
                     <section className="grid min-h-[min(32rem,70dvh)] place-items-center" role="status">
-                      <div className="apple-material-thick max-w-md rounded-[1.75rem] border border-border/60 px-7 py-8 text-center shadow-xl">
-                        <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-muted text-muted-foreground">
+                      <div className="apple-material-thick max-w-md rounded-2xl border border-border/60 px-6 py-7 text-center shadow-xl">
+                        <span className="mx-auto grid size-11 place-items-center rounded-xl bg-muted text-muted-foreground">
                           <ShieldCheck className="size-5" />
                         </span>
                         <h1 className="mt-4 text-xl font-semibold tracking-[-0.02em] text-foreground">{ui.shell.noPageAccessTitle}</h1>

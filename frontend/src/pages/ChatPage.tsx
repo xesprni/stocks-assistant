@@ -292,8 +292,8 @@ export function ChatPage({
       >
         <div
           className={cn(
-            "chat-composer-surface mr-auto flex w-full flex-col rounded-[30px] border border-border/80 bg-background/95 px-3 py-2 shadow-[var(--control-shadow)] transition-all focus-within:border-primary/45 focus-within:ring-2 focus-within:ring-primary/15 sm:px-4 sm:py-3",
-            largeComposer ? "min-h-[150px]" : "min-h-[48px] sm:min-h-[60px]",
+            "chat-composer-surface mr-auto flex w-full flex-col rounded-2xl border border-border/80 bg-background/95 px-3 py-2 shadow-[var(--control-shadow)] transition-all focus-within:border-primary/45 focus-within:ring-2 focus-within:ring-primary/15 sm:px-3.5 sm:py-2.5",
+            largeComposer ? "min-h-[136px]" : "min-h-[48px] sm:min-h-[56px]",
           )}
         >
           <div className="chat-composer-input flex min-h-0 flex-1 items-start gap-2">
@@ -302,8 +302,8 @@ export function ChatPage({
               ref={composerRef}
               rows={2}
               className={cn(
-                "max-h-[180px] min-w-0 flex-1 resize-none border-0 bg-transparent px-0 py-1 text-[18px] leading-7 shadow-none focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0",
-                largeComposer ? "min-h-[78px]" : "min-h-8 text-[15px] leading-6 sm:min-h-10",
+                "max-h-[180px] min-w-0 flex-1 resize-none border-0 bg-transparent px-0 py-1 text-[16px] leading-6 shadow-none focus-visible:border-transparent focus-visible:bg-transparent focus-visible:ring-0",
+                largeComposer ? "min-h-[72px]" : "min-h-8 text-[14px] leading-6 sm:min-h-9",
                 embedded && "text-[14px] leading-6",
               )}
               onChange={(event) => setPrompt(event.target.value)}
@@ -328,22 +328,22 @@ export function ChatPage({
             />
             <Button
               aria-label={closeComposerLabel}
-              className="chat-composer-collapse size-11 shrink-0 rounded-full xl:hidden"
+              className="chat-composer-collapse shrink-0 rounded-lg xl:hidden"
               onClick={closeMobileComposer}
               size="icon"
               title={closeComposerLabel}
               type="button"
               variant="ghost"
             >
-              <ChevronDown className="size-5" />
+              <ChevronDown className="size-4" />
             </Button>
           </div>
-          <div className="chat-composer-actions mt-1 flex items-end justify-between gap-2 sm:mt-2 sm:gap-3">
+          <div className="chat-composer-actions mt-1.5 flex items-center justify-between gap-2 sm:mt-2 sm:gap-3">
             <div className="flex shrink-0 items-center gap-1">
               <Button
                 aria-label={common.newChat}
                 aria-busy={isCreatingConversation}
-                className="h-9 w-9 shrink-0 rounded-2xl text-muted-foreground hover:text-foreground sm:h-10 sm:w-10"
+                className="shrink-0 text-muted-foreground hover:text-foreground"
                 disabled={isSending || isCreatingConversation || isNewConversation}
                 onClick={handleNew}
                 size="icon"
@@ -351,13 +351,13 @@ export function ChatPage({
                 type="button"
                 variant="ghost"
               >
-                {isCreatingConversation ? <Loader2 className="size-4 animate-spin sm:size-5" /> : <Plus className="size-4 sm:size-5" />}
+                {isCreatingConversation ? <Loader2 className="animate-spin" /> : <Plus />}
               </Button>
               <Button
                 aria-label={thinkingLabel}
                 aria-pressed={thinkingEnabled}
                 className={cn(
-                  "h-9 w-9 shrink-0 rounded-2xl transition-colors sm:h-10 sm:w-10",
+                  "shrink-0 transition-colors",
                   thinkingEnabled
                     ? "bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary"
                     : "text-muted-foreground hover:text-foreground",
@@ -368,17 +368,17 @@ export function ChatPage({
                 type="button"
                 variant="ghost"
               >
-                <BrainCircuit className="size-4 sm:size-5" />
+                <BrainCircuit />
               </Button>
             </div>
             <div className="flex min-w-0 items-center gap-1.5">
               {isSending ? (
-                <Button aria-label={chatCopy.stop} className="h-9 w-9 shrink-0 rounded-full sm:h-10 sm:w-10" onClick={handleStopStreaming} title={chatCopy.stop} type="button" variant="destructive">
-                  <Square className="size-4 fill-current" />
+                <Button aria-label={chatCopy.stop} className="shrink-0" onClick={handleStopStreaming} size="icon" title={chatCopy.stop} type="button" variant="destructive">
+                  <Square className="size-3.5 fill-current" />
                 </Button>
               ) : null}
-              <Button aria-label={sendLabel} className="h-9 shrink-0 rounded-full px-3 text-xs sm:h-10 sm:px-4 sm:text-sm" disabled={!canSubmit} title={sendLabel} type="submit">
-                {isInputBusy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+              <Button aria-label={sendLabel} className="shrink-0 px-3" disabled={!canSubmit} size="sm" title={sendLabel} type="submit">
+                {isInputBusy ? <Loader2 className="animate-spin" /> : <Send />}
                 <span>{sendLabel}</span>
               </Button>
             </div>
@@ -411,14 +411,14 @@ export function ChatPage({
   return (
     <div className={cn("chat-page flex h-full min-h-0 flex-1 overflow-hidden", embedded && "min-h-0 rounded-none")}>
       <section className="finance-flat-page flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
-        <div className={cn("chat-header shrink-0 border-b border-border/60 px-3 py-3 sm:px-4", embedded && "py-2.5")}>
-          <div className="flex items-center justify-between gap-3">
-            <h1 className={cn("truncate font-semibold tracking-normal", embedded ? "text-base sm:text-lg" : "text-3xl sm:text-4xl")}>{uiCopy.title}</h1>
-            <div className="chat-header-actions flex shrink-0 items-center gap-2">
+        <div className={cn("chat-header shrink-0 border-b border-border/60 px-3 py-2.5 sm:px-4", embedded && "py-2")}>
+          <div className="flex items-center justify-between gap-2">
+            <h1 className={cn("truncate font-semibold tracking-normal", embedded ? "text-base" : "text-xl sm:text-2xl")}>{uiCopy.title}</h1>
+            <div className="chat-header-actions flex shrink-0 items-center gap-1">
               <Button
                 aria-label={common.newChat}
                 aria-busy={isCreatingConversation}
-                className="h-11 w-11 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground sm:h-12 sm:w-12"
+                className="text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                 disabled={isSending || isCreatingConversation || isNewConversation}
                 onClick={handleNew}
                 size="icon"
@@ -426,7 +426,7 @@ export function ChatPage({
                 type="button"
                 variant="ghost"
               >
-                {isCreatingConversation ? <Loader2 className="size-5 animate-spin" /> : <PencilLine className="size-5" />}
+                {isCreatingConversation ? <Loader2 className="animate-spin" /> : <PencilLine />}
               </Button>
               <div className="relative" ref={historyMenuRef} onKeyDown={(event) => {
                 if (!historyOpen || event.key !== "Escape" || event.nativeEvent.isComposing) return;
@@ -439,7 +439,7 @@ export function ChatPage({
                   aria-expanded={historyOpen}
                   aria-haspopup="menu"
                   aria-label={common.history}
-                  className="h-11 w-11 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground sm:h-12 sm:w-12"
+                  className="text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                   onClick={(event) => {
                     event.currentTarget.focus({ preventScroll: true });
                     setHistoryOpen((current) => !current);
@@ -450,13 +450,12 @@ export function ChatPage({
                   type="button"
                   variant="ghost"
                 >
-                  <History className="size-5" />
+                  <History />
                 </Button>
                 {historyOpen ? (
                   <div
                     className={cn(
-                      "chat-history-menu absolute top-[calc(100%+0.5rem)] z-40 max-h-[min(520px,72dvh)] w-[calc(100vw-1.5rem)] max-w-[22rem] overflow-hidden rounded-xl border border-border/90 bg-popover/95 p-2 shadow-2xl backdrop-blur lg:right-0 lg:max-h-none lg:w-[320px] lg:max-w-[calc(100vw-2rem)] lg:rounded-lg",
-                      embedded ? "right-[-2.75rem]" : "right-[-3.25rem] sm:right-[-3.5rem]",
+                      "chat-history-menu absolute right-0 top-[calc(100%+0.45rem)] z-40 max-h-[min(520px,72dvh)] w-[calc(100vw-1.5rem)] max-w-[22rem] overflow-hidden rounded-xl border border-border/90 bg-popover/95 p-2 shadow-2xl backdrop-blur lg:max-h-none lg:w-[320px] lg:max-w-[calc(100vw-2rem)]",
                     )}
                   >
                     <div className="mb-2 flex items-center justify-between gap-2 px-1">
@@ -467,25 +466,26 @@ export function ChatPage({
                       {conversations.length > 0 ? (
                         <Button
                           aria-label={uiCopy.clearAllHistory}
-                          className="h-7 shrink-0 px-2 text-[11px]"
+                          className="shrink-0"
                           onClick={handleClearAllHistory}
-                          size="sm"
+                          size="xs"
                           type="button"
                           variant="outline"
                         >
-                          <Trash2 className="size-3" />
+                          <Trash2 />
                           {uiCopy.clearAllHistory}
                         </Button>
                       ) : null}
                     </div>
                     {activeId ? (
                       <Button
-                        className="mb-2 h-8 w-full justify-start px-2 text-xs"
+                        className="mb-2 w-full justify-start"
                         onClick={handleClearCurrent}
+                        size="xs"
                         type="button"
                         variant="ghost"
                       >
-                        <Trash2 className="size-3.5" />
+                        <Trash2 />
                         {uiCopy.clearCurrent}
                       </Button>
                     ) : null}
@@ -538,21 +538,18 @@ export function ChatPage({
               </div>
               <Button
                 aria-label={embedded ? expandLabel : uiCopy.fullscreen}
-                className={cn(
-                  "h-11 w-11 rounded-full text-muted-foreground hover:bg-muted/70 hover:text-foreground sm:h-12 sm:w-12",
-                  embedded && "h-9 w-9 sm:h-9 sm:w-9",
-                )}
+                className="text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                 onClick={handleToggleFullscreen}
                 size="icon"
                 title={embedded ? expandLabel : uiCopy.fullscreen}
                 type="button"
                 variant="ghost"
               >
-                {embedded && expanded ? <Minimize2 className="size-4" /> : <Maximize2 className={embedded ? "size-4" : "size-5"} />}
+                {embedded && expanded ? <Minimize2 /> : <Maximize2 />}
               </Button>
               {onClose ? (
-                <Button aria-label={getMessages(language).shell.closeMobileChatLabel} className="size-11 shrink-0 rounded-full" onClick={onClose} size="icon" title={getMessages(language).shell.closeMobileChatLabel} type="button" variant="ghost">
-                  <X className="size-5" />
+                <Button aria-label={getMessages(language).shell.closeMobileChatLabel} className="shrink-0" onClick={onClose} size="icon" title={getMessages(language).shell.closeMobileChatLabel} type="button" variant="ghost">
+                  <X />
                 </Button>
               ) : null}
             </div>
@@ -600,8 +597,8 @@ export function ChatPage({
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <p className="text-xs font-medium text-muted-foreground">{chatCopy.inputList} · {inputs.length}</p>
                 {!isSending && hasPendingQueue ? (
-                  <Button className="h-7 px-2 text-xs" disabled={isInputBusy || isActiveConversationLoading} onClick={handleResumeInputQueue} type="button" variant="outline">
-                    {isInputBusy ? <Loader2 className="size-3 animate-spin" /> : null}{chatCopy.inputResume}
+                  <Button disabled={isInputBusy || isActiveConversationLoading} onClick={handleResumeInputQueue} size="xs" type="button" variant="outline">
+                    {isInputBusy ? <Loader2 className="animate-spin" /> : null}{chatCopy.inputResume}
                   </Button>
                 ) : null}
               </div>
@@ -621,7 +618,7 @@ export function ChatPage({
                       {input.error ? <p className="mt-0.5 line-clamp-2 break-words text-[11px] text-destructive" title={input.error}>{input.error}</p> : null}
                     </div>
                     {input.status === "pending" || input.status === "failed" ? (
-                      <Button aria-label={chatCopy.inputRemove} className="size-7 shrink-0" disabled={isInputBusy} onClick={() => handleCancelInput(input)} size="icon" title={chatCopy.inputRemove} type="button" variant="ghost"><X className="size-3.5" /></Button>
+                      <Button aria-label={chatCopy.inputRemove} className="shrink-0" disabled={isInputBusy} onClick={() => handleCancelInput(input)} size="icon-sm" title={chatCopy.inputRemove} type="button" variant="ghost"><X /></Button>
                     ) : null}
                   </li>
                 ))}
@@ -637,7 +634,7 @@ export function ChatPage({
             aria-controls="chat-composer"
             aria-expanded={mobileComposerOpen}
             aria-label={openComposerLabel}
-            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-2xl border border-border/80 bg-card px-3 text-left text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border/80 bg-card px-3 text-left text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={openMobileComposer}
             ref={composerTriggerRef}
             type="button"
@@ -647,7 +644,7 @@ export function ChatPage({
             {prompt.trim() ? <span className="text-xs text-primary">{composerCopy.draft}</span> : null}
           </button>
           {isSending ? (
-            <Button className="h-11 shrink-0 rounded-2xl" onClick={handleStopStreaming} type="button" variant="destructive"><Square className="size-3 fill-current" />{chatCopy.stop}</Button>
+            <Button className="h-10 shrink-0 rounded-xl" onClick={handleStopStreaming} size="sm" type="button" variant="destructive"><Square className="size-3 fill-current" />{chatCopy.stop}</Button>
           ) : null}
           </div>
           {inputError ? <p className="mt-1 text-xs text-destructive" role="alert">{inputError}</p> : null}
@@ -667,12 +664,12 @@ const MessageRow = memo(function MessageRow({ message, language, embedded }: {
   return (
     <div className={cn("group flex min-w-0 gap-2 sm:gap-3", assistant ? "justify-start" : "justify-end")}>
       {assistant ? (
-        <div className="mt-1 grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-          {message.pending ? <Loader2 className="size-4 animate-spin" /> : <Bot className="size-4" />}
+        <div className="mt-1 grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+          {message.pending ? <Loader2 className="size-3.5 animate-spin" /> : <Bot className="size-3.5" />}
         </div>
       ) : null}
       <div className={cn(
-        "message-bubble min-w-0 max-w-[92%] rounded-2xl border px-3.5 py-3 shadow-sm sm:max-w-[84%] sm:px-4 sm:py-3.5 xl:max-w-[78%]",
+        "message-bubble min-w-0 max-w-[92%] rounded-xl border px-3.5 py-2.5 shadow-sm sm:max-w-[84%] sm:px-4 sm:py-3 xl:max-w-[78%]",
         embedded && "sm:max-w-[92%] xl:max-w-[88%]",
         assistant ? "chat-bubble-assistant" : "chat-bubble-user",
       )}>

@@ -104,7 +104,7 @@ export function DashboardMobileChatDock({
               "dashboard-chat-drawer fluid-sheet-panel apple-material-thick absolute inset-x-0 bottom-0 flex flex-col overflow-hidden border border-border/60 shadow-2xl",
               fullscreen
                 ? "h-full rounded-none border-x-0 border-b-0 pt-[env(safe-area-inset-top)]"
-                : "h-[min(86%,46rem)] rounded-t-[1.5rem]",
+                : "h-[min(86%,46rem)] rounded-t-2xl",
             )}
             ref={panelRef}
             role="dialog"

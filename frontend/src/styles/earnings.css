@@ -3,20 +3,20 @@
   container: earnings-page / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
-  padding: 1.5rem;
+  gap: 1.25rem;
+  padding: 1rem;
 }
 
 .earnings-page-icon {
   display: grid;
   place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 2.25rem;
+  height: 2.25rem;
   flex-shrink: 0;
   color: hsl(var(--primary));
   background: hsl(var(--primary) / .09);
-  border: 1px solid hsl(var(--primary) / .12);
-  border-radius: .875rem;
+  border: 1px solid hsl(var(--primary) / .18);
+  border-radius: .5rem;
 }
 
 .earnings-scan-form {
@@ -31,11 +31,11 @@
   align-items: flex-start;
   gap: .625rem;
   min-width: 0;
-  min-height: 2.75rem;
-  border: 1px solid hsl(var(--border) / .8);
-  border-radius: .75rem;
-  padding: .3125rem .75rem;
-  background: hsl(var(--card));
+  min-height: 2.375rem;
+  border: 1px solid hsl(var(--border) / .85);
+  border-radius: .5rem;
+  padding: .25rem .625rem;
+  background: var(--control-bg);
   transition: border-color .15s ease, box-shadow .15s ease;
 }
 
@@ -151,7 +151,7 @@
 }
 
 .earnings-watchlist-shortcut {
-  min-height: 2.75rem;
+  min-height: 2.25rem;
   padding-inline: .625rem;
   color: hsl(var(--muted-foreground));
 }
@@ -163,12 +163,12 @@
 
 .earnings-window {
   width: 100%;
-  min-height: 2.75rem;
+  min-height: 2.25rem;
   appearance: none;
-  border-radius: .625rem;
-  border: 1px solid hsl(var(--border) / .75);
-  background: hsl(var(--card));
-  padding: .5rem 1.875rem .5rem 2.125rem;
+  border-radius: .5rem;
+  border: 1px solid hsl(var(--border) / .85);
+  background: var(--control-bg);
+  padding: .375rem 1.875rem .375rem 2rem;
   font-size: .75rem;
 }
 
@@ -189,8 +189,8 @@
 }
 
 .earnings-scan-button {
-  min-height: 2.75rem;
-  padding-inline: 1.125rem;
+  min-height: 2.25rem;
+  padding-inline: 1rem;
 }
 
 .earnings-input-hint {
@@ -209,7 +209,7 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border: 1px solid hsl(var(--border) / .8);
-  border-radius: .875rem;
+  border-radius: .75rem;
   background: hsl(var(--card) / .7);
 }
 
@@ -233,7 +233,7 @@
   container: earnings-card / inline-size;
   min-width: 0;
   border: 1px solid hsl(var(--border) / .85);
-  border-radius: 1rem;
+  border-radius: .75rem;
   background: hsl(var(--card));
   box-shadow: 0 2px 8px hsl(var(--foreground) / .025);
 }
@@ -539,8 +539,8 @@
 
 .earnings-empty {
   border: 1px solid hsl(var(--border) / .7);
-  border-radius: 1rem;
-  padding: 2.75rem 1.5rem;
+  border-radius: .75rem;
+  padding: 2rem 1.25rem;
   background: hsl(var(--card) / .65);
   text-align: center;
 }
@@ -644,8 +644,8 @@
 
 @media (max-width: 600px) {
   .earnings-page {
-    gap: 1.25rem;
-    padding: 1rem;
+    gap: 1rem;
+    padding: .25rem 0;
   }
 
   .earnings-summary {

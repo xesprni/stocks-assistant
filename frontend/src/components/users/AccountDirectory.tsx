@@ -58,7 +58,7 @@ export function AccountDirectory({ accounts, names, currentId, copy, onEdit }: {
             ? <><span className="me-1 sm:hidden">{copy.lastLogin}</span><time dateTime={user.last_login_at ?? undefined}>
               {date(lastLogin, { year: "numeric", month: "short", day: "numeric" })}
             </time></> : copy.never}</td>
-          <td><Button size="sm" variant="ghost" className="text-primary" aria-label={`${copy.editUser} · ${user.username}`}
+          <td><Button size="xs" variant="ghost" className="text-primary" aria-label={`${copy.editUser} · ${user.username}`}
             onClick={() => onEdit(user)}><Pencil />{copy.edit}</Button></td>
         </tr>;
       })}</tbody>

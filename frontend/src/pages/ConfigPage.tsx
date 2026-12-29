@@ -61,20 +61,20 @@ export function ConfigPage(props: ConfigPageProps) {
       onCompositionStartCapture={onConfigCompositionStart}
       onCompositionEndCapture={onConfigCompositionEnd}
     >
-      <header className="shrink-0 border-b border-border/60 bg-card/45 px-4 py-4 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <header className="shrink-0 border-b border-border/60 bg-card/45 px-3.5 py-3 sm:px-6 sm:py-4">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg font-semibold tracking-tight sm:text-xl">{copy.title}</h1>
-              <Badge variant="outline" className="rounded-full px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+              <h1 className="text-base font-semibold tracking-tight sm:text-xl">{copy.title}</h1>
+              <Badge variant="outline" className="rounded-full px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                 {canManageSystem ? layoutCopy.systemScope : layoutCopy.personalScope}
               </Badge>
             </div>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground sm:text-sm">
+            <p className="mt-0.5 text-xs leading-5 text-muted-foreground sm:mt-1 sm:text-sm">
               {layoutCopy.description}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
             {config ? (
               <span
                 aria-live="polite"
@@ -92,33 +92,36 @@ export function ConfigPage(props: ConfigPageProps) {
                   <><CircleCheck className="size-3.5" />{visualState === "saved" ? layoutCopy.autosaved : layoutCopy.autosaveEnabled}</>
                 )}
               </span>
-            ) : null}
-            <Button
-              aria-label={copy.reload}
-              data-config-reset
-              disabled={!config || configState === "saving"}
-              variant="outline"
-              size="sm"
-              onClick={() => config && setDraft(toDraft(config))}
-            >
-              <RefreshCw />
-              <span className="hidden sm:inline">{copy.reload}</span>
-            </Button>
-            <Button
-              size="sm"
-              variant={needsAction ? "default" : "outline"}
-              disabled={configState === "saving" || !draft}
-              onClick={handleSaveConfig}
-            >
-              {configState === "saving" ? <Loader2 className="animate-spin" /> : <Save />}
-              {configState === "saving" ? copy.saving : configState === "error" ? layoutCopy.retrySave : layoutCopy.saveNow}
-            </Button>
+            ) : <span />}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                aria-label={copy.reload}
+                className="w-8 px-0 sm:w-auto sm:px-2.5"
+                data-config-reset
+                disabled={!config || configState === "saving"}
+                variant="outline"
+                size="sm"
+                onClick={() => config && setDraft(toDraft(config))}
+              >
+                <RefreshCw />
+                <span className="hidden sm:inline">{copy.reload}</span>
+              </Button>
+              <Button
+                size="sm"
+                variant={needsAction ? "default" : "outline"}
+                disabled={configState === "saving" || !draft}
+                onClick={handleSaveConfig}
+              >
+                {configState === "saving" ? <Loader2 className="animate-spin" /> : <Save />}
+                {configState === "saving" ? copy.saving : configState === "error" ? layoutCopy.retrySave : layoutCopy.saveNow}
+              </Button>
+            </div>
           </div>
         </div>
         {visualState === "error" && configError ? (
           <div
             role="alert"
-            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/35 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+            className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           >
             <span className="flex min-w-0 items-center gap-2">
               <AlertCircle className="size-4 shrink-0" />
@@ -136,24 +139,25 @@ export function ConfigPage(props: ConfigPageProps) {
             orientation={wideNavigation ? "vertical" : "horizontal"}
             value={activeTab}
           >
-            <aside className="min-w-0 shrink-0 border-b border-border/60 bg-muted/[0.12] px-3 py-2.5 lg:flex lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-4">
+            <aside className="min-w-0 shrink-0 border-b border-border/60 bg-muted/[0.12] px-3 py-2 lg:flex lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-3.5">
               <TabsList
                 aria-label={layoutCopy.categories}
-                className="flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-none border-0 bg-transparent p-0 shadow-none lg:flex-col lg:items-stretch lg:gap-5"
+                className="scrollbar-none flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-none border-0 bg-transparent p-0.5 shadow-none lg:flex-col lg:items-stretch lg:gap-4"
               >
                 {navigationGroups.map((group) => (
                   <div className="contents lg:block" key={group.label}>
-                    <p className="mb-1.5 hidden px-3 text-[11px] font-semibold tracking-wide text-muted-foreground/75 lg:block">
+                    <p className="mb-1.5 hidden px-2.5 text-[11px] font-semibold tracking-wide text-muted-foreground/75 lg:block">
                       {group.label}
                     </p>
                     <div className="contents lg:flex lg:flex-col lg:gap-0.5">
                       {group.items.map((item) => (
                         <TabsTrigger
                           className={cn(
-                            "min-h-9 shrink-0 justify-start gap-2.5 rounded-xl px-3 text-[13px] font-medium text-muted-foreground transition-colors",
+                            "h-8 shrink-0 justify-start gap-1.5 rounded-lg border border-transparent px-2.5 text-xs font-medium text-muted-foreground transition-colors lg:h-9 lg:gap-2 lg:px-3 lg:text-[13px]",
                             "hover:bg-foreground/[0.045] hover:text-foreground",
-                            "data-[state=active]:bg-primary/10 data-[state=active]:font-semibold data-[state=active]:text-primary data-[state=active]:shadow-none data-[state=active]:ring-1 data-[state=active]:ring-primary/20",
-                            "[&_svg]:size-4 [&_svg]:shrink-0",
+                            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/65",
+                            "data-[state=active]:border-primary/25 data-[state=active]:bg-primary/10 data-[state=active]:font-semibold data-[state=active]:text-primary data-[state=active]:shadow-none",
+                            "[&_svg]:size-3.5 [&_svg]:shrink-0 lg:[&_svg]:size-4",
                           )}
                           key={item.value}
                           value={item.value}
@@ -166,8 +170,8 @@ export function ConfigPage(props: ConfigPageProps) {
                   </div>
                 ))}
               </TabsList>
-              <div className="mt-auto hidden pt-6 lg:block">
-                <div className="rounded-2xl border border-border/60 bg-card/70 p-3.5">
+              <div className="mt-auto hidden pt-5 lg:block">
+                <div className="rounded-xl border border-border/60 bg-card/70 p-3.5">
                   <div className="flex items-center justify-between gap-2 text-xs font-semibold">
                     <span className="flex items-center gap-1.5">
                       <WandSparkles className="size-3.5 text-primary" />
@@ -195,15 +199,15 @@ export function ConfigPage(props: ConfigPageProps) {
                 </div>
               </div>
             </aside>
-            <div className="min-h-0 min-w-0 px-4 py-5 sm:px-6 lg:overflow-y-auto lg:px-8 lg:py-6" data-history-scroll="settings">
+            <div className="min-h-0 min-w-0 px-3.5 py-4 sm:px-6 sm:py-5 lg:overflow-y-auto lg:px-8 lg:py-6" data-history-scroll="settings">
               <div className="mx-auto w-full max-w-[980px]">
                 {activeSection ? (
-                  <div className="mb-5 flex items-start gap-3 pb-1">
-                    <div className="grid size-10 shrink-0 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary [&_svg]:size-5">
+                  <div className="mb-4 flex items-start gap-2.5 sm:mb-5 sm:gap-3">
+                    <div className="grid size-8 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary sm:size-9 [&_svg]:size-4 sm:[&_svg]:size-[18px]">
                       {activeSection.icon}
                     </div>
                     <div className="min-w-0">
-                      <h2 className="text-base font-semibold tracking-tight sm:text-lg">{activeSection.label}</h2>
+                      <h2 className="text-[15px] font-semibold tracking-tight sm:text-lg">{activeSection.label}</h2>
                       <p className="mt-0.5 text-xs leading-5 text-muted-foreground sm:text-sm">{activeSection.description}</p>
                     </div>
                   </div>

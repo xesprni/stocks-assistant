@@ -52,12 +52,12 @@ export function MCPServersPanel(props: MCPServersPanelProps) {
   return (
     <div className="space-y-3">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-sm font-semibold">{copy.servers}</p>
           <Badge variant="outline">{formatTemplate(copy.serverCount, { count: Object.keys(servers).length })}</Badge>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
           <Button variant="outline" size="sm" onClick={loadStatus} disabled={isLoadingStatus}>
             {isLoadingStatus ? <Loader2 className="animate-spin" /> : <RefreshCw />}
             {copy.refresh}
@@ -248,9 +248,9 @@ export function MCPServersPanel(props: MCPServersPanelProps) {
             return (
               <div
                 key={name}
-                className="message-bubble rounded-lg border border-border/80 bg-card/80 p-3 transition-colors hover:border-primary/50"
+                className="message-bubble rounded-xl border border-border/80 bg-card/80 p-3 transition-colors hover:border-primary/50"
               >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <CircleDot className={cn("size-3", statusColor)} />
@@ -291,7 +291,7 @@ export function MCPServersPanel(props: MCPServersPanelProps) {
                       <p className="mt-1 truncate text-xs text-amber-700 dark:text-amber-300">{copy.draftOnly}</p>
                     ) : null}
                   </div>
-                  <div className="flex flex-wrap gap-1.5 sm:shrink-0 sm:justify-end">
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2.5 sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0">
                     <div className="flex h-7 items-center px-1" title={enabled ? copy.disableServer : copy.enableServer}>
                       <Switch
                         aria-label={name}
@@ -302,59 +302,56 @@ export function MCPServersPanel(props: MCPServersPanelProps) {
                     {enabled && status?.status === "auth_required" ? (
                       <Button
                         variant="outline"
-                        size="sm"
-                        className="h-7 text-xs"
+                        size="xs"
                         aria-label={copy.login}
                         title={copy.login}
                         onClick={() => startOAuthLogin(name)}
                       >
-                        <ExternalLink className="size-3" />
+                        <ExternalLink />
                         {copy.login}
                       </Button>
                     ) : enabled && status?.oauth_enabled ? (
                       <Button
                         variant="outline"
-                        size="sm"
-                        className="h-7 text-xs"
+                        size="xs"
                         aria-label={copy.relogin}
                         title={copy.relogin}
                         onClick={() => startOAuthLogin(name)}
                       >
-                        <ExternalLink className="size-3" />
+                        <ExternalLink />
                         {copy.relogin}
                       </Button>
                     ) : null}
                     <Button
                       variant="outline"
-                      size="sm"
-                      className="h-7 text-xs"
+                      size="xs"
                       disabled={!status || !enabled}
                       aria-label={copy.viewTools}
                       title={copy.viewTools}
                       onClick={() => handleViewTools(name)}
                     >
-                      <Eye className="size-3" />
+                      <Eye />
                       {copy.tools}
                     </Button>
                     <Button
                       variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                      size="icon-sm"
+                      className="text-muted-foreground hover:text-foreground"
                       aria-label={copy.editAction}
                       title={copy.editAction}
                       onClick={() => openEditServerDrawer(name, config)}
                     >
-                      <Pencil className="size-3.5" />
+                      <Pencil />
                     </Button>
                     <Button
                       variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                      size="icon-sm"
+                      className="text-muted-foreground hover:text-destructive"
                       aria-label={copy.deleteAction}
                       title={copy.deleteAction}
                       onClick={() => handleDeleteServer(name)}
                     >
-                      <Trash2 className="size-3.5" />
+                      <Trash2 />
                     </Button>
                   </div>
                 </div>
@@ -381,7 +378,7 @@ export function MCPServersPanel(props: MCPServersPanelProps) {
             aria-modal="true"
             aria-labelledby={toolsTitleId}
             tabIndex={-1}
-            className="flex max-h-[min(80dvh,calc(100dvh-2rem))] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-border bg-card shadow-xl"
+            className="flex max-h-[min(80dvh,calc(100dvh-2rem))] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/80 p-4">
@@ -389,8 +386,8 @@ export function MCPServersPanel(props: MCPServersPanelProps) {
                 <p id={toolsTitleId} className="break-words font-semibold">{formatTemplate(copy.toolsTitle, { server: showToolsFor })}</p>
                 <p className="text-xs text-muted-foreground">{formatTemplate(copy.toolsAvailable, { count: toolsData.length })}</p>
               </div>
-              <Button ref={toolsCloseRef} aria-label={messages.ui.common.close} variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={() => setShowToolsFor(null)}>
-                <X className="size-4" />
+              <Button ref={toolsCloseRef} aria-label={messages.ui.common.close} variant="ghost" size="icon-sm" className="shrink-0" onClick={() => setShowToolsFor(null)}>
+                <X />
               </Button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">

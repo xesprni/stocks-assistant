@@ -42,15 +42,16 @@
 }
 
 .auth-form .apple-control {
-  min-height: 2.9rem;
+  min-height: 2.5rem;
   box-shadow: none;
 }
 
 .auth-form .auth-submit {
   flex-direction: row-reverse;
   justify-content: space-between;
-  min-height: 2.9rem;
-  padding-inline: 1.15rem;
+  min-height: 2.5rem;
+  border-radius: 0.5rem;
+  padding-inline: 1rem;
   color: hsl(var(--primary-foreground));
 }
 

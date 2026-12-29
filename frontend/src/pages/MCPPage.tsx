@@ -72,11 +72,11 @@ export function MCPPage({
   }
 
   return (
-    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full">
-      <div className="page-toolbar flex flex-col items-end gap-2 sm:flex-row sm:justify-end">
+    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-xl lg:h-full">
+      <div className="page-toolbar flex flex-wrap items-end justify-start gap-2 sm:justify-end">
         <Field label={copy.toolTimeout}>
           <Input
-            className="w-32"
+            className="h-8 w-28"
             min={1}
             type="number"
             value={toolTimeoutSeconds}

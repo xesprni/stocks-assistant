@@ -45,9 +45,9 @@ export function EarningsWatchlistDialog({ language, controller, items, loading, 
     <div className="apple-dialog-layer fixed inset-0 z-[1100] flex items-center justify-center p-4" data-state="open">
       <div className="apple-dialog-backdrop absolute inset-0" aria-hidden="true" onClick={onClose} />
       <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} tabIndex={-1}
-        className="apple-dialog-surface apple-material-thick relative flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-[1.375rem] border border-border/60 shadow-2xl">
+        className="apple-dialog-surface apple-material-thick relative flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border/60 shadow-2xl">
         <header className="shrink-0 space-y-3 border-b border-border p-4">
-          <div className="flex items-center justify-between gap-3"><h2 id={titleId} className="font-semibold">{copy.selectWatchlist}</h2><Button type="button" variant="ghost" size="icon" aria-label={copy.closeImport} onClick={onClose}><X /></Button></div>
+          <div className="flex items-center justify-between gap-3"><h2 id={titleId} className="font-semibold">{copy.selectWatchlist}</h2><Button type="button" variant="ghost" size="icon-sm" aria-label={copy.closeImport} onClick={onClose}><X /></Button></div>
           <p id={descriptionId} className="text-xs leading-5 text-muted-foreground">{copy.selectionHint}</p>
           <Input ref={searchRef} aria-label={copy.watchlistSearch} placeholder={copy.watchlistSearchHint} value={query} onChange={(event) => setQuery(event.target.value)} />
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -69,8 +69,8 @@ export function EarningsWatchlistDialog({ language, controller, items, loading, 
             })}</div> : <p className="py-10 text-center text-sm text-muted-foreground">{items.length ? copy.noWatchlistMatch : copy.emptyWatchlist}</p>}
         </div>
         <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border p-4">
-          <Button type="button" variant="outline" onClick={onClose}>{copy.cancelImport}</Button>
-          <Button type="button" disabled={busy || !selected.length || overLimit} onClick={() => onConfirm(selected)}>{copy.confirmImport}</Button>
+          <Button type="button" size="sm" variant="outline" onClick={onClose}>{copy.cancelImport}</Button>
+          <Button type="button" size="sm" disabled={busy || !selected.length || overLimit} onClick={() => onConfirm(selected)}>{copy.confirmImport}</Button>
         </footer>
       </div>
     </div>, document.body,

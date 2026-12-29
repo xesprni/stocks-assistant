@@ -197,22 +197,25 @@ export function KnowledgePage({ language }: { language: AppLanguage }) {
   const totalLinks = graph?.links.length ?? 0;
 
   return (
-    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full">
-      <div className="page-toolbar flex flex-wrap items-center justify-end gap-2">
-        {tree ? <Badge variant="outline">{formatTemplate(copy.pagesBadge, { pages: tree.stats.pages, size: (tree.stats.size / 1024).toFixed(0) })}</Badge> : null}
-        <Button size="sm" onClick={() => setShowImportPanel(true)} disabled={showImportPanel}>
-          <Plus />
-          {copy.add}
-        </Button>
-        <SegmentedControl
-          label={copy.title}
-          onValueChange={setViewMode}
-          options={[
-            { value: "tree", label: copy.files },
-            { value: "graph", label: formatTemplate(copy.graph, { count: totalNodes }) },
-          ]}
-          value={viewMode}
-        />
+    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-xl lg:h-full">
+      <div className="page-toolbar flex flex-wrap items-center justify-between gap-2">
+        {tree ? <Badge variant="outline">{formatTemplate(copy.pagesBadge, { pages: tree.stats.pages, size: (tree.stats.size / 1024).toFixed(0) })}</Badge> : <span />}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button size="sm" onClick={() => setShowImportPanel(true)} disabled={showImportPanel}>
+            <Plus />
+            {copy.add}
+          </Button>
+          <SegmentedControl
+            size="sm"
+            label={copy.title}
+            onValueChange={setViewMode}
+            options={[
+              { value: "tree", label: copy.files },
+              { value: "graph", label: formatTemplate(copy.graph, { count: totalNodes }) },
+            ]}
+            value={viewMode}
+          />
+        </div>
       </div>
 
       {notice ? (
@@ -313,9 +316,9 @@ export function KnowledgePage({ language }: { language: AppLanguage }) {
           </div>
         ) : (
           <div className="grid min-h-0 gap-3 lg:h-full lg:grid-cols-[280px_minmax(0,1fr)]">
-            <div className="flex min-h-0 flex-col rounded-lg border border-border/80 bg-background/45 p-2 lg:overflow-y-auto">
+            <div className="flex max-h-60 min-h-0 flex-col overflow-y-auto rounded-lg border border-border/80 bg-background/45 p-2 lg:max-h-none">
               <div className="mb-2">
-                <Input placeholder={copy.searchFiles} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="h-7 text-xs" />
+                <Input placeholder={copy.searchFiles} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="h-8 text-xs" />
               </div>
               {tree && (tree.root_files.length > 0 || tree.tree.length > 0) ? (
                 <div className="flex-1 space-y-0.5">
@@ -336,7 +339,7 @@ export function KnowledgePage({ language }: { language: AppLanguage }) {
                   {tree.tree.map((d) => renderDir(d))}
                 </div>
               ) : (
-                <div className="flex-1 grid place-items-center px-3 text-center">
+                <div className="grid flex-1 place-items-center px-3 py-6 text-center">
                   <div>
                     <BookOpen className="mx-auto mb-2 size-6 text-muted-foreground" />
                     <p className="text-xs text-muted-foreground">{copy.emptyFiles}</p>
@@ -358,7 +361,7 @@ export function KnowledgePage({ language }: { language: AppLanguage }) {
                   )}
                 </div>
               ) : (
-                <div className="grid h-full place-items-center px-4 text-center">
+                <div className="grid h-full min-h-40 place-items-center px-4 py-8 text-center">
                   <div>
                     <BookOpen className="mx-auto mb-3 size-8 text-muted-foreground" />
                     <p className="text-sm font-medium">{copy.selectFileTitle}</p>

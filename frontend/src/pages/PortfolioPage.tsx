@@ -82,6 +82,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
         label={getMessages(language).company.market}
         onValueChange={switchMarket}
         options={portfolioMarkets.map(({ id, label }) => ({ value: id, label }))}
+        size="sm"
         value={market}
       />
     );
@@ -98,6 +99,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
           { value: "chart", label: copy.charts, icon: <BarChart3 aria-hidden className="size-3.5 shrink-0" /> },
           { value: "manage", label: copy.manage, icon: <Settings2 aria-hidden className="size-3.5 shrink-0" /> },
         ]}
+        size="sm"
         value={viewMode}
       />
     );
@@ -119,20 +121,20 @@ export function PortfolioPage(props: PortfolioPageProps) {
 
   return (
     <section className="panel motion-panel page-enter finance-flat-page flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 pb-4 pt-2">
-        <div><h1 className="text-xl font-semibold tracking-tight">{copy.title}</h1><p className="mt-1 text-xs text-muted-foreground">{copy.subtitle}</p></div>
-        <div className="flex items-center gap-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 pb-3 pt-1 sm:gap-4 sm:pb-4 sm:pt-2">
+        <div className="min-w-0"><h1 className="text-lg font-semibold tracking-tight sm:text-xl">{copy.title}</h1><p className="mt-0.5 text-xs text-muted-foreground sm:mt-1">{copy.subtitle}</p></div>
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <Button size="sm" variant="outline" onClick={() => { setCapitalDraft(totalCapital); setShowCashSheet(true); }}><CircleDollarSign />{copy.saveCash}</Button>
           <Button size="sm" onClick={() => { resetForm(); setShowForm(true); }}><Plus />{copy.addHolding}</Button>
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border/60 pb-3 md:justify-between">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
           {renderMarketSwitcher()}
           {renderViewSwitcher()}
         </div>
-        <div className="ml-auto flex flex-none flex-nowrap items-center gap-1.5 md:gap-2">
-          <label className="flex h-7 shrink-0 items-center gap-1 rounded-md bg-muted/25 px-1.5 text-xs text-muted-foreground sm:gap-2 sm:px-2">
+        <div className="ml-auto flex flex-none flex-nowrap items-center gap-1.5">
+          <label className="flex min-h-8 shrink-0 items-center gap-1.5 px-0.5 text-xs text-muted-foreground sm:px-1.5">
             <Switch aria-label={copy.realtimeRefresh} checked={autoRefresh} onCheckedChange={setAutoRefresh} />
             <span className="hidden whitespace-nowrap sm:inline">{copy.realtimeRefresh}</span>
           </label>
@@ -152,7 +154,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
             title={hideToggleLabel}
             size="icon"
             variant="outline"
-            className="h-7 w-7 shrink-0"
+            className="shrink-0"
             onClick={() => setHideSensitive((current) => !current)}
           >
             {hideSensitive ? <EyeOff /> : <Eye />}
@@ -160,26 +162,26 @@ export function PortfolioPage(props: PortfolioPageProps) {
         </div>
       </div>
 
-      <div className="panel-body flex min-h-0 flex-1 flex-col gap-4 lg:overflow-y-auto" data-history-scroll="portfolio">
-        <div className="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
-          <div className="col-span-2 rounded-xl border border-primary/15 bg-gradient-to-br from-primary/10 via-primary/5 to-background p-4 xl:col-span-1">
-            <div className="flex items-center justify-between"><p className="text-xs text-muted-foreground">{copy.totalAssets}</p><span className="text-[10px] font-medium text-primary">{currentMarket.hint}</span></div>
-            <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">{isLoading && !lastUpdated ? "—" : sensitiveValue(formatMoney(totalAssets))}</p>
-            <p className="mt-2 inline-flex items-center gap-1.5 text-[10px] text-muted-foreground"><span className={cn("size-1.5 rounded-full", valuationComplete ? "bg-primary" : "bg-amber-500")} />{valuationComplete ? copy.liveValuation : copy.costEstimate}</p>
+      <div className="panel-body flex min-h-0 flex-1 flex-col gap-3.5 sm:gap-4 lg:overflow-y-auto" data-history-scroll="portfolio">
+        <div className="grid shrink-0 grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+          <div className="rounded-xl border border-primary/15 bg-gradient-to-br from-primary/10 via-primary/5 to-background p-3.5 sm:p-4">
+            <div className="flex items-center justify-between gap-1"><p className="truncate text-xs text-muted-foreground">{copy.totalAssets}</p><span className="shrink-0 text-[10px] font-medium text-primary">{currentMarket.hint}</span></div>
+            <p className="mt-1.5 text-lg font-semibold tracking-tight tabular-nums sm:mt-2 sm:text-2xl">{isLoading && !lastUpdated ? "—" : sensitiveValue(formatMoney(totalAssets))}</p>
+            <p className="mt-1.5 inline-flex items-center gap-1.5 text-[10px] text-muted-foreground sm:mt-2"><span className={cn("size-1.5 shrink-0 rounded-full", valuationComplete ? "bg-primary" : "bg-amber-500")} />{valuationComplete ? copy.liveValuation : copy.costEstimate}</p>
           </div>
-          <div className="rounded-xl border border-border/65 bg-card/60 p-4">
-            <p className="text-xs text-muted-foreground">{copy.marketValue}</p><p className="mt-2 text-xl font-semibold tabular-nums">{sensitiveValue(formatMoney(portfolioStats.marketValue))}</p>
-            <p className="mt-2 text-[10px] text-muted-foreground">{items.length} {copy.holdingUnit} · {copy.cashRatio} {formatPlain(cashRatio)}</p>
+          <div className="rounded-xl border border-border/65 bg-card/60 p-3.5 sm:p-4">
+            <p className="text-xs text-muted-foreground">{copy.marketValue}</p><p className="mt-1.5 text-lg font-semibold tabular-nums sm:mt-2 sm:text-xl">{sensitiveValue(formatMoney(portfolioStats.marketValue))}</p>
+            <p className="mt-1.5 text-[10px] text-muted-foreground sm:mt-2">{items.length} {copy.holdingUnit} · {copy.cashRatio} {formatPlain(cashRatio)}</p>
           </div>
-          <div className="rounded-xl border border-border/65 bg-card/60 p-4">
+          <div className="rounded-xl border border-border/65 bg-card/60 p-3.5 sm:p-4">
             <p className="text-xs text-muted-foreground">{copy.totalPnl}{portfolioStats.missingPnlCount > 0 ? <span className="ml-1.5 text-[10px] text-amber-600 dark:text-amber-400">{copy.partial}</span> : null}</p>
-            <p className={cn("mt-2 text-xl font-semibold tabular-nums", !hideSensitive && numericTone(portfolioStats.pnl))}>{sensitiveValue(formatSignedMoney(portfolioStats.pnl))}</p>
-            <p className={cn("mt-2 text-[10px] tabular-nums", numericTone(portfolioStats.pnlRatio))}>{formatSignedPercent(portfolioStats.pnlRatio)}</p>
+            <p className={cn("mt-1.5 text-lg font-semibold tabular-nums sm:mt-2 sm:text-xl", !hideSensitive && numericTone(portfolioStats.pnl))}>{sensitiveValue(formatSignedMoney(portfolioStats.pnl))}</p>
+            <p className={cn("mt-1.5 text-[10px] tabular-nums sm:mt-2", numericTone(portfolioStats.pnlRatio))}>{formatSignedPercent(portfolioStats.pnlRatio)}</p>
           </div>
-          <div className="rounded-xl border border-border/65 bg-card/60 p-4">
+          <div className="rounded-xl border border-border/65 bg-card/60 p-3.5 sm:p-4">
             <p className="text-xs text-muted-foreground">{copy.dayPnl}{portfolioStats.dayMissingCount > 0 ? <span className="ml-1.5 text-[10px] text-amber-600 dark:text-amber-400">{copy.partial}</span> : null}</p>
-            <p className={cn("mt-2 text-xl font-semibold tabular-nums", !hideSensitive && numericTone(portfolioStats.dayPnl))}>{sensitiveValue(formatSignedMoney(portfolioStats.dayPnl))}</p>
-            <p className="mt-2 text-[10px] tabular-nums text-muted-foreground">{copy.cash}: {sensitiveValue(formatMoney(totalCapital))}</p>
+            <p className={cn("mt-1.5 text-lg font-semibold tabular-nums sm:mt-2 sm:text-xl", !hideSensitive && numericTone(portfolioStats.dayPnl))}>{sensitiveValue(formatSignedMoney(portfolioStats.dayPnl))}</p>
+            <p className="mt-1.5 text-[10px] tabular-nums text-muted-foreground sm:mt-2">{copy.cash}: {sensitiveValue(formatMoney(totalCapital))}</p>
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground"><span>{copy.localOnly}</span>{lastUpdated ? <span>{formatTemplate(copy.updatedAt, { time: lastUpdated })} · Longbridge</span> : null}</div>
@@ -272,8 +274,9 @@ export function PortfolioPage(props: PortfolioPageProps) {
         ) : (
           <>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <div className="relative min-w-[180px] flex-1 sm:max-w-xs"><Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input aria-label={copy.filterPlaceholder} className="h-9 pl-9" placeholder={copy.filterPlaceholder} value={filterQuery} onChange={(event) => setFilterQuery(event.target.value)} /></div>
+              <div className="relative w-full min-w-0 sm:max-w-xs sm:flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input aria-label={copy.filterPlaceholder} className="h-8 pl-9 text-xs" placeholder={copy.filterPlaceholder} value={filterQuery} onChange={(event) => setFilterQuery(event.target.value)} /></div>
               <SegmentedControl
+                size="sm"
                 label={copy.pnl}
                 onValueChange={setPnlFilter}
                 options={[
@@ -283,7 +286,7 @@ export function PortfolioPage(props: PortfolioPageProps) {
                 ]}
                 value={pnlFilter}
               />
-              <div className="ml-auto flex items-center gap-1"><label className="sr-only" htmlFor="portfolio-sort">{copy.viewSorted}</label><select id="portfolio-sort" className="h-9 max-w-36 rounded-lg border border-border/70 bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary" value={sortState.key} onChange={(event) => setSortState((current) => ({ ...current, key: event.target.value as PortfolioSortKey }))}>{([["symbol", securityColumn], ["stock_value", copy.stockValue], ["pnl_ratio", copy.pnlRatio], ["change_rate", copy.dayChange], ["position_ratio", copy.assetRatio], ["pe_ttm_ratio", copy.pe], ["cost_price", copy.costPrice], ["current_price", copy.currentPrice], ["note", copy.note]] as const).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><Button size="icon" variant="outline" className="size-9" aria-label={sortState.direction === "asc" ? copy.sortDesc : copy.sortAsc} onClick={() => setSortState((current) => ({ ...current, direction: current.direction === "asc" ? "desc" : "asc" }))}><ArrowDownUp className="size-3.5" /></Button></div>
+              <div className="ml-auto flex items-center gap-1.5"><label className="sr-only" htmlFor="portfolio-sort">{copy.viewSorted}</label><select id="portfolio-sort" className="h-8 max-w-36 rounded-lg border border-border/90 bg-[var(--control-bg)] px-2 text-xs outline-none focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20" value={sortState.key} onChange={(event) => setSortState((current) => ({ ...current, key: event.target.value as PortfolioSortKey }))}>{([["symbol", securityColumn], ["stock_value", copy.stockValue], ["pnl_ratio", copy.pnlRatio], ["change_rate", copy.dayChange], ["position_ratio", copy.assetRatio], ["pe_ttm_ratio", copy.pe], ["cost_price", copy.costPrice], ["current_price", copy.currentPrice], ["note", copy.note]] as const).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><Button size="icon" variant="outline" aria-label={sortState.direction === "asc" ? copy.sortDesc : copy.sortAsc} onClick={() => setSortState((current) => ({ ...current, direction: current.direction === "asc" ? "desc" : "asc" }))}><ArrowDownUp className="size-3.5" /></Button></div>
               <span className="text-[10px] tabular-nums text-muted-foreground">{sortedItems.length} / {items.length}</span>
             </div>
             {items.length > 0 && sortedItems.length === 0 ? <div className="grid min-h-36 shrink-0 place-content-center gap-3 rounded-xl border border-dashed border-border text-center"><p className="text-sm text-muted-foreground">{copy.noFiltered}</p><Button size="sm" variant="ghost" onClick={() => { setFilterQuery(""); setPnlFilter("all"); }}>{copy.clearFilters}</Button></div> : null}
@@ -317,19 +320,19 @@ export function PortfolioPage(props: PortfolioPageProps) {
                       </div>
                       {viewMode === "manage" ? (
                         <div className="col-span-3 flex justify-end gap-1 border-t border-border/50 pt-2">
-                          <Button aria-label={copy.financials} size="icon" variant="ghost" className="h-7 w-7" title={copy.financials} onClick={() => onOpenFinancials(item.symbol)}>
+                          <Button aria-label={copy.financials} size="icon-sm" variant="ghost" title={copy.financials} onClick={() => onOpenFinancials(item.symbol)}>
                             <FileText />
                           </Button>
-                          <Button aria-label={copy.adjustHolding} size="icon" variant="ghost" className="h-7 w-7" title={copy.adjustHolding} onClick={() => adjustItem(item)}>
+                          <Button aria-label={copy.adjustHolding} size="icon-sm" variant="ghost" title={copy.adjustHolding} onClick={() => adjustItem(item)}>
                             <SlidersHorizontal />
                           </Button>
-                          <Button aria-label={copy.edit} size="icon" variant="ghost" className="h-7 w-7" title={copy.edit} onClick={() => editItem(item)}>
+                          <Button aria-label={copy.edit} size="icon-sm" variant="ghost" title={copy.edit} onClick={() => editItem(item)}>
                             <Pencil />
                           </Button>
-                          <Button aria-label={copy.sellHolding} size="icon" variant="ghost" className="h-7 w-7" title={copy.sellHolding} onClick={() => sellItem(item)}>
+                          <Button aria-label={copy.sellHolding} size="icon-sm" variant="ghost" title={copy.sellHolding} onClick={() => sellItem(item)}>
                             <CircleDollarSign />
                           </Button>
-                          <Button aria-label={copy.delete} size="icon" variant="ghost" className="h-7 w-7" title={copy.delete} onClick={() => handleDelete(item)}>
+                          <Button aria-label={copy.delete} size="icon-sm" variant="ghost" className="hover:text-destructive" title={copy.delete} onClick={() => handleDelete(item)}>
                             <Trash2 />
                           </Button>
                         </div>
@@ -381,19 +384,19 @@ export function PortfolioPage(props: PortfolioPageProps) {
                       {viewMode === "manage" ? (
                         <td className="px-3 py-2">
                           <div className="flex justify-end gap-1">
-                            <Button aria-label={copy.financials} size="icon" variant="ghost" className="h-7 w-7" title={copy.financials} onClick={() => onOpenFinancials(item.symbol)}>
+                            <Button aria-label={copy.financials} size="icon-sm" variant="ghost" title={copy.financials} onClick={() => onOpenFinancials(item.symbol)}>
                               <FileText />
                             </Button>
-                            <Button aria-label={copy.adjustHolding} size="icon" variant="ghost" className="h-7 w-7" title={copy.adjustHolding} onClick={() => adjustItem(item)}>
+                            <Button aria-label={copy.adjustHolding} size="icon-sm" variant="ghost" title={copy.adjustHolding} onClick={() => adjustItem(item)}>
                               <SlidersHorizontal />
                             </Button>
-                            <Button aria-label={copy.edit} size="icon" variant="ghost" className="h-7 w-7" title={copy.edit} onClick={() => editItem(item)}>
+                            <Button aria-label={copy.edit} size="icon-sm" variant="ghost" title={copy.edit} onClick={() => editItem(item)}>
                               <Pencil />
                             </Button>
-                            <Button aria-label={copy.sellHolding} size="icon" variant="ghost" className="h-7 w-7" title={copy.sellHolding} onClick={() => sellItem(item)}>
+                            <Button aria-label={copy.sellHolding} size="icon-sm" variant="ghost" title={copy.sellHolding} onClick={() => sellItem(item)}>
                               <CircleDollarSign />
                             </Button>
-                            <Button aria-label={copy.delete} size="icon" variant="ghost" className="h-7 w-7" title={copy.delete} onClick={() => handleDelete(item)}>
+                            <Button aria-label={copy.delete} size="icon-sm" variant="ghost" className="hover:text-destructive" title={copy.delete} onClick={() => handleDelete(item)}>
                               <Trash2 />
                             </Button>
                           </div>

@@ -96,7 +96,7 @@ export function DeviceDirectory({ sessions, userId, isAdmin, language, now, load
               <time dateTime={device.last_seen_at} title={formatSessionDate(device.last_seen_at, language)}>{relativeSessionDate(device.last_seen_at, language, now)}</time>
             </td>
             <td className="access-row-status"><StatusBadge record={device} language={language} now={now} /></td>
-            <td><Button size="sm" variant="ghost" className="text-primary" aria-label={`${rowLabel} · ${name}${showOwner ? ` · ${device.username}` : ""}`}
+            <td><Button size="xs" variant="ghost" className="text-primary" aria-label={`${rowLabel} · ${name}${showOwner ? ` · ${device.username}` : ""}`}
               onClick={() => setSelectedKey(sessionKey(device))}>{actions ? t.manage : t.view}<ChevronRight className="!size-3.5" /></Button></td>
           </tr>;
         })}</tbody>

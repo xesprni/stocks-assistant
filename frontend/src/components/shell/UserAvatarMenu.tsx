@@ -44,7 +44,7 @@ export function readAvatarDataUrl(file: File, language: AppLanguage): Promise<st
 }
 
 export function AvatarVisual({ user, size = "md" }: { user: AuthUser | null; size?: "md" | "lg" }) {
-  const className = cn("block shrink-0 rounded-full bg-muted", size === "lg" ? "size-11" : "size-9");
+  const className = cn("block shrink-0 rounded-full bg-muted", size === "lg" ? "size-10" : "size-8");
   const avatarSrc = safeImageDataUrl(user?.avatar_base64);
   if (avatarSrc) {
     return <img alt="" className={cn(className, "object-cover")} src={avatarSrc} />;
@@ -103,7 +103,7 @@ export function UserAvatarMenu({
         {...triggerProps}
         aria-haspopup="dialog"
         aria-label={getMessages(language).shell.openAccountMenu}
-        className="apple-pressable -my-0.5 grid size-11 place-items-center rounded-full transition-colors hover:bg-muted aria-expanded:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="apple-pressable grid size-9 place-items-center rounded-full transition-colors hover:bg-muted aria-expanded:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         title={accountName}
         type="button"
       >
@@ -156,13 +156,13 @@ export function UserAvatarMenu({
               ref={inputRef}
               type="file"
             />
-            <Button className="h-7 px-2 text-xs" disabled={isUploading} onClick={() => inputRef.current?.click()} size="sm" type="button" variant="outline">
+            <Button disabled={isUploading} onClick={() => inputRef.current?.click()} size="xs" type="button" variant="outline">
               {isUploading ? <Loader2 className="animate-spin" /> : <Upload />}
               {isUploading ? copy.uploading : copy.upload}
             </Button>
             {user?.avatar_base64 ? (
-              <Button className="h-7 px-2 text-xs" disabled={isUploading} onClick={() => void handleRemoveAvatar()} size="sm" type="button" variant="ghost">
-                <X className="size-4" />
+              <Button disabled={isUploading} onClick={() => void handleRemoveAvatar()} size="xs" type="button" variant="ghost">
+                <X />
                 {copy.remove}
               </Button>
             ) : null}

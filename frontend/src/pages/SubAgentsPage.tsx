@@ -311,8 +311,8 @@ export function SubAgentsPage({
   ]);
 
   return (
-    <section className="panel flex min-h-0 flex-1 flex-col">
-      <div className="page-toolbar flex flex-wrap items-center justify-end gap-2">
+    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-xl lg:h-full">
+      <div className="page-toolbar flex flex-wrap items-center justify-between gap-2">
         <Badge variant={enabled ? "default" : "muted"}>{enabled ? copy.enabledState : copy.disabledState}</Badge>
         <Button size="sm" variant="outline" onClick={onOpenConfig}>
           <Settings2 />
@@ -326,7 +326,7 @@ export function SubAgentsPage({
         ) : (
           <div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
             <div className="space-y-3">
-              <div className="grid gap-3 rounded-md border border-border/80 bg-muted/15 p-3">
+              <div className="grid gap-3 rounded-xl border border-border/80 bg-muted/15 p-3">
                 <ToggleRow checked={enabled} icon={<ShieldCheck className="size-4 text-primary" />} label={copy.enabled} onCheckedChange={setEnabled} />
                 <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-1">
                   <Field label={copy.parallelLimit} description={copy.parallelLimitHint}>
@@ -411,13 +411,13 @@ export function SubAgentsPage({
             <div className="min-w-0 space-y-4">
               {message ? <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">{message}</div> : null}
 
-              <div className="rounded-md border border-border/80 bg-background/50 p-4">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <div>
+              <div className="rounded-xl border border-border/80 bg-background/50 p-3.5 sm:p-4">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+                  <div className="min-w-0">
                     <p className="text-sm font-semibold">{selectedName ? copy.editTitle : copy.addTitle}</p>
                     <p className="text-xs text-muted-foreground">{hasUnsavedNameChange ? formatTemplate(copy.renameHint, { name: selectedName }) : copy.formHint}</p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-1.5">
                     <Button size="sm" variant="outline" onClick={handleDuplicateRole} disabled={!form.name}>
                       <Copy />
                       {copy.duplicate}
@@ -478,8 +478,8 @@ export function SubAgentsPage({
                 ) : null}
               </div>
 
-              <div className="rounded-md border border-border/80 bg-background/50 p-4">
-                <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="rounded-xl border border-border/80 bg-background/50 p-3.5 sm:p-4">
+                <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="text-sm font-semibold">{copy.tools}</p>
                     <p className="text-xs text-muted-foreground">{isLoadingTools ? copy.loadingTools : formatTemplate(copy.toolsAvailable, { count: visibleTools.length })}</p>

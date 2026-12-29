@@ -116,17 +116,17 @@ export const QuoteRow = memo(function QuoteRow({
         <Button
           aria-label={chartLabel}
           data-history-focus={`chart:${row.symbol}`}
-          className="mr-1 h-8 w-7 shrink-0 text-muted-foreground hover:text-primary focus-visible:text-primary"
+          className="mr-1 shrink-0 text-muted-foreground hover:text-primary focus-visible:text-primary"
           onClick={(event) => {
             event.currentTarget.focus({ preventScroll: true });
             onOpenChart(row.symbol);
           }}
-          size="icon"
+          size="icon-sm"
           title={chartLabel}
           type="button"
           variant="ghost"
         >
-          <BarChart2 className="size-4" />
+          <BarChart2 />
         </Button>
       ) : null}
     </div>

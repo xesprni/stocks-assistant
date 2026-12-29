@@ -84,7 +84,7 @@
   }
 
   .app-main-stage.mobile-header-spacer {
-    padding-top: calc(4.25rem + var(--safe-top));
+    padding-top: calc(3.625rem + var(--safe-top));
   }
 
   @media (min-width: 640px) {
@@ -94,12 +94,12 @@
     }
 
     .app-main-stage.mobile-header-spacer {
-      padding-top: calc(4.5rem + var(--safe-top));
+      padding-top: calc(4rem + var(--safe-top));
     }
   }
 
   .app-main-stage.mobile-chat-dock-space {
-    padding-bottom: calc(5.75rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
   }
 
   .app-header {
@@ -225,7 +225,7 @@
   }
 
   .page-toolbar {
-    padding: 0.25rem 0.75rem;
+    padding: 0.375rem 0.75rem;
   }
 
   .panel-body {

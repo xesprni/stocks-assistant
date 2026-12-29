@@ -232,25 +232,27 @@ export function SchedulerPage({ confirmAction, language, telegramEnabled }: { co
   }
 
   return (
-    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full">
-      <div className="page-toolbar flex flex-wrap items-center justify-end gap-2">
+    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-xl lg:h-full">
+      <div className="page-toolbar flex flex-wrap items-center justify-between gap-2">
         <Badge variant="outline">{formatTemplate(copy.taskCount, { count: tasks.length })}</Badge>
-        <Button variant="outline" size="sm" onClick={loadTasks} disabled={isLoading}>
-          {isLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-          {copy.refresh}
-        </Button>
-        <Button
-          size="sm"
-          onClick={() => {
-            setEditingId(null);
-            setForm(defaultSchedulerForm(telegramEnabled));
-            setShowForm(true);
-          }}
-          disabled={showForm}
-        >
-          <Plus />
-          {copy.addTask}
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button variant="outline" size="sm" onClick={loadTasks} disabled={isLoading}>
+            {isLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+            {copy.refresh}
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              setEditingId(null);
+              setForm(defaultSchedulerForm(telegramEnabled));
+              setShowForm(true);
+            }}
+            disabled={showForm}
+          >
+            <Plus />
+            {copy.addTask}
+          </Button>
+        </div>
       </div>
 
       <div className="panel-body min-h-0 flex-1 lg:overflow-y-auto">
@@ -326,41 +328,41 @@ export function SchedulerPage({ confirmAction, language, telegramEnabled }: { co
         ) : tasks.length > 0 ? (
           <div className="space-y-2">
             {tasks.map((task) => (
-              <div key={task.id} className={cn("message-bubble rounded-lg border bg-card/80 p-3 transition-colors hover:border-primary/50", task.enabled ? "border-border/80" : "border-border/40 opacity-70")}>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div key={task.id} className={cn("message-bubble rounded-xl border bg-card/80 p-3 transition-colors hover:border-primary/50", task.enabled ? "border-border/80" : "border-border/40 opacity-70")}>
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className={cn("size-2 rounded-full", task.enabled ? "bg-green-500" : "bg-muted-foreground/40")} />
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <span className={cn("size-2 shrink-0 rounded-full", task.enabled ? "bg-green-500" : "bg-muted-foreground/40")} />
                       <span className="truncate text-sm font-semibold">{task.name}</span>
                       <Badge variant={task.enabled ? "default" : "muted"}>{task.enabled ? copy.on : copy.off}</Badge>
                       {task.metadata?.notify_telegram ? <Badge variant="outline">Telegram</Badge> : null}
                     </div>
                     <p className="mt-1 truncate text-xs text-muted-foreground">{task.prompt}</p>
                     {task.last_error ? <p className="mt-1 line-clamp-2 text-xs text-destructive">{task.last_error}</p> : null}
-                    <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                       <span className="font-mono">{task.schedule}</span>
                       <span>{humanizeSchedule(task.schedule, language)}</span>
                       {task.last_run ? <span>{formatTemplate(copy.last, { time: task.last_run })}</span> : null}
                       {task.run_count > 0 ? <span>{formatTemplate(copy.runs, { count: task.run_count })}</span> : null}
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5 sm:shrink-0 sm:justify-end">
-                    <Button variant="outline" size="sm" className="h-7 flex-1 text-xs sm:flex-none" disabled={runningId === task.id} onClick={() => handleRunNow(task)}>
-                      {runningId === task.id ? <Loader2 className="size-3 animate-spin" /> : <Play className="size-3" />}
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2.5 sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0">
+                    <Button variant="outline" size="xs" disabled={runningId === task.id} onClick={() => handleRunNow(task)}>
+                      {runningId === task.id ? <Loader2 className="animate-spin" /> : <Play />}
                       {copy.run}
                     </Button>
-                    <Button variant="outline" size="sm" className="h-7 flex-1 text-xs sm:flex-none" onClick={() => (runsTaskId === task.id ? setRunsTaskId(null) : loadRuns(task.id))}>
-                      <History className="size-3" />
+                    <Button variant="outline" size="xs" onClick={() => (runsTaskId === task.id ? setRunsTaskId(null) : loadRuns(task.id))}>
+                      <History />
                       {copy.history}
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => handleEdit(task)}>
-                      <Pencil className="size-3.5" />
+                    <Button variant="outline" size="xs" disabled={togglingId === task.id} onClick={() => handleToggle(task.id)}>
+                      {togglingId === task.id ? <Loader2 className="animate-spin" /> : task.enabled ? copy.disable : copy.enable}
                     </Button>
-                    <Button variant="outline" size="sm" className="h-7 flex-1 text-xs sm:flex-none" disabled={togglingId === task.id} onClick={() => handleToggle(task.id)}>
-                      {togglingId === task.id ? <Loader2 className="size-3 animate-spin" /> : task.enabled ? copy.disable : copy.enable}
+                    <Button aria-label={copy.editTask} variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" onClick={() => handleEdit(task)}>
+                      <Pencil />
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => handleDelete(task.id)}>
-                      <Trash2 className="size-3.5" />
+                    <Button aria-label={common.delete} variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" onClick={() => handleDelete(task.id)}>
+                      <Trash2 />
                     </Button>
                   </div>
                 </div>
@@ -368,8 +370,8 @@ export function SchedulerPage({ confirmAction, language, telegramEnabled }: { co
                   <div className="mt-3 border-t border-border/70 pt-3">
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <p className="text-xs font-medium text-muted-foreground">{copy.records}</p>
-                      <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => loadRuns(task.id)} disabled={isLoadingRuns}>
-                        {isLoadingRuns ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}
+                      <Button variant="ghost" size="xs" onClick={() => loadRuns(task.id)} disabled={isLoadingRuns}>
+                        {isLoadingRuns ? <Loader2 className="animate-spin" /> : <RefreshCw />}
                         {copy.refresh}
                       </Button>
                     </div>

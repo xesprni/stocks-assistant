@@ -52,10 +52,10 @@ export const PortfolioRefreshButton = memo(function PortfolioRefreshButton({
       onClick={onRefresh}
       disabled={disabled}
       className={cn(
-        "h-7 shrink-0",
+        "shrink-0",
         autoRefresh
-          ? "min-w-[3.5rem] gap-1 px-1.5 font-mono text-xs tabular-nums sm:min-w-[4.25rem] sm:gap-1.5 sm:px-2"
-          : "w-7",
+          ? "min-w-[3.5rem] gap-1 px-2 font-mono text-xs tabular-nums sm:min-w-[4rem] sm:gap-1.5"
+          : "",
       )}
     >
       <RefreshCw className={cn(isSpinning && "animate-spin")} />

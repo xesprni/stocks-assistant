@@ -24,7 +24,7 @@ export function RoleDirectory({ catalog, copy, onEdit }: {
           </div></div></td>
         <td>{role.builtin ? copy.builtin : copy.custom}</td>
         <td>{role.permissions.includes("*") ? copy.allPermissions : formatTemplate(copy.permissionCount, { count: role.permissions.length })}</td>
-        <td><Button variant="ghost" size="sm" className="text-primary" aria-label={`${copy.editRole} · ${role.name}`}
+        <td><Button variant="ghost" size="xs" className="text-primary" aria-label={`${copy.editRole} · ${role.name}`}
           onClick={() => onEdit(role)}><Pencil />{copy.edit}</Button></td>
       </tr>)}</tbody>
     </table> : <p className="access-empty">{copy.noRoles}</p>}
@@ -51,7 +51,7 @@ export function PageDirectory({ catalog, copy, onEdit }: {
           <td className="font-semibold">{label}</td>
           <td><p>{permissionLabel(permission, copy, catalog.permissions)}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">{permission}</p></td>
-          <td><Button variant="ghost" size="sm" className="text-primary" aria-label={`${copy.editPage} · ${label}`}
+          <td><Button variant="ghost" size="xs" className="text-primary" aria-label={`${copy.editPage} · ${label}`}
             onClick={() => onEdit(page, label, permission)}><Pencil />{copy.edit}</Button></td>
         </tr>;
       })}</tbody>

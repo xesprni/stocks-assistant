@@ -159,17 +159,17 @@ export function QuantPage({ language, onOpenConfig }: { language: AppLanguage; o
 
   return (
     <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full">
-      <div className="page-toolbar flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold">{copy.title}</h1>
+      <div className="page-toolbar flex flex-wrap items-center justify-between gap-2.5">
+        <div className="min-w-0">
+          <h1 className="text-base font-semibold sm:text-lg">{copy.title}</h1>
           <p className="text-xs text-muted-foreground">{copy.subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {onOpenConfig ? <Button variant="outline" size="sm" onClick={onOpenConfig}><ShieldCheck />{copy.viewConfig}</Button> : null}
           <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={isRefreshing}><RefreshCw className={cn(isRefreshing && "animate-spin")} />{copy.refresh}</Button>
         </div>
       </div>
-      <div className="panel-body min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
+      <div className="panel-body min-h-0 flex-1 space-y-4 overflow-y-auto">
         {status && !status.enabled ? <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-sm text-muted-foreground"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />{copy.disabledHint}</div> : null}
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
           <MetricTile label={copy.enabled} value={status?.enabled ? "ON" : "OFF"} icon={status?.enabled ? <CircleCheck className="size-4 text-emerald-500" /> : <AlertTriangle className="size-4 text-amber-500" />} />
@@ -182,7 +182,7 @@ export function QuantPage({ language, onOpenConfig }: { language: AppLanguage; o
             <div className="mb-3 flex items-center gap-2"><LineChart className="size-4 text-primary" /><h2 className="font-semibold">{copy.signalTitle}</h2></div>
             <div className="grid gap-3 sm:grid-cols-[1.4fr_0.8fr_0.8fr_auto] sm:items-end">
               <label className="grid gap-1 text-xs text-muted-foreground">{copy.symbol}<Input value={symbol} placeholder={copy.symbolPlaceholder} onChange={(event) => setSymbol(event.target.value)} /></label>
-              <label className="grid gap-1 text-xs text-muted-foreground">{copy.period}<select className="h-10 rounded-md border border-input bg-background px-3 text-sm" value={period} onChange={(event) => setPeriod(event.target.value as "1D" | "1W" | "1M")}><option value="1D">1D</option><option value="1W">1W</option><option value="1M">1M</option></select></label>
+              <label className="grid gap-1 text-xs text-muted-foreground">{copy.period}<select className="h-9 rounded-lg border border-border/90 bg-[var(--control-bg)] px-2.5 text-sm focus-visible:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/18" value={period} onChange={(event) => setPeriod(event.target.value as "1D" | "1W" | "1M")}><option value="1D">1D</option><option value="1W">1W</option><option value="1M">1M</option></select></label>
               <label className="grid gap-1 text-xs text-muted-foreground">{copy.bars}<Input min={30} max={2000} type="number" value={bars} onChange={(event) => setBars(Number(event.target.value))} /></label>
               <Button disabled={isDisabled || isRunning !== null || !symbol.trim()} onClick={() => void handleSignal()}>{isRunning === "signal" ? <Loader2 className="animate-spin" /> : <Activity />}{copy.runSignal}</Button>
             </div>

@@ -89,12 +89,12 @@ export function AuthPage() {
             <div className="space-y-4">
               <label className="block space-y-2 text-sm font-medium">
                 <span>{copy.username}</span>
-                <Input className="min-h-11" value={username} disabled={submitting} onChange={(event) => { setUsername(event.target.value); setNeedsCode(false); setTwoFactorCode(emptyTwoFactorInput()); setError(""); }} autoCapitalize="none" autoComplete="username" name="username" spellCheck={false} required />
+                <Input className="min-h-10" value={username} disabled={submitting} onChange={(event) => { setUsername(event.target.value); setNeedsCode(false); setTwoFactorCode(emptyTwoFactorInput()); setError(""); }} autoCapitalize="none" autoComplete="username" name="username" spellCheck={false} required />
               </label>
               {isSetup ? (
                 <label className="block space-y-2 text-sm font-medium">
                   <span>{copy.displayName}</span>
-                  <Input className="min-h-11" disabled={submitting} value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
+                  <Input className="min-h-10" disabled={submitting} value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
                 </label>
               ) : null}
               <div className="space-y-2 text-sm font-medium">

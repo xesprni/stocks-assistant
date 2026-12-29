@@ -255,9 +255,9 @@ function RowActions({
     <div className="watchlist-row-actions flex shrink-0 items-center justify-end gap-0.5 pl-0.5">
       <Button
         aria-label={copy.financials}
-        className="size-7 rounded-lg text-muted-foreground/65 transition-colors hover:bg-primary/10 hover:text-primary group-hover/row:text-muted-foreground group-data-[selected=true]/row:text-muted-foreground [&_svg]:size-3.5"
+        className="text-muted-foreground/65 transition-colors hover:bg-primary/10 hover:text-primary group-hover/row:text-muted-foreground group-data-[selected=true]/row:text-muted-foreground"
         onClick={(event) => { event.stopPropagation(); onOpenFinancials(); }}
-        size="icon"
+        size="icon-sm"
         title={copy.financials}
         variant="ghost"
       >
@@ -268,13 +268,13 @@ function RowActions({
           aria-label={copy.deleteItem}
           disabled={disabled}
           className={cn(
-            "size-7 rounded-lg transition-colors hover:bg-destructive/10 hover:text-destructive [&_svg]:size-3.5",
+            "transition-colors hover:bg-destructive/10 hover:text-destructive",
             editing
               ? "text-muted-foreground"
               : "text-muted-foreground/55 group-hover/row:text-muted-foreground group-data-[selected=true]/row:text-muted-foreground",
           )}
           onClick={(event) => { event.stopPropagation(); onDelete?.(); }}
-          size="icon"
+          size="icon-sm"
           title={copy.deleteItem}
           variant="ghost"
         >
@@ -427,23 +427,23 @@ export function WatchlistPage({ language, selectedSymbol = "", onSelectedSymbolC
         <div className="flex items-center gap-2"><h2 className="text-sm font-semibold">{copy.companies}</h2>
           <Badge className="gap-1" variant="outline">{refreshing && <Loader2 className="size-3 animate-spin" />}{items.length}</Badge>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex min-h-9 items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex h-8 items-center gap-2 rounded-lg border border-border/75 bg-muted/30 px-2.5">
             <label htmlFor={editToggleId} className="cursor-pointer text-xs font-medium">{copy.editMode}</label>
             <Switch id={editToggleId} checked={editing} disabled={isLoading || mutating || activeDragId != null} onCheckedChange={(checked) => void toggleEditing(checked)} aria-label={copy.editMode} />
           </div>
-          <Button size="sm" variant="ghost" disabled={groupState.loading || savingOrder} onClick={() => setGroupsOpen(true)}><Folder className="size-4" />{copy.manageGroups}</Button>
-          {canViewPriceAlerts && <Button size="sm" variant="outline" onClick={() => setAlertsOpen(true)}><Bell className="size-4" />{getMessages(language).priceAlerts.title}</Button>}
-          <Button size="sm" disabled={savingOrder} onClick={() => { setQuery(""); setAddOpen(true); }}><Plus className="size-4" />{copy.addCompany}</Button>
+          <Button size="sm" variant="ghost" disabled={groupState.loading || savingOrder} onClick={() => setGroupsOpen(true)}><Folder />{copy.manageGroups}</Button>
+          {canViewPriceAlerts && <Button size="sm" variant="outline" onClick={() => setAlertsOpen(true)}><Bell />{getMessages(language).priceAlerts.title}</Button>}
+          <Button size="sm" disabled={savingOrder} onClick={() => { setQuery(""); setAddOpen(true); }}><Plus />{copy.addCompany}</Button>
         </div>
       </div>
       <div className="watchlist-page-grid grid min-h-0 flex-1 grid-rows-[max-content_max-content] gap-3 pb-3 pt-2 lg:grid-cols-[370px_minmax(0,1fr)] lg:grid-rows-1 lg:gap-3 lg:overflow-hidden lg:pb-4">
         <aside className="watchlist-list-shell finance-module flex min-h-0 min-w-0 flex-col rounded-md border border-border/80 bg-card/45">
           <Tabs value={String(group)} onValueChange={(value) => setGroup(value === "all" || value === "ungrouped" ? value : Number(value))} className="flex min-h-0 flex-1 flex-col">
           <div className="relative z-20 shrink-0 space-y-2.5 border-b border-border/60 px-3 pb-2.5 pt-2.5">
-            <TabsList data-history-scroll="groups" ref={groupsTabListRef} aria-label={copy.groups} className="watchlist-group-tabs flex w-full justify-start gap-1 overflow-x-auto rounded-none border-x-0 border-t-0 border-b border-border/60 bg-transparent p-0 shadow-none">
+            <TabsList data-history-scroll="groups" ref={groupsTabListRef} aria-label={copy.groups} className="watchlist-group-tabs scrollbar-none flex w-full justify-start gap-1 overflow-x-auto rounded-none border-x-0 border-t-0 border-b border-border/60 bg-transparent p-0 shadow-none">
               {groupTabs.map((tab) => <TabsTrigger key={tab.value} value={tab.value} disabled={savingOrder} aria-label={tab.label} title={tab.label}
-                className="shrink-0 gap-1.5 rounded-none border-b-2 border-transparent px-2.5 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none">
+                className="min-h-8 shrink-0 gap-1.5 rounded-none border-b-2 border-transparent px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none">
                 <span className="max-w-32 truncate">{tab.label}</span>
                 <span aria-hidden="true" className="rounded-full bg-muted/70 px-1.5 py-0.5 text-[10px] leading-none tabular-nums text-muted-foreground">{tab.count}</span>
               </TabsTrigger>)}

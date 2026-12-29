@@ -253,7 +253,7 @@ function SecuritySidebar({
         )}
       </div>
 
-      <div className="min-h-0 flex-1 p-3 lg:overflow-y-auto" data-history-scroll="newsSymbols">
+      <div className="max-h-56 min-h-0 flex-1 overflow-y-auto p-3 lg:max-h-none" data-history-scroll="newsSymbols">
         {sourceMode === "watchlist" ? (
           <div className="space-y-2">
             {isLoadingWatchlist ? (
@@ -392,7 +392,7 @@ function NewsCard({ item, language }: { item: SecurityNewsItem; language: AppLan
 function SourceLink({ href, label }: { href: string; label: string }) {
   return (
     <a
-      className="inline-flex h-8 w-fit items-center gap-2 rounded-md border border-border/80 bg-background/70 px-3 text-xs font-semibold transition-colors hover:border-primary/45 hover:bg-primary/10"
+      className="inline-flex h-7 w-fit items-center gap-1.5 rounded-lg border border-border/90 bg-[var(--control-bg)] px-2.5 text-xs font-medium transition-colors hover:border-primary/45 hover:bg-primary/10"
       href={href}
       rel="noreferrer"
       target="_blank"

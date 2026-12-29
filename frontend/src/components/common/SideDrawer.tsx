@@ -92,7 +92,7 @@ export function SideDrawer({
         aria-labelledby={titleId}
         aria-modal="true"
         className={cn(
-          "fluid-sheet-panel apple-material-thick absolute inset-x-0 bottom-0 flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-[1.5rem] border-t border-border/60 shadow-2xl lg:inset-x-auto lg:right-0 lg:top-0 lg:h-[100dvh] lg:max-h-none lg:max-w-[520px] lg:rounded-none lg:border-l lg:border-t-0",
+          "fluid-sheet-panel apple-material-thick absolute inset-x-0 bottom-0 flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border/60 shadow-2xl lg:inset-x-auto lg:right-0 lg:top-0 lg:h-[100dvh] lg:max-h-none lg:max-w-[520px] lg:rounded-none lg:border-l lg:border-t-0",
           panelClassName,
         )}
         ref={panelRef}
@@ -113,7 +113,7 @@ export function SideDrawer({
           </div>
           <Button
             aria-label={resolvedCloseLabel}
-            className="shrink-0 rounded-full"
+            className="shrink-0 rounded-lg"
             disabled={dismissDisabled}
             onClick={requestClose}
             ref={closeButtonRef}

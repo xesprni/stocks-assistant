@@ -199,10 +199,10 @@ export function TracingPage({
   const pageEnd = Math.min(sessionTotal, sessionPage * TRACE_SESSION_PAGE_SIZE);
 
   return (
-    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full">
+    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-xl lg:h-full">
       <div className="page-toolbar flex flex-wrap items-center justify-end gap-2">
         {selectedSession ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
             <Button size="sm" type="button" variant="outline" onClick={backToSessions}>
               <ChevronRight className="rotate-180" />
               {copy.sessions}
@@ -214,46 +214,48 @@ export function TracingPage({
           </div>
         ) : (
           <form
-            className="flex min-w-0 flex-col gap-2 md:flex-row"
+            className="flex w-full min-w-0 flex-wrap items-center gap-1.5 md:w-auto md:flex-nowrap"
             onSubmit={(event) => {
               event.preventDefault();
               openSessionById();
             }}
           >
             <Input
-              className="min-w-0 md:w-[340px]"
+              className="h-8 w-full min-w-0 text-xs md:w-[300px]"
               placeholder={copy.sessionIdPlaceholder}
               value={sessionIdInput}
               onChange={(event) => setSessionIdInput(event.target.value)}
             />
-            <Button size="sm" disabled={!sessionIdInput.trim()} type="submit">
-              <Search />
-              {copy.open}
-            </Button>
-            {activeSessionId ? (
-              <Button
-                size="sm"
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  const current = sessions.find((item) => item.id === activeSessionId);
-                  openSession(current ?? {
-                    id: activeSessionId,
-                    title: copy.current,
-                    messages: [],
-                    createdAt: "",
-                    updatedAt: "",
-                  });
-                }}
-              >
-                <MessageSquareText />
-                {copy.current}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button size="sm" disabled={!sessionIdInput.trim()} type="submit">
+                <Search />
+                {copy.open}
               </Button>
-            ) : null}
-            <Button size="sm" type="button" variant="outline" disabled={isSessionLoading} onClick={() => void loadSessionPage(sessionPage)}>
-              {isSessionLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-              {copy.refresh}
-            </Button>
+              {activeSessionId ? (
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    const current = sessions.find((item) => item.id === activeSessionId);
+                    openSession(current ?? {
+                      id: activeSessionId,
+                      title: copy.current,
+                      messages: [],
+                      createdAt: "",
+                      updatedAt: "",
+                    });
+                  }}
+                >
+                  <MessageSquareText />
+                  {copy.current}
+                </Button>
+              ) : null}
+              <Button size="sm" type="button" variant="outline" disabled={isSessionLoading} onClick={() => void loadSessionPage(sessionPage)}>
+                {isSessionLoading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                {copy.refresh}
+              </Button>
+            </div>
           </form>
         )}
       </div>
@@ -303,11 +305,11 @@ export function TracingPage({
               ))}
             </div>
           </div>
-          <div className="flex flex-col gap-2 rounded-md border border-border/80 bg-background/35 px-3 py-2 text-sm text-muted-foreground md:flex-row md:items-center md:justify-between">
-            <span>{pageStart}-{pageEnd} / {sessionTotal}</span>
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-background/35 px-3 py-2 text-xs text-muted-foreground sm:text-sm">
+            <span className="tabular-nums">{pageStart}-{pageEnd} / {sessionTotal}</span>
+            <div className="flex items-center gap-1.5">
               <Button
-                size="sm"
+                size="xs"
                 type="button"
                 variant="outline"
                 disabled={sessionPage <= 1 || isSessionLoading}
@@ -318,7 +320,7 @@ export function TracingPage({
               </Button>
               <Badge variant="outline">{sessionPage} / {pageCount}</Badge>
               <Button
-                size="sm"
+                size="xs"
                 type="button"
                 variant="outline"
                 disabled={sessionPage >= pageCount || isSessionLoading}

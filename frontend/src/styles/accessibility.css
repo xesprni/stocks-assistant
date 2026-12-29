@@ -7,25 +7,41 @@
 }
 
 @media (pointer: coarse) {
-  .apple-button,
-  .apple-control,
-  .apple-segment,
-  .app-navigation-item {
-    min-height: 2.75rem;
+  /* 移动端保持紧凑清晰的视觉尺寸，同时通过不可见伪元素扩展触控热区。 */
+  .apple-button::after {
+    content: "";
+    position: absolute;
+    inset: -3px 0;
   }
 
-  .apple-button {
-    min-width: 2.75rem;
+  .apple-segment::after {
+    content: "";
+    position: absolute;
+    inset: -3px 0;
   }
-
-  .app-navigation-trigger.lg-button { min-width: 44px; min-height: 44px; }
 
   .apple-control {
+    min-height: 2.375rem;
+  }
+
+  input.apple-control,
+  textarea.apple-control {
     font-size: 1rem;
   }
 
+  .app-navigation-item {
+    min-height: 2.375rem;
+  }
+
+  .app-navigation-trigger.lg-button {
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+
   .sheet-drag-handle {
-    min-height: 2.75rem;
+    min-height: 2.25rem;
   }
 }
 

@@ -65,12 +65,12 @@ export function ReauthDialog() {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="apple-material-thick motion-panel w-full max-w-[420px] rounded-md border p-5"
+        className="apple-material-thick motion-panel w-full max-w-[420px] rounded-2xl border p-5"
         onSubmit={(event) => { event.preventDefault(); void authenticate(); }}
       >
         <div className="mb-4 flex items-start gap-3">
-          <div className="grid size-10 shrink-0 place-items-center rounded-md border border-primary/35 bg-primary/10 text-primary">
-            <ShieldCheck className="size-5" />
+          <div className="grid size-9 shrink-0 place-items-center rounded-lg border border-primary/30 bg-primary/10 text-primary">
+            <ShieldCheck className="size-4" />
           </div>
           <div className="min-w-0">
             <h2 id={titleId} className="text-base font-semibold">{copy.title}</h2>

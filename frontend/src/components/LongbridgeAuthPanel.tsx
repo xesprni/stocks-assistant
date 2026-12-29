@@ -109,33 +109,33 @@ export function LongbridgeAuthPanel({ draft, language, patchDraft, onAuthChanged
       </div>
 
       {isOAuth || pending ? (
-        <div className="space-y-4 rounded-xl border border-border bg-muted/15 p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-3.5 rounded-xl border border-border/70 bg-muted/15 p-3.5 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2" role="status">
               {pending ? <Loader2 className="size-4 animate-spin text-primary" /> : <Link2 className="size-4 text-muted-foreground" />}
               <span className="text-sm font-semibold">Longbridge</span>
               <Badge variant={connected ? "secondary" : "outline"}>{pending ? copy.pending : connected ? copy.connected : status?.status === "error" ? copy.failed : copy.disconnected}</Badge>
             </div>
-            <Button aria-label={copy.refresh} disabled={Boolean(busy)} onClick={() => void perform("refresh")} size="icon" type="button" variant="ghost">
-              <RefreshCw className={cn("size-4", busy === "refresh" && "animate-spin")} />
+            <Button aria-label={copy.refresh} disabled={Boolean(busy)} onClick={() => void perform("refresh")} size="icon-sm" type="button" variant="ghost">
+              <RefreshCw className={cn(busy === "refresh" && "animate-spin")} />
             </Button>
           </div>
           {status ? <p className="text-xs leading-5 text-muted-foreground">{status.scope === "system" ? copy.systemScope : copy.personalScope}</p> : null}
-          <p className="text-sm leading-6 text-muted-foreground">{pending ? copy.pendingHint : connected ? copy.savedHint : copy.oauthHint}</p>
+          <p className="text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6">{pending ? copy.pendingHint : connected ? copy.savedHint : copy.oauthHint}</p>
           {!connected ? <p className="text-xs leading-5 text-muted-foreground">{copy.localHint}</p> : null}
           {pending && status?.callback_url ? <p className="break-all text-xs leading-5 text-muted-foreground">{copy.callback}：<code>{status.callback_url}</code></p> : null}
           {pending && status?.expires_at ? <p className="text-xs text-muted-foreground">{copy.expires} {new Date(status.expires_at).toLocaleTimeString(localeFor(language))}</p> : null}
           <div className="flex flex-wrap gap-2">
             {pending && publicHttpUrl(status?.authorization_url) ? (
-              <Button asChild><a href={publicHttpUrl(status?.authorization_url)} rel="noopener noreferrer" target="_blank">{copy.openAuthorization}<ArrowUpRight className="size-4" /></a></Button>
+              <Button asChild size="sm"><a href={publicHttpUrl(status?.authorization_url)} rel="noopener noreferrer" target="_blank">{copy.openAuthorization}<ArrowUpRight /></a></Button>
             ) : !connected && !pending ? (
-              <Button disabled={Boolean(busy) || !status} onClick={() => void perform("connect")} type="button">
-                {busy === "connect" ? <Loader2 className="size-4 animate-spin" /> : <Link2 className="size-4" />}{busy === "connect" ? copy.connecting : copy.connect}
+              <Button disabled={Boolean(busy) || !status} onClick={() => void perform("connect")} size="sm" type="button">
+                {busy === "connect" ? <Loader2 className="animate-spin" /> : <Link2 />}{busy === "connect" ? copy.connecting : copy.connect}
               </Button>
             ) : null}
             {connected || pending ? (
-              <Button disabled={Boolean(busy)} onClick={() => void perform("disconnect")} type="button" variant="outline">
-                {busy === "disconnect" ? <Loader2 className="size-4 animate-spin" /> : <Unplug className="size-4" />}{pending ? copy.cancel : copy.disconnect}
+              <Button disabled={Boolean(busy)} onClick={() => void perform("disconnect")} size="sm" type="button" variant="outline">
+                {busy === "disconnect" ? <Loader2 className="animate-spin" /> : <Unplug />}{pending ? copy.cancel : copy.disconnect}
               </Button>
             ) : null}
           </div>

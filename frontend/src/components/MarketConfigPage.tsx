@@ -220,7 +220,7 @@ export function MarketConfigPage({
         {filteredIndices.map((idx, position) => (
           <div
             key={idx.symbol}
-            className="flex items-center gap-3 rounded-xl border border-border/65 bg-background/55 px-3.5 py-2.5 transition-colors hover:border-border"
+            className="flex items-center gap-2.5 rounded-lg border border-border/65 bg-background/55 px-3 py-2 transition-colors hover:border-border sm:gap-3 sm:px-3.5 sm:py-2.5"
           >
             <Switch
               checked={idx.enabled}
@@ -237,36 +237,34 @@ export function MarketConfigPage({
                 <Button
                   aria-label={formatTemplate(copy.moveUp, { symbol: idx.symbol })}
                   title={formatTemplate(copy.moveUp, { symbol: idx.symbol })}
-                  size="icon"
+                  size="icon-sm"
                   variant="ghost"
-                  className="size-8 rounded-lg"
                   type="button"
                   disabled={position === 0}
                   onClick={() => moveIndex(idx, filteredIndices[position - 1])}
                 >
-                  <ArrowUp className="size-3.5" />
+                  <ArrowUp />
                 </Button>
                 <Button
                   aria-label={formatTemplate(copy.moveDown, { symbol: idx.symbol })}
                   title={formatTemplate(copy.moveDown, { symbol: idx.symbol })}
-                  size="icon"
+                  size="icon-sm"
                   variant="ghost"
-                  className="size-8 rounded-lg"
                   type="button"
                   disabled={position === filteredIndices.length - 1}
                   onClick={() => moveIndex(idx, filteredIndices[position + 1])}
                 >
-                  <ArrowDown className="size-3.5" />
+                  <ArrowDown />
                 </Button>
                 <Button
                   aria-label={copy.delete}
-                  size="icon"
+                  size="icon-sm"
                   variant="ghost"
                   disabled={readOnly}
-                  className="size-8 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                   onClick={() => removeIndex(idx.symbol)}
                 >
-                  <Trash2 className="size-3.5" />
+                  <Trash2 />
                 </Button>
               </div>
             ) : null}
@@ -411,7 +409,7 @@ export function MarketConfigPage({
       <div className="panel-header flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           {onBack ? (
-            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={onBack} aria-label={copy.back}>
+            <Button size="icon-sm" variant="ghost" onClick={onBack} aria-label={copy.back}>
               <ArrowLeft />
             </Button>
           ) : null}

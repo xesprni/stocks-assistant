@@ -36,7 +36,7 @@ export function FinanceChartBlock({ chart, language }: { chart: FinanceChartPayl
   const activeRange = chart.activeRange ?? ranges[Math.min(5, ranges.length - 1)];
 
   return (
-    <div className="not-prose my-3 overflow-hidden rounded-2xl bg-muted/30 text-foreground ring-1 ring-border/45">
+    <div className="not-prose my-3 overflow-hidden rounded-xl bg-muted/30 text-foreground ring-1 ring-inset ring-border/45">
       <div className="space-y-1 px-4 pb-2 pt-4">
         {chart.title ? <p className="text-sm font-semibold">{chart.title}</p> : null}
         {chart.subtitle ? <p className="text-xs text-muted-foreground">{chart.subtitle}</p> : null}

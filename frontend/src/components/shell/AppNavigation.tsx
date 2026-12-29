@@ -95,7 +95,7 @@ export function AppNavigationPopover({
         className="app-navigation-trigger"
         disabled={groups.length === 0}
         icon={<span aria-hidden="true" className="navigation-glyph"><Menu /><X /></span>}
-        size="lg"
+        size="md"
         title={open ? closeLabel : label}
         type="button"
       />

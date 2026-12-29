@@ -71,7 +71,7 @@ export function Header({
     <header
       data-glisse-refraction={refractWorkspace ? undefined : "off"}
       className={cn(
-        "app-header flex min-h-14 shrink-0 items-center justify-between gap-2 sm:gap-3",
+        "app-header flex min-h-12 shrink-0 items-center justify-between gap-2 sm:min-h-[3.25rem] sm:gap-3",
         !isMobileVisible && "mobile-header-hidden",
       )}
     >
@@ -104,7 +104,7 @@ export function Header({
       <div className="flex shrink-0 items-center gap-1.5">
         <Button
           aria-label={hideMobileChromeLabel}
-          className="rounded-full lg:hidden"
+          className="size-9 rounded-full lg:hidden"
           onClick={onHideMobileChrome}
           size="icon"
           title={hideMobileChromeLabel}
@@ -115,7 +115,7 @@ export function Header({
         </Button>
         <Button
           aria-label={`${themeLabels.switchTo} ${nextThemeLabel}`}
-          className="rounded-full sm:hidden"
+          className="size-9 rounded-full sm:hidden"
           onClick={() => onThemeChange(nextTheme)}
           size="icon"
           title={`${themeLabels.switchTo} ${nextThemeLabel}`}

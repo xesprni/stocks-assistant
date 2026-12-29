@@ -66,7 +66,7 @@ export function ConfirmDialog({
         aria-describedby={renderedOptions.description ? descriptionId : undefined}
         aria-labelledby={titleId}
         aria-modal="true"
-        className="apple-dialog-surface apple-material-thick relative w-full max-w-sm rounded-[1.375rem] border border-border/60 p-5 shadow-2xl"
+        className="apple-dialog-surface apple-material-thick relative w-full max-w-sm rounded-2xl border border-border/60 p-5 shadow-2xl"
         onSubmit={(event) => {
           event.preventDefault();
           onConfirm();

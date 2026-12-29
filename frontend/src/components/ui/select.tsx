@@ -182,8 +182,8 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledBy}
           className={cn(
-            "apple-control apple-pressable flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-[0.625rem] border border-input bg-[var(--control-bg)] px-3 py-2 text-left text-sm text-foreground shadow-[var(--control-shadow)] transition-[background-color,border-color,box-shadow,transform] duration-150",
-            "hover:border-primary/45 hover:bg-[var(--control-hover-bg)] focus-visible:border-primary/60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/15",
+            "apple-control apple-pressable flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-border/90 bg-[var(--control-bg)] px-3 py-1.5 text-left text-sm text-foreground shadow-[var(--control-shadow)] transition-[background-color,border-color,box-shadow,transform] duration-150",
+            "hover:border-primary/45 hover:bg-[var(--control-hover-bg)] focus-visible:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/18",
             "disabled:cursor-not-allowed disabled:opacity-50",
             open && "border-primary/60 bg-[var(--control-selected-bg)] ring-2 ring-primary/15",
           )}
@@ -214,7 +214,7 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
             aria-hidden={!open || undefined}
             aria-label={ariaLabel}
             aria-labelledby={ariaLabel ? undefined : (ariaLabelledBy ?? triggerId)}
-            className="apple-popover apple-select-popover apple-material-popover rounded-[0.875rem] border border-border/60 p-1.5 text-popover-foreground shadow-2xl"
+            className="apple-popover apple-select-popover apple-material-popover rounded-xl border border-border/60 p-1 text-popover-foreground shadow-2xl"
             data-state={open ? "open" : "closed"}
             id={listboxId}
             inert={!open}
@@ -226,9 +226,9 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
                 <button
                   aria-selected={active}
                   className={cn(
-                    "apple-pressable flex min-h-9 w-full min-w-0 items-start gap-2 rounded-[0.625rem] px-2.5 py-2 text-left text-xs transition-[background-color,color,transform]",
+                    "apple-pressable flex min-h-8 w-full min-w-0 items-start gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-[background-color,color,transform]",
                     active ? "bg-primary/10 text-primary" : "hover:bg-muted/70",
-                    activeIndex === index && "ring-2 ring-primary/20",
+                    activeIndex === index && "ring-2 ring-inset ring-primary/25",
                     option.disabled && "cursor-not-allowed opacity-50 hover:bg-transparent",
                   )}
                   disabled={option.disabled}

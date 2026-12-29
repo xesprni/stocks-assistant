@@ -165,8 +165,8 @@ export function MemoryPage({ confirmAction, language }: { confirmAction: Confirm
   }
 
   return (
-    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full">
-      <div className="page-toolbar flex flex-wrap items-center justify-end gap-2">
+    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-xl lg:h-full">
+      <div className="page-toolbar flex flex-wrap items-center justify-end gap-1.5">
         <Button variant="outline" size="sm" onClick={handleSync} disabled={isSyncing}>
           {isSyncing ? <Loader2 className="animate-spin" /> : <RefreshCw />}
           {copy.sync}
@@ -182,7 +182,7 @@ export function MemoryPage({ confirmAction, language }: { confirmAction: Confirm
       </div>
 
       {status ? (
-        <div className="mx-3 mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 px-3 pt-2 sm:grid-cols-4 sm:px-4">
           <StatusTile icon={<Database className="size-4 text-primary" />} label={copy.chunks} value={String(status.chunks)} />
           <StatusTile icon={<FileText className="size-4 text-accent" />} label={copy.files} value={String(status.files)} />
           <StatusTile icon={<RefreshCw className="size-4 text-secondary" />} label={copy.dirty} value={status.dirty ? copy.yes : copy.no} />
@@ -215,8 +215,8 @@ export function MemoryPage({ confirmAction, language }: { confirmAction: Confirm
           </form>
         </SideDrawer>
 
-        <form className="mb-3 flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); handleSearch(); }}>
-          <Input placeholder={copy.searchPlaceholder} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <form className="mb-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); handleSearch(); }}>
+          <Input className="min-w-0 flex-1" placeholder={copy.searchPlaceholder} value={query} onChange={(e) => setQuery(e.target.value)} />
           <Button type="submit" disabled={isSearching || !query.trim()} className="shrink-0">
             {isSearching ? <Loader2 className="animate-spin" /> : <Search />}
             {copy.search}
@@ -259,14 +259,14 @@ export function MemoryPage({ confirmAction, language }: { confirmAction: Confirm
                   </button>
                   <Button
                     aria-label={copy.deleteMemory}
-                    className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                    className="shrink-0 text-muted-foreground hover:text-destructive"
                     disabled={deletingPath === f.path}
                     onClick={() => handleDeleteMemoryFile(f)}
-                    size="icon"
+                    size="icon-sm"
                     type="button"
                     variant="ghost"
                   >
-                    {deletingPath === f.path ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                    {deletingPath === f.path ? <Loader2 className="animate-spin" /> : <Trash2 />}
                   </Button>
                 </div>
                 {expandedPath === f.path ? (
