@@ -158,11 +158,13 @@
     --tile-bg: hsl(var(--muted));
   }
 
-  .mobile-bottom-nav-tabs,
-  .mobile-bottom-nav-chat {
+  .mobile-bottom-nav-tabs.lg-segmented > .lg-tab-bar-glass,
+  .mobile-bottom-nav-chat.lg-button {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background-image: none;
+    --lg-field-glass: var(--material-popover);
+    --lg-glass: var(--material-popover);
   }
 
   .clock-face.lg-glass { background: var(--instrument-ink); }

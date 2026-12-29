@@ -285,14 +285,13 @@
   }
 
   /* 移动端与紧凑视口（< 1120px）底部悬浮 iOS 液态玻璃导航栏。
-     使用高通透玻璃材质、纯 CSS 镜面高光与 GPU transform，兼顾滑动手感与 60/120fps 性能。 */
+     直接复用 Glisse SegmentedControl 的弹性滑块与抬升透镜，关闭外部 drop-shadow 并使用高通透玻璃底色。 */
   .mobile-bottom-nav-shell {
     position: fixed;
     inset-inline: 0;
     bottom: 0;
     z-index: 55;
     pointer-events: none;
-    contain: layout style;
     padding: 0.35rem calc(0.75rem + var(--safe-right)) calc(0.6rem + var(--safe-bottom)) calc(0.75rem + var(--safe-left));
   }
 
@@ -313,212 +312,92 @@
     pointer-events: none;
   }
 
-  .mobile-bottom-nav-tabs,
-  .mobile-bottom-nav-chat {
-    --nav-blur: min(var(--glass-frost, 9px), 10px);
-    background-color: hsl(0 0% 100% / calc(0.28 - 0.14 * var(--glass-level, 0.55)));
-    background-image:
-      radial-gradient(128px circle at var(--pointer-x, 50%) 0%, hsl(0 0% 100% / 0.34), transparent 72%),
-      linear-gradient(180deg, hsl(0 0% 100% / 0.2) 0%, hsl(0 0% 100% / 0.02) 50%, hsl(210 26% 58% / 0.04) 100%);
-    -webkit-backdrop-filter: blur(var(--nav-blur)) saturate(1.9) brightness(1.03);
-    backdrop-filter: blur(var(--nav-blur)) saturate(1.9) brightness(1.03);
-    border: 1px solid hsl(0 0% 100% / 0.72);
-    box-shadow:
-      inset 0 1px 0.5px hsl(0 0% 100% / 0.94),
-      inset 0 -1px 1px hsl(210 25% 38% / 0.12),
-      0 0 0 0.5px hsl(215 24% 20% / 0.06),
-      0 8px 24px -4px hsl(220 26% 10% / 0.13),
-      0 1px 4px hsl(220 20% 10% / 0.07);
-    pointer-events: auto;
-    -webkit-tap-highlight-color: transparent;
-    -webkit-touch-callout: none;
-    user-select: none;
-    -webkit-user-select: none;
-  }
-
-  .dark .mobile-bottom-nav-tabs,
-  .dark .mobile-bottom-nav-chat {
-    background-color: hsl(0 0% 10% / calc(0.42 - 0.18 * var(--glass-level, 0.55)));
-    background-image:
-      radial-gradient(128px circle at var(--pointer-x, 50%) 0%, hsl(0 0% 100% / 0.22), transparent 72%),
-      linear-gradient(180deg, hsl(0 0% 100% / 0.14) 0%, hsl(0 0% 100% / 0.02) 48%, hsl(0 0% 0% / 0.1) 100%);
-    border-color: hsl(0 0% 100% / 0.22);
-    box-shadow:
-      inset 0 1px 0.5px hsl(0 0% 100% / 0.36),
-      inset 0 -1px 1px hsl(0 0% 0% / 0.45),
-      0 10px 28px -4px hsl(0 0% 0% / 0.54),
-      0 2px 8px -1px hsl(0 0% 0% / 0.34);
-  }
-
-  .mobile-bottom-nav-tabs {
-    --nav-inset: 4px;
-    --nav-height: 48px;
-    position: relative;
+  .mobile-bottom-nav-segment {
     flex: 1 1 0%;
     min-width: 0;
     max-width: calc(var(--tab-count, 4) * 5.75rem);
-    display: grid;
-    grid-template-columns: repeat(var(--tab-count, 4), minmax(0, 1fr));
-    padding: var(--nav-inset);
+    container-type: inline-size;
+    pointer-events: auto;
+  }
+
+  .mobile-bottom-nav-tabs.lg-segmented {
+    --lg-tab-width: calc(100cqi / var(--tab-count, 4));
+    --lg-tab-height: 56px;
+    --lg-tab-inset: 0px;
+    --lg-thumb-inset: 4px;
+    --lg-lens-grow-x: 20px;
+    --lg-lens-grow-y: 14px;
+    --lg-field-glass: hsl(0 0% 100% / calc(0.24 - 0.12 * var(--glass-level, 0.55)));
+    --lg-segment-track: transparent;
+    --lg-segment-thumb: hsl(0 0% 100% / 0.54);
+    --lg-segment-lens: hsl(0 0% 100% / 0.22);
+    --lg-segment-label: hsl(var(--foreground) / 0.84);
+    display: flex;
+    width: 100%;
     border-radius: 999px;
-    overflow: visible;
-    /* 阻止移动端浏览器把底栏上的横向滑动手势劫持为滚动或返回，确保 1:1 跟手滑动。 */
+    /* 固定底栏本身不承载纵向滚页，禁止浏览器在略微斜向滑动时抢占手势触发 pointercancel。 */
     touch-action: none;
-    contain: layout style;
-    isolation: isolate;
-  }
-
-  /* 指针悬停时在标签间平滑滑动的透明玻璃光斑。 */
-  .mobile-bottom-nav-hover {
-    position: absolute;
-    inset-block: var(--nav-inset);
-    inset-inline-start: var(--nav-inset);
-    z-index: 0;
-    width: calc((100% - 2 * var(--nav-inset)) / var(--tab-count, 4));
-    border-radius: 999px;
-    pointer-events: none;
-    opacity: 0;
-    background: hsl(0 0% 100% / 0.34);
-    box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.6);
-    transform: translate3d(calc(var(--hover-index, 0) * 100%), 0, 0);
-    transition:
-      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 140ms ease;
-  }
-
-  .dark .mobile-bottom-nav-hover {
-    background: hsl(0 0% 100% / 0.08);
-    box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.14);
-  }
-
-  [dir="rtl"] .mobile-bottom-nav-hover {
-    transform: translate3d(calc(var(--hover-index, 0) * -100%), 0, 0);
-  }
-
-  .mobile-bottom-nav-tabs[data-hovering="true"]:not([data-lifted="true"]) .mobile-bottom-nav-hover {
-    opacity: 1;
-  }
-
-  /* 选中指示胶囊：静止为清透亮玻璃片；按压或滑动时抬升为通透液态玻璃透镜并 1:1 跟随手指。 */
-  .mobile-bottom-nav-indicator {
-    position: absolute;
-    inset-block: var(--nav-inset);
-    inset-inline-start: var(--nav-inset);
-    z-index: 1;
-    width: calc((100% - 2 * var(--nav-inset)) / var(--tab-count, 4));
-    border-radius: 999px;
-    pointer-events: none;
-    background: hsl(0 0% 100% / 0.54);
-    border: 0.5px solid hsl(0 0% 100% / 0.78);
     box-shadow:
-      inset 0 1px 0.5px hsl(0 0% 100% / 0.96),
-      inset 0 -0.5px 1px hsl(210 24% 40% / 0.1),
-      0 2px 6px hsl(220 20% 10% / 0.1);
-    opacity: 1;
-    transform: translate3d(calc(var(--active-index, 0) * 100%), 0, 0);
-    transition:
-      transform 300ms cubic-bezier(0.22, 1.15, 0.36, 1),
-      background-color 140ms ease,
-      border-color 140ms ease,
-      box-shadow 160ms ease,
-      opacity 150ms ease;
+      0 8px 24px -4px hsl(220 26% 10% / 0.14),
+      0 1px 4px hsl(220 20% 10% / 0.08);
   }
 
-  .dark .mobile-bottom-nav-indicator {
-    background: hsl(0 0% 100% / 0.16);
-    border-color: hsl(0 0% 100% / 0.22);
+  .dark .mobile-bottom-nav-tabs.lg-segmented {
+    --lg-field-glass: hsl(0 0% 10% / calc(0.40 - 0.16 * var(--glass-level, 0.55)));
+    --lg-segment-track: transparent;
+    --lg-segment-thumb: hsl(0 0% 100% / 0.16);
+    --lg-segment-lens: hsl(0 0% 100% / 0.11);
+    --lg-segment-label: hsl(var(--foreground) / 0.86);
     box-shadow:
-      inset 0 1px 0.5px hsl(0 0% 100% / 0.3),
-      inset 0 -0.5px 1px hsl(0 0% 0% / 0.36),
-      0 2px 8px hsl(0 0% 0% / 0.34);
+      0 10px 28px -4px hsl(0 0% 0% / 0.56),
+      0 2px 8px -1px hsl(0 0% 0% / 0.34);
   }
 
-  [dir="rtl"] .mobile-bottom-nav-indicator {
-    transform: translate3d(calc(var(--active-index, 0) * -100%), 0, 0);
+  .mobile-bottom-nav-tabs.lg-segmented > .lg-tab-bar-glass {
+    --lg-blur: min(var(--glass-frost, 10px), 12px);
+    --lg-saturate: 1.9;
+    border: 1px solid hsl(0 0% 100% / 0.72);
   }
 
-  .mobile-bottom-nav-tabs[data-has-active="false"]:not([data-lifted="true"]) .mobile-bottom-nav-indicator {
-    opacity: 0;
+  .dark .mobile-bottom-nav-tabs.lg-segmented > .lg-tab-bar-glass {
+    border-color: hsl(0 0% 100% / 0.2);
   }
 
-  .mobile-bottom-nav-tabs[data-lifted="true"] .mobile-bottom-nav-indicator {
-    opacity: 1;
-    background: linear-gradient(180deg, hsl(0 0% 100% / 0.34), hsl(0 0% 100% / 0.12) 55%, hsl(0 0% 100% / 0.24));
-    border-color: hsl(0 0% 100% / 0.92);
+  .mobile-bottom-nav-tabs.lg-segmented .lg-segmented-thumb {
     box-shadow:
-      inset 0 1.5px 1px hsl(0 0% 100% / 0.98),
-      inset 0 -1.5px 2px hsl(var(--primary) / 0.16),
-      0 10px 24px -4px hsl(220 26% 10% / 0.2),
-      0 2px 6px hsl(220 20% 10% / 0.1);
-    transform: translate3d(calc(var(--lifted-index, var(--active-index, 0)) * 100%), 0, 0) scale(1.1, 1.18);
-    transition:
-      transform 140ms cubic-bezier(0.22, 1.12, 0.36, 1),
-      background-color 120ms ease,
-      border-color 120ms ease,
-      box-shadow 140ms ease,
-      opacity 100ms ease;
+      inset 0 1px 0.5px hsl(0 0% 100% / 0.92),
+      0 1px 4px hsl(220 20% 10% / 0.1);
   }
 
-  [dir="rtl"] .mobile-bottom-nav-tabs[data-lifted="true"] .mobile-bottom-nav-indicator {
-    transform: translate3d(calc(var(--lifted-index, var(--active-index, 0)) * -100%), 0, 0) scale(1.1, 1.18);
-  }
-
-  .dark .mobile-bottom-nav-tabs[data-lifted="true"] .mobile-bottom-nav-indicator {
-    background: linear-gradient(180deg, hsl(0 0% 100% / 0.22), hsl(0 0% 100% / 0.06) 55%, hsl(0 0% 100% / 0.14));
-    border-color: hsl(0 0% 100% / 0.48);
+  .dark .mobile-bottom-nav-tabs.lg-segmented .lg-segmented-thumb {
     box-shadow:
-      inset 0 1.5px 1px hsl(0 0% 100% / 0.54),
-      inset 0 -1.5px 2px hsl(var(--primary) / 0.24),
-      0 12px 28px -4px hsl(0 0% 0% / 0.62),
-      0 2px 8px hsl(0 0% 0% / 0.4);
+      inset 0 1px 0.5px hsl(0 0% 100% / 0.28),
+      0 1px 6px hsl(0 0% 0% / 0.36);
   }
 
-  /* 拖动中关闭 transform 过渡，让液态透镜 1:1 紧贴手指移动。 */
-  .mobile-bottom-nav-tabs[data-dragging="true"] .mobile-bottom-nav-indicator {
-    transition:
-      background-color 120ms ease,
-      border-color 120ms ease,
-      box-shadow 140ms ease,
-      opacity 100ms ease;
+  .mobile-bottom-nav-tabs.lg-segmented .lg-tab[data-selected],
+  .mobile-bottom-nav-tabs.lg-segmented .lg-tab[data-selected]:hover {
+    color: hsl(var(--primary));
   }
 
-  .mobile-bottom-nav-tab {
-    position: relative;
-    z-index: 2;
+  @media (hover: hover) and (pointer: fine) {
+    .mobile-bottom-nav-tabs.lg-segmented .lg-tab:not([data-selected]):hover {
+      background: hsl(0 0% 100% / 0.24);
+    }
+
+    .dark .mobile-bottom-nav-tabs.lg-segmented .lg-tab:not([data-selected]):hover {
+      background: hsl(0 0% 100% / 0.08);
+    }
+  }
+
+  .mobile-bottom-nav-option {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 2px;
-    height: var(--nav-height);
-    min-width: 0;
+    max-width: 100%;
     padding-inline: 0.25rem;
-    border-radius: 999px;
-    color: hsl(var(--foreground) / 0.84);
-    text-decoration: none;
-    touch-action: none;
-    transition:
-      color 140ms ease,
-      transform 140ms cubic-bezier(0.22, 1.1, 0.36, 1);
-  }
-
-  .mobile-bottom-nav-tab[data-active="true"],
-  .mobile-bottom-nav-tab[data-drag-target="true"] {
-    color: hsl(var(--primary));
-  }
-
-  .mobile-bottom-nav-tabs[data-dragging="true"] .mobile-bottom-nav-tab[data-active="true"]:not([data-drag-target="true"]) {
-    color: hsl(var(--foreground) / 0.72);
-  }
-
-  .mobile-bottom-nav-tab[data-drag-target="true"] {
-    transform: scale(1.05);
-  }
-
-  .mobile-bottom-nav-tab:focus-visible,
-  .mobile-bottom-nav-chat:focus-visible {
-    outline: 2px solid hsl(var(--ring));
-    outline-offset: -2px;
   }
 
   .mobile-bottom-nav-icon {
@@ -543,42 +422,39 @@
     line-height: 1.15;
   }
 
-  .mobile-bottom-nav-chat {
+  .mobile-bottom-nav-chat.lg-button {
+    --lg-control-size: 56px;
+    --lg-field-glass: hsl(0 0% 100% / calc(0.24 - 0.12 * var(--glass-level, 0.55)));
+    --lg-glass: var(--lg-field-glass);
+    --lg-blur: min(var(--glass-frost, 10px), 12px);
+    --lg-saturate: 1.9;
     flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 56px;
-    height: 56px;
-    border-radius: 999px;
-    color: hsl(var(--primary));
-    cursor: pointer;
-    touch-action: manipulation;
-    transition:
-      transform 160ms cubic-bezier(0.22, 1.18, 0.36, 1),
-      background-color 140ms ease,
-      box-shadow 140ms ease;
+    pointer-events: auto;
+    border: 1px solid hsl(0 0% 100% / 0.72);
+    box-shadow:
+      0 8px 24px -4px hsl(220 26% 10% / 0.14),
+      0 1px 4px hsl(220 20% 10% / 0.08);
   }
 
-  .mobile-bottom-nav-chat:active {
-    transform: scale(1.07);
-    background-color: hsl(0 0% 100% / 0.52);
+  .dark .mobile-bottom-nav-chat.lg-button {
+    --lg-field-glass: hsl(0 0% 10% / calc(0.40 - 0.16 * var(--glass-level, 0.55)));
+    --lg-glass: var(--lg-field-glass);
+    border-color: hsl(0 0% 100% / 0.2);
+    box-shadow:
+      0 10px 28px -4px hsl(0 0% 0% / 0.56),
+      0 2px 8px -1px hsl(0 0% 0% / 0.34);
   }
 
-  .dark .mobile-bottom-nav-chat:active {
-    background-color: hsl(0 0% 100% / 0.16);
-  }
-
-  .mobile-bottom-nav-chat > svg {
+  .mobile-bottom-nav-chat.lg-button > svg {
     width: 21px;
     height: 21px;
   }
 
   @media (pointer: coarse) {
-    .mobile-bottom-nav-tabs,
-    .mobile-bottom-nav-chat {
-      /* 触屏限制模糊半径，既让底部玻璃更清透有液态折射感，又降低滚动帧 GPU 采样开销。 */
-      --nav-blur: min(var(--glass-frost, 8px), 8px);
+    .mobile-bottom-nav-tabs.lg-segmented > .lg-tab-bar-glass,
+    .mobile-bottom-nav-chat.lg-button {
+      /* 触屏限制模糊半径，兼顾高通透液态玻璃与滚动帧性能。 */
+      --lg-blur: min(var(--glass-frost, 8px), 8px);
     }
   }
 
@@ -591,8 +467,8 @@
       gap: 0.45rem;
     }
 
-    .mobile-bottom-nav-tabs {
-      --nav-height: 44px;
+    .mobile-bottom-nav-tabs.lg-segmented {
+      --lg-tab-height: 52px;
     }
 
     .mobile-bottom-nav-icon > svg {
@@ -604,12 +480,11 @@
       font-size: 10px;
     }
 
-    .mobile-bottom-nav-chat {
-      width: 52px;
-      height: 52px;
+    .mobile-bottom-nav-chat.lg-button {
+      --lg-control-size: 52px;
     }
 
-    .mobile-bottom-nav-chat > svg {
+    .mobile-bottom-nav-chat.lg-button > svg {
       width: 19px;
       height: 19px;
     }
@@ -621,8 +496,8 @@
       padding-bottom: calc(0.35rem + var(--safe-bottom));
     }
 
-    .mobile-bottom-nav-tabs {
-      --nav-height: 40px;
+    .mobile-bottom-nav-tabs.lg-segmented {
+      --lg-tab-height: 48px;
     }
 
     .mobile-bottom-nav-icon > svg {
@@ -630,7 +505,7 @@
       height: 17px;
     }
 
-    .mobile-bottom-nav-tab {
+    .mobile-bottom-nav-option {
       gap: 1px;
     }
 
@@ -638,12 +513,11 @@
       font-size: 9.5px;
     }
 
-    .mobile-bottom-nav-chat {
-      width: 48px;
-      height: 48px;
+    .mobile-bottom-nav-chat.lg-button {
+      --lg-control-size: 48px;
     }
 
-    .mobile-bottom-nav-chat > svg {
+    .mobile-bottom-nav-chat.lg-button > svg {
       width: 19px;
       height: 19px;
     }

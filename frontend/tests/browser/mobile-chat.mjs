@@ -68,7 +68,7 @@ export async function checkMobileChat(page, { origin, session }) {
     await page.setViewportSize({ width: 390, height: 844 });
     // Verify bottom nav quick-switching works and Chat opens from non-dashboard pages too.
     const bottomNav = page.getByRole("navigation", { name: "底部快捷导航" });
-    await bottomNav.getByRole("link", { name: "组合" }).click();
+    await bottomNav.getByRole("radio", { name: "组合" }).click();
     await page.waitForURL(`${origin}/portfolio`);
     await page.getByRole("button", { name: "AI 对话", exact: true }).click();
     await page.getByRole("button", { name: "打开提问输入框", exact: true }).click();
