@@ -1,6 +1,6 @@
 import { getMessages, i18n } from "@/i18n";
 import { ArrowLeft, BriefcaseBusiness, Building2, Loader2 } from "lucide-react";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { FinancialReportsPage } from "@/pages/FinancialReportsPage";
 import { companyTabs } from "@/components/company-tabs";
@@ -27,33 +27,74 @@ export function CompanyWorkspacePage({
 }) {
   const tabs = companyTabs.filter(({ permission }) => canPermission(permission));
   const allowed = tabs.some(({ id }) => id === tab);
+  const isChartTab = tab === "chart" && allowed;
+  const [showLandscapeChrome, setShowLandscapeChrome] = useState(false);
+
+  useEffect(() => {
+    setShowLandscapeChrome(false);
+  }, [symbol, tab]);
+
+  const dashboardCopy = getMessages(language).dashboard;
+  const overviewCopy = i18n[language].overview;
+
   return (
-    <section className="panel motion-panel page-enter flex min-h-0 min-w-0 flex-1 flex-col rounded-xl lg:h-full">
-      <div className="page-toolbar flex items-center gap-2">
-        <Building2 className="size-4 text-primary" />
+    <section
+      className="company-workspace-shell panel motion-panel page-enter finance-flat-page flex min-h-0 min-w-0 flex-1 flex-col rounded-md lg:h-full"
+      data-landscape-view={isChartTab && !showLandscapeChrome ? "chart" : "list"}
+    >
+      <div className="page-toolbar watchlist-compact-toolbar flex items-center gap-2">
+        <Building2 className="size-4 shrink-0 text-primary" />
         <h1 className="truncate text-base font-semibold">{symbol}</h1>
         {onReturnToMovers && (
           <Button asChild className="ml-auto shrink-0" size="sm" variant="ghost">
             <a href={pathForPage("overview")} onClick={(event) => followInternalLink(event, onReturnToMovers)}>
-              <ArrowLeft />{getMessages(language).dashboard.backToWatchlist}
+              <ArrowLeft />{dashboardCopy.backToWatchlist}
             </a>
           </Button>
         )}
       </div>
-      <div className="scrollbar-none flex items-center gap-1 overflow-x-auto border-b border-border/60 px-3 py-2">
+      <div className="company-workspace-tabs scrollbar-none flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border/60 px-2.5 py-1.5 sm:px-3">
         {tabs.map(({ id, icon: Icon }) => (
-          <Button className="shrink-0" key={id} onClick={() => onNavigateTab(id)} size="sm" variant={tab === id ? "secondary" : "ghost"}>
+          <Button
+            className="shrink-0"
+            key={id}
+            onClick={() => {
+              if (id === "chart") setShowLandscapeChrome(false);
+              onNavigateTab(id);
+            }}
+            size="sm"
+            variant={tab === id ? "secondary" : "ghost"}
+          >
             <Icon />{getMessages(language).company.tabs[id]}
           </Button>
         ))}
       </div>
       {allowed ? (
-        <div className="panel-body flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-y-auto" data-history-scroll="company">
-          {tab === "chart" && <TechnicalAnalysis embedded language={language} onSymbolChange={onSymbolChange} symbol={symbol} metricsRefreshMs={refreshInterval * 1000} />}
-          {tab === "financials" && <FinancialReportsPage key={symbol} initialSymbol={symbol} language={language} />}
-          {tab === "news" && <NewsPage key={symbol} initialSymbol={symbol} language={language} />}
-          {tab === "position" && <PositionTab key={symbol} language={language} onOpenPortfolio={onOpenPortfolio} symbol={symbol} />}
-        </div>
+        isChartTab ? (
+          // 与公司页共用同一套 .watchlist-analysis-shell 满宽容器、时段选择器和横屏全屏图表交互。
+          <div
+            className="watchlist-analysis-shell finance-module flex min-h-[560px] min-w-0 flex-1 flex-col overflow-hidden overscroll-x-contain bg-background sm:min-h-[640px] lg:min-h-0"
+            data-history-scroll="company"
+          >
+            <TechnicalAnalysis
+              backAriaLabel={onReturnToMovers ? dashboardCopy.backToWatchlist : undefined}
+              backLabel={onReturnToMovers ? overviewCopy.backToDashboard : undefined}
+              embedded
+              language={language}
+              metricsRefreshMs={refreshInterval * 1000}
+              onBack={onReturnToMovers ?? (() => setShowLandscapeChrome(true))}
+              onSymbolChange={onSymbolChange}
+              showSessionPicker
+              symbol={symbol}
+            />
+          </div>
+        ) : (
+          <div className="panel-body flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-y-auto" data-history-scroll="company">
+            {tab === "financials" && <FinancialReportsPage key={symbol} initialSymbol={symbol} language={language} />}
+            {tab === "news" && <NewsPage key={symbol} initialSymbol={symbol} language={language} />}
+            {tab === "position" && <PositionTab key={symbol} language={language} onOpenPortfolio={onOpenPortfolio} symbol={symbol} />}
+          </div>
+        )
       ) : (
         <p className="p-4 text-sm text-muted-foreground">{i18n[language].shell.pageAccessRestrictedTitle}</p>
       )}

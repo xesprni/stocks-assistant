@@ -7,9 +7,12 @@ export default {
     "today": "今日",
     "companies": "公司",
     "portfolio": "组合",
+    "earnings": "财报",
     "knowledge": "知识库",
     "alerts": "定时任务"
   },
+  "bottomNavigation": "底部快捷导航",
+  "mobileChatButton": "AI 对话",
   "developerCenter": "开发者中心",
   "administration": "系统管理",
   "loadConfigFailed": "配置加载失败",

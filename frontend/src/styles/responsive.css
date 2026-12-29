@@ -98,10 +98,6 @@
     }
   }
 
-  .app-main-stage.mobile-chat-dock-space {
-    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
-  }
-
   .app-header {
     position: fixed;
     inset-inline: 0;
@@ -233,6 +229,21 @@
   }
 }
 
+@media (max-width: 1119px) {
+  /* 为底部悬浮液态玻璃导航栏留出滚动余量与焦点安全区，避免页面末尾内容或聚焦输入框被遮挡。 */
+  .app-main-stage.mobile-bottom-nav-space {
+    padding-bottom: calc(5.5rem + var(--safe-bottom));
+    scroll-padding-bottom: calc(5.5rem + var(--safe-bottom));
+  }
+
+  @media (orientation: landscape) and (max-height: 460px) {
+    .app-main-stage.mobile-bottom-nav-space {
+      padding-bottom: calc(4.25rem + var(--safe-bottom));
+      scroll-padding-bottom: calc(4.25rem + var(--safe-bottom));
+    }
+  }
+}
+
 .technical-chip-panel {
   display: flex;
   flex-direction: column;
@@ -260,8 +271,9 @@
 }
 
 @media (hover: none) and (pointer: coarse) and (orientation: landscape) and (max-height: 560px) {
-  .console-shell-watchlist:has([data-landscape-view="chart"]) :is(.app-top-edge-trigger, .app-header) {
+  :is(.console-shell-watchlist, .console-shell-chart):has([data-landscape-view="chart"]) :is(.app-top-edge-trigger, .app-header, .mobile-bottom-nav-shell) {
     visibility: hidden;
+    pointer-events: none;
   }
 
   .watchlist-back-to-list {
@@ -272,7 +284,7 @@
     display: none;
   }
 
-  .watchlist-page-shell[data-landscape-view="chart"] {
+  :is(.watchlist-page-shell, .company-workspace-shell)[data-landscape-view="chart"] {
     background: hsl(var(--background)) !important;
     border: 0 !important;
     border-radius: 0 !important;
@@ -287,7 +299,9 @@
   }
 
   .watchlist-page-shell[data-landscape-view="chart"] > .page-toolbar,
-  .watchlist-page-shell[data-landscape-view="chart"] .watchlist-list-shell {
+  .watchlist-page-shell[data-landscape-view="chart"] .watchlist-list-shell,
+  .company-workspace-shell[data-landscape-view="chart"] > .page-toolbar,
+  .company-workspace-shell[data-landscape-view="chart"] > .company-workspace-tabs {
     display: none !important;
   }
 

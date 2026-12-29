@@ -17,18 +17,23 @@ import type {
 import type { EffectiveTheme, Page, Theme } from "@/types/ui";
 import {
   ChevronUp,
+  MessageSquareText,
   Monitor,
   Moon,
   Sun
 } from "lucide-react";
+import type { RefObject } from "react";
 
 export function Header({
+  canChat = false,
+  chatTriggerRef,
   isMobileVisible,
   language,
   navigationGroups,
   onHideMobileChrome,
   onHome,
   onLogout,
+  onOpenChat,
   onUpdateProfile,
   page,
   refractWorkspace,
@@ -38,12 +43,15 @@ export function Header({
   theme,
   user,
 }: {
+  canChat?: boolean;
+  chatTriggerRef?: RefObject<HTMLButtonElement | null>;
   isMobileVisible: boolean;
   language: AppLanguage;
   navigationGroups: AppNavGroup[];
   onHideMobileChrome: () => void;
   onHome?: () => void;
   onLogout: () => void;
+  onOpenChat?: () => void;
   onUpdateProfile: (payload: { display_name?: string; avatar_base64?: string }) => Promise<AuthUser>;
   page: Page | null;
   refractWorkspace: boolean;
@@ -102,6 +110,21 @@ export function Header({
       </div>
       {primaryGroup && <WorkspaceNavigation group={primaryGroup} page={sectionPage} onNavigate={setPage} />}
       <div className="flex shrink-0 items-center gap-1.5">
+        {canChat && onOpenChat ? (
+          <Button
+            aria-label={getMessages(language).shell.mobileChatButton}
+            className="hidden min-[1120px]:inline-flex xl:hidden"
+            onClick={onOpenChat}
+            ref={chatTriggerRef}
+            size="sm"
+            title={getMessages(language).shell.mobileChatButton}
+            type="button"
+            variant="secondary"
+          >
+            <MessageSquareText className="size-3.5" />
+            <span>{getMessages(language).shell.mobileChatButton}</span>
+          </Button>
+        ) : null}
         <Button
           aria-label={hideMobileChromeLabel}
           className="size-9 rounded-full lg:hidden"

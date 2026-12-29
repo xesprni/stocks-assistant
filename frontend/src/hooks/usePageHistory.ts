@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { trackPageView, type PageView } from "@/lib/page-view";
-import { companyRouteFromPath, configTabFromPath, DEFAULT_COMPANY_ROUTE, pageFromPath, pathForCompany, pathForPage } from "@/lib/routes";
+import { companyRouteFromPath, configTabFromPath, DASHBOARD_WATCHLIST_PATH, DEFAULT_COMPANY_ROUTE, isDashboardWatchlistPath, pageFromPath, pathForCompany, pathForPage } from "@/lib/routes";
 
 interface Entry {
   key: string;
@@ -61,7 +61,11 @@ function currentVisit(userId: string, cache: ReturnType<typeof viewCache>) {
   const page = pageFromPath(path);
   const configTab = configTabFromPath(path);
   if (configTab) view.values.configTab = configTab;
-  const pathname = page === "company" ? pathForCompany(companyRouteFromPath(path) ?? DEFAULT_COMPANY_ROUTE) : pathForPage(page);
+  const pathname = page === "company"
+    ? pathForCompany(companyRouteFromPath(path) ?? DEFAULT_COMPANY_ROUTE)
+    : isDashboardWatchlistPath(path)
+      ? DASHBOARD_WATCHLIST_PATH
+      : pathForPage(page);
   return { entry, view, pathname };
 }
 

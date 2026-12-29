@@ -18,7 +18,7 @@ export function IndicatorToolbar({ active, copy, onToggle }: {
   return (
     <div className="technical-indicator-toolbar flex shrink-0 items-center gap-2 border-b border-border bg-background px-3 py-1">
       <IndicatorSettings active={active} />
-      <div className="technical-indicator-bar flex min-w-0 flex-1 items-center gap-x-2 gap-y-1 overflow-x-auto sm:flex-wrap">
+      <div className="technical-indicator-bar scrollbar-none flex min-w-0 flex-1 items-center gap-x-2 gap-y-1 overflow-x-auto sm:flex-wrap">
         {groups.map(({ label, indicators }) => (
           <div role="group" aria-label={label} key={label} className="contents">
             <span className="shrink-0 border-s border-border ps-2 text-[10px] font-medium text-muted-foreground">{label}</span>

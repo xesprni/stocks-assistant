@@ -7,9 +7,12 @@ export default {
     "today": "Today",
     "companies": "Companies",
     "portfolio": "Portfolio",
+    "earnings": "Earnings",
     "knowledge": "Knowledge",
     "alerts": "Tasks"
   },
+  "bottomNavigation": "Quick navigation",
+  "mobileChatButton": "AI Chat",
   "developerCenter": "Developer Center",
   "administration": "Administration",
   "loadConfigFailed": "Failed to load configuration",

@@ -5,7 +5,8 @@ import { DASHBOARD_ERROR_TOAST_INTERVAL_MS, DASHBOARD_MODULE_KEYS, dashboardHasM
 import { PortfolioSummary } from "@/components/dashboard/PortfolioSummary";
 import { PermissionHidden, SignalDeck } from "@/components/dashboard/shared";
 import { WatchlistSymbolDetail } from "@/components/dashboard/SymbolDetail";
-import { DashboardWatchlist } from "@/components/dashboard/DashboardWatchlist";
+import { DashboardWatchlist, MOBILE_DASHBOARD_WATCHLIST_LIMIT } from "@/components/dashboard/DashboardWatchlist";
+import { DashboardWatchlistFullList } from "@/components/dashboard/DashboardWatchlistFullList";
 import { i18n } from "@/i18n";
 import {
   getDashboard
@@ -13,7 +14,8 @@ import {
 import { cn } from "@/lib/utils";
 import { usePageViewState } from "@/lib/page-view";
 import type {
-  DashboardResponse
+  DashboardResponse,
+  WatchlistCategory,
 } from "@/types/app";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 
@@ -25,12 +27,15 @@ export function DashboardPage({
   chatPanel,
   isMobileViewport,
   language,
+  onBackToOverview,
   onOpenCompany,
+  onOpenFullWatchlist,
   onOpenMarketConfig,
   onOpenPortfolio,
   onOpenWatchlist,
   refreshInterval,
   marketConfig,
+  watchlistFullView = false,
 }: DashboardPageProps) {
   const { showToast } = useToast();
   const copy = i18n[language].overview;
@@ -38,6 +43,17 @@ export function DashboardPage({
   const canPortfolio = canPermission("portfolio:read");
   const canWatchlist = canPermission("watchlist:read");
   const canChat = canPermission("chat:read");
+  const [isStackedMobile, setIsStackedMobile] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(max-width: 799px)").matches,
+  );
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 799px)");
+    const sync = () => setIsStackedMobile(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
 
   const initialSnapshotRef = useRef<DashboardResponse | null | undefined>(undefined);
   if (initialSnapshotRef.current === undefined) {
@@ -199,8 +215,23 @@ export function DashboardPage({
   useEffect(() => () => modulesAbortRef.current?.abort(), []);
 
   useEffect(() => () => {
-    if (snapshotTimerRef.current) clearTimeout(snapshotTimerRef.current);
-  }, []);
+    if (snapshotTimerRef.current) {
+      clearTimeout(snapshotTimerRef.current);
+      snapshotTimerRef.current = 0;
+      if (dashboardRef.current) writeDashboardSnapshot(userId, dashboardRef.current);
+    }
+  }, [userId]);
+
+  const handleOpenFullWatchlist = useCallback((filter: WatchlistCategory | null) => {
+    if (!onOpenFullWatchlist) return;
+    // 同步落盘当前快照，保证新挂载的完整清单二级页在首帧即可拿到全部标的，不闪加载态。
+    if (snapshotTimerRef.current) {
+      clearTimeout(snapshotTimerRef.current);
+      snapshotTimerRef.current = 0;
+    }
+    if (dashboardRef.current) writeDashboardSnapshot(userId, dashboardRef.current);
+    onOpenFullWatchlist(filter);
+  }, [onOpenFullWatchlist, userId]);
 
   const refreshMs = useMemo(() => Math.max(8, Number(refreshInterval) || 60) * 1000, [refreshInterval]);
 
@@ -277,6 +308,64 @@ export function DashboardPage({
     }
   }, [detailSymbol, listScrollTop]);
 
+  const handleSelectWatchlistSymbol = useCallback((symbol: string, trigger: HTMLButtonElement) => {
+    rowTrigger.current = trigger;
+    if (!selectedWatchlistRow) setListScrollTop(trigger.closest("main")?.scrollTop ?? 0);
+    focusDetail.current = true;
+    if (chatExpanded && !isMobileViewport) onCollapseChat();
+    setWatchlistSymbol(symbol);
+  }, [chatExpanded, isMobileViewport, onCollapseChat, selectedWatchlistRow, setListScrollTop, setWatchlistSymbol]);
+
+  if (watchlistFullView) {
+    return (
+      <div className="dashboard-page">
+        <div
+          className={cn(
+            "dashboard-wide-grid",
+            !selectedWatchlistRow && "dashboard-watchlist-full-solo",
+          )}
+          data-chat-expanded="false"
+          data-show-detail={Boolean(canWatchlist && selectedWatchlistRow)}
+        >
+          <div className="dashboard-primary-column dashboard-scroll-column" data-history-scroll="movers" ref={watchlistColumn}>
+            {canWatchlist ? (
+              <DashboardWatchlistFullList
+                language={language}
+                loading={moduleStatus.watchlist.loading}
+                module={watchlistModule}
+                onBack={() => onBackToOverview?.()}
+                onOpenChart={canMarket && onOpenCompany ? (symbol) => onOpenCompany(symbol, "chart") : undefined}
+                onOpenWatchlist={onOpenWatchlist}
+                onSelectSymbol={handleSelectWatchlistSymbol}
+                selectedSymbol={selectedWatchlistSymbol}
+                statusLabel={moduleStatusLabel(moduleStatus.watchlist, language)}
+              />
+            ) : (
+              <PermissionHidden>{copy.watchlistHidden}</PermissionHidden>
+            )}
+          </div>
+          {canWatchlist && selectedWatchlistRow ? (
+            <div
+              data-history-scroll="dashboardDetail"
+              className="dashboard-secondary-column dashboard-scroll-column"
+            >
+              <WatchlistSymbolDetail
+                key={selectedWatchlistRow.symbol}
+                backRef={detailBack}
+                canPermission={canPermission}
+                language={language}
+                onBack={() => { focusList.current = true; setWatchlistSymbol(""); }}
+                onOpenCompany={onOpenCompany}
+                refreshMs={refreshMs}
+                row={selectedWatchlistRow}
+              />
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="dashboard-page">
       {(!chatExpanded || isMobileViewport) && (canMarket ? (
@@ -298,16 +387,12 @@ export function DashboardPage({
             <DashboardWatchlist
               language={language}
               loading={moduleStatus.watchlist.loading}
+              maxItems={isStackedMobile ? MOBILE_DASHBOARD_WATCHLIST_LIMIT : undefined}
               module={watchlistModule}
               onOpenChart={canMarket && onOpenCompany ? (symbol) => onOpenCompany(symbol, "chart") : undefined}
+              onOpenFullList={onOpenFullWatchlist ? handleOpenFullWatchlist : undefined}
               onOpenWatchlist={onOpenWatchlist}
-              onSelectSymbol={(symbol, trigger) => {
-                rowTrigger.current = trigger;
-                if (!selectedWatchlistRow) setListScrollTop(trigger.closest("main")?.scrollTop ?? 0);
-                focusDetail.current = true;
-                if (chatExpanded && !isMobileViewport) onCollapseChat();
-                setWatchlistSymbol(symbol);
-              }}
+              onSelectSymbol={handleSelectWatchlistSymbol}
               selectedSymbol={selectedWatchlistSymbol}
               statusLabel={moduleStatusLabel(moduleStatus.watchlist, language)}
             />

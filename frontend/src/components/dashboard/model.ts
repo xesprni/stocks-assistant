@@ -93,12 +93,15 @@ export type DashboardPageProps = {
   chatPanel: ReactNode;
   isMobileViewport: boolean;
   language: AppLanguage;
+  onBackToOverview?: () => void;
   onOpenCompany?: (symbol: string, tab: CompanyTab) => void;
+  onOpenFullWatchlist?: (filter: WatchlistCategory | null) => void;
   onOpenMarketConfig?: () => void;
   onOpenPortfolio: () => void;
   onOpenWatchlist: () => void;
   refreshInterval: number;
   marketConfig?: MarketDashboardConfig | null;
+  watchlistFullView?: boolean;
 };
 
 export function parseNumber(value: string | null | undefined): number | null {

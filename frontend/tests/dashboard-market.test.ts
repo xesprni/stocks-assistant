@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { indexBreadth, intradayRangePosition } from "../src/components/dashboard/model";
+import { DASHBOARD_WATCHLIST_PATH, isDashboardWatchlistPath, pageFromPath } from "../src/lib/routes";
 
 test("index breadth counts unchanged quotes and excludes unavailable moves", () => {
   assert.deepEqual(indexBreadth([
@@ -20,4 +21,14 @@ test("the intraday marker uses only a complete range containing the last price",
   for (const invalid of [{ high: null }, { low: "N/A" }, { high: quote.low }, { last_done: "990" }]) {
     assert.equal(intradayRangePosition({ ...quote, ...invalid }), null);
   }
+});
+
+test("dashboard full watchlist subroute stays under overview permissions and matches trailing slashes", () => {
+  assert.equal(DASHBOARD_WATCHLIST_PATH, "/dashboard/watchlist");
+  assert.equal(pageFromPath("/dashboard/watchlist"), "overview");
+  assert.equal(pageFromPath("/dashboard/watchlist/"), "overview");
+  assert.equal(isDashboardWatchlistPath("/dashboard/watchlist"), true);
+  assert.equal(isDashboardWatchlistPath("/dashboard/watchlist/"), true);
+  assert.equal(isDashboardWatchlistPath("/dashboard"), false);
+  assert.equal(isDashboardWatchlistPath("/watchlist"), false);
 });

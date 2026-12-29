@@ -26,8 +26,9 @@ export async function checkMobileChat(page, { origin, session }) {
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
       await page.goto(`${origin}/dashboard`);
-      await page.getByRole("button", { name: "搜索或提问", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "搜索或提问", exact: true });
+      assert.equal(await page.locator(".dashboard-chat-searchbar").count(), 0, "Homepage floating chat bar must be removed");
+      await page.getByRole("button", { name: "AI 对话", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "AI 对话", exact: true });
       await dialog.getByText("Mobile fixture reply 11", { exact: false }).waitFor();
       // Reduced-motion sheets still settle on the next frame.
       await page.waitForFunction(() => {
@@ -65,7 +66,12 @@ export async function checkMobileChat(page, { origin, session }) {
     }
     // Rotate while editing, then send through the real chat controller and fixture stream.
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("button", { name: "搜索或提问", exact: true }).click();
+    // Verify bottom nav quick-switching works and Chat opens from non-dashboard pages too.
+    const bottomNav = page.getByRole("navigation", { name: "底部快捷导航" });
+    await bottomNav.getByRole("link", { name: "组合" }).click();
+    await page.waitForURL(`${origin}/portfolio`);
+    await page.getByRole("button", { name: "AI 对话", exact: true }).click();
+    await page.getByRole("button", { name: "打开提问输入框", exact: true }).click();
     const input = page.getByRole("textbox", { name: "打开提问输入框", exact: true });
     await input.fill("Mobile rotated submission");
     await page.setViewportSize({ width: 844, height: 390 });
@@ -73,6 +79,7 @@ export async function checkMobileChat(page, { origin, session }) {
     await page.getByRole("button", { name: "发送", exact: true }).click();
     await page.getByText("Fixture reply", { exact: true }).waitFor();
     assert.equal(await input.isVisible(), false, "Sending must return mobile chat to reading mode");
+    assert.equal(new URL(page.url()).pathname, "/portfolio", "Sending from mobile chat keeps the active page");
     await page.getByRole("button", { name: "关闭 AI 抽屉", exact: true }).click();
   } finally {
     Object.assign(session, savedSession);

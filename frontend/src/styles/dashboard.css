@@ -267,6 +267,7 @@
 
 @media (min-width: 800px) and (max-width: 1279px) {
   .dashboard-wide-grid { grid-template-columns: 1.05fr 1fr; align-items: start; }
+  .dashboard-wide-grid.dashboard-watchlist-full-solo { grid-template-columns: minmax(0, 48rem); justify-content: center; }
 }
 
 @media (min-width: 1280px) {
@@ -277,6 +278,10 @@
     align-content: stretch;
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.1fr) minmax(0, 0.93fr);
     grid-template-rows: minmax(0, 1fr);
+  }
+  .dashboard-wide-grid.dashboard-watchlist-full-solo {
+    grid-template-columns: minmax(0, 52rem);
+    justify-content: center;
   }
   .dashboard-wide-grid[data-chat-expanded="true"] { grid-template-columns: minmax(19rem, 1fr) minmax(0, 2fr); }
   .dashboard-wide-grid[data-chat-expanded="true"] .dashboard-secondary-column { display: none; }

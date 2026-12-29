@@ -23,7 +23,17 @@ import {
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
-export default function TechnicalAnalysis({ language, symbol, onSymbolChange, onBack, embedded = false, showSessionPicker = false, metricsRefreshMs }: Props) {
+export default function TechnicalAnalysis({
+  language,
+  symbol,
+  onSymbolChange,
+  onBack,
+  backLabel,
+  backAriaLabel,
+  embedded = false,
+  showSessionPicker = false,
+  metricsRefreshMs,
+}: Props) {
   const copy = technicalCopy[language];
   const isDark = useIsDark();
   const [displayName, setDisplayName] = useState("");
@@ -135,16 +145,23 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
         {/* Main content */}
         <div className="technical-main-content flex min-h-0 flex-1 flex-col lg:overflow-hidden">
           {/* Tab switch: 分时 / K线 */}
-          <div className="technical-tab-bar flex shrink-0 flex-wrap items-center gap-x-1 border-b border-border bg-background px-2 sm:gap-x-2 sm:px-3">
+          <div className="technical-tab-bar flex shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 border-b border-border bg-background px-2 sm:gap-x-2 sm:px-3">
             {embedded && onBack && (
-              <Button className="watchlist-back-to-list hidden h-9 px-2" variant="ghost" size="sm" type="button" onClick={onBack}>
-                <ArrowLeft />{messages.ui.watchlist.companies}
+              <Button
+                aria-label={backAriaLabel}
+                className="watchlist-back-to-list hidden h-8 shrink-0 px-2"
+                variant="ghost"
+                size="sm"
+                type="button"
+                onClick={onBack}
+              >
+                <ArrowLeft />{backLabel ?? messages.ui.watchlist.companies}
               </Button>
             )}
-            <div className="flex h-9 items-center gap-1 border-b border-border/70">
+            <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border/70 sm:gap-1">
               <button
                 onClick={() => { setActiveTab("kline"); setSelectedSession("intraday"); }}
-                className={`h-9 border-b-2 px-3 text-[11px] font-medium transition-colors ${activeTab === "kline"
+                className={`h-9 whitespace-nowrap border-b-2 px-2 text-[11px] font-medium transition-colors sm:px-3 ${activeTab === "kline"
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground"
                   }`}
@@ -153,7 +170,7 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
               </button>
               <button
                 onClick={() => setActiveTab("intraday")}
-                className={`h-9 border-b-2 px-3 text-[11px] font-medium transition-colors ${activeTab === "intraday"
+                className={`h-9 whitespace-nowrap border-b-2 px-2 text-[11px] font-medium transition-colors sm:px-3 ${activeTab === "intraday"
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground"
                   }`}
@@ -162,7 +179,7 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
               </button>
               <button
                 onClick={() => setActiveTab("capital")}
-                className={`h-9 border-b-2 px-3 text-[11px] font-medium transition-colors ${activeTab === "capital"
+                className={`h-9 whitespace-nowrap border-b-2 px-2 text-[11px] font-medium transition-colors sm:px-3 ${activeTab === "capital"
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground"
                   }`}
@@ -173,12 +190,12 @@ export default function TechnicalAnalysis({ language, symbol, onSymbolChange, on
             {metricsRefreshMs != null && symbol && (
               <StockMetrics key={symbol} layout="chart" symbol={symbol} language={language} refreshMs={metricsRefreshMs} />
             )}
-            <div className="ms-auto flex items-center gap-1">
+            <div className="ms-auto flex shrink-0 items-center gap-1">
               {showSessionPicker && supportsExtended && activeTab !== "capital" && (
                 <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <span className="hidden sm:inline">{copy.sessionLabel}</span>
                   <select aria-label={copy.sessionLabel} value={chartSession}
-                    className="h-8 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground focus-visible:outline-ring"
+                    className="h-7 rounded-md border border-border bg-background px-1.5 text-xs font-medium text-foreground focus-visible:outline-ring sm:h-8 sm:px-2"
                     onChange={(event) => {
                       setSelectedSession(event.currentTarget.value as ChartSession);
                       setActiveTab("intraday");

@@ -113,8 +113,8 @@ export async function checkRichChat(page, { origin, session }) {
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${origin}/dashboard`);
-    await page.getByRole("button", { name: "搜索或提问", exact: true }).click();
-    const drawer = page.getByRole("dialog", { name: "搜索或提问" });
+    await page.getByRole("button", { name: "AI 对话", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "AI 对话" });
     await drawer.getByRole("img", { name: "季度走势 · 完整图" }).click();
     const preview = page.getByRole("dialog", { name: "季度走势 · 完整图" });
     await preview.getByRole("button", { name: "关闭", exact: true }).waitFor();

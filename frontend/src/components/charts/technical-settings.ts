@@ -43,6 +43,8 @@ export interface Props {
   symbol: string;
   onSymbolChange: (s: string) => void;
   onBack?: () => void;
+  backLabel?: string;
+  backAriaLabel?: string;
   embedded?: boolean;
   showSessionPicker?: boolean;
   metricsRefreshMs?: number;

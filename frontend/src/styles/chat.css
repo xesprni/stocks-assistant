@@ -1,14 +1,5 @@
 /* 聊天区、输入区使用同一个 flex 高度约束，收起输入后空间立即归还消息列表。 */
 @media (max-width: 1279px) {
-  .app-main-stage.mobile-chat-dock-space {
-    padding-bottom: calc(5.75rem + var(--safe-bottom));
-  }
-
-  .dashboard-chat-searchbar {
-    padding-left: calc(0.75rem + var(--safe-left));
-    padding-right: calc(0.75rem + var(--safe-right));
-  }
-
   .dashboard-chat-drawer {
     padding-left: var(--safe-left);
     padding-right: var(--safe-right);

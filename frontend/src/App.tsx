@@ -5,6 +5,7 @@ import { useConfirmDialog } from "@/components/common/ConfirmDialog";
 import { useToast } from "@/components/common/Toast";
 import { DashboardMobileChatDock } from "@/components/shell/DashboardMobileChatDock";
 import { Header } from "@/components/shell/Header";
+import { MobileBottomNav } from "@/components/shell/MobileBottomNav";
 import { PageFallback } from "@/components/shell/PageFallback";
 import { ScreenWakeLockProvider } from "@/components/shell/ScreenWakeLock";
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,7 @@ import { buildConfigPayload } from "@/lib/config-payload";
 import { ChartIndicatorContext } from "@/lib/chart-indicator-context";
 import { readStoredText, readStoredValue, writeStoredBoolean, writeStoredValue } from "@/lib/local-storage";
 import { PageViewContext } from "@/lib/page-view";
-import { companyRouteFromPath, DEFAULT_COMPANY_ROUTE, DEFAULT_PAGE_PERMISSION, pageFromPath, pathForCompany, pathForPage, type CompanyTab } from "@/lib/routes";
+import { companyRouteFromPath, DASHBOARD_WATCHLIST_PATH, DEFAULT_COMPANY_ROUTE, DEFAULT_PAGE_PERMISSION, isDashboardWatchlistPath, pageFromPath, pathForCompany, pathForPage, type CompanyTab } from "@/lib/routes";
 import { effectiveTheme, isCompactChatViewport, systemTheme } from "@/lib/shell-layout";
 import { useThemeColor } from "@/lib/theme-color";
 import {
@@ -36,6 +37,7 @@ import type {
   AppConfig,
   ConfigDraft,
   LongbridgeOAuthStatus,
+  WatchlistCategory,
 } from "@/types/app";
 import type { ChartIndicatorPreferences } from "@/types/market";
 import type { ConfigTab, EffectiveTheme, Page, Theme } from "@/types/ui";
@@ -175,6 +177,9 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
   const [dashboardChatDrawerOpen, setDashboardChatDrawerOpen] = useState(false);
   const [dashboardChatFullscreen, setDashboardChatFullscreen] = useState(false);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const bottomChatTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const headerChatTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const lastChatTriggerRef = useRef<HTMLButtonElement | null>(null);
   const configAutosaveRef = useRef<ReturnType<typeof createConfigAutosave> | null>(null);
   const persistConfigRef = useRef(persistConfigChanges);
   persistConfigRef.current = persistConfigChanges;
@@ -237,7 +242,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
   useEffect(() => {
     setDashboardChatDrawerOpen(false);
     setDashboardChatFullscreen(false);
-  }, [page]);
+  }, [visit.pathname]);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 1279px)");
@@ -414,6 +419,26 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
   }
 
   const legacyMover = typeof visit.view.values.dashboardSymbol === "string" ? visit.view.values.dashboardSymbol : "";
+  const isFullWatchlistView = activePage === "overview" && isDashboardWatchlistPath(visit.pathname);
+
+  function openFullWatchlist(filter: WatchlistCategory | null) {
+    if (!canPage("overview") || !auth.can("watchlist:read")) return;
+    navigate(DASHBOARD_WATCHLIST_PATH, {
+      values: {
+        moversMarket: filter,
+        fromOverview: true,
+      },
+    });
+  }
+
+  function returnToOverviewFromFullWatchlist() {
+    if (visit.view.values.fromOverview && window.history.length > 1) {
+      window.history.back();
+    } else {
+      navigate(pathForPage("overview"));
+    }
+  }
+
   function returnToMovers() {
     if (visit.entry.moversDepth > 0 && visit.entry.moversDepth < window.history.length) window.history.go(-visit.entry.moversDepth);
     else navigate(pathForPage("overview"), { values: { dashboardSymbol: legacyMover } });
@@ -431,16 +456,20 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
   const canReadChat = auth.can("chat:read");
   const productAnalyticsEnabled = config?.product_analytics_enabled === true;
 
+  function openMobileChatFrom(trigger: HTMLButtonElement | null) {
+    lastChatTriggerRef.current = trigger;
+    setDashboardChatDrawerOpen(true);
+  }
+
   const renderDashboardChatPanel = (onClose?: () => void) => (
     <DashboardChatContainer
-      active={canReadChat && page === "overview" && (!isMobileViewport || dashboardChatDrawerOpen)}
+      active={canReadChat && (isMobileViewport ? dashboardChatDrawerOpen : page === "overview")}
       confirmAction={confirmDialog.confirm}
       displayName={chatDisplayName}
       expanded={isMobileViewport ? dashboardChatFullscreen : dashboardChatExpanded}
       language={language}
       onActiveSessionChange={setActiveConvId}
       onClose={onClose}
-      onEnsureOverview={() => handleNavigate("overview")}
       onToggleExpanded={handleToggleDashboardChatExpanded}
       productAnalyticsEnabled={productAnalyticsEnabled}
     />
@@ -450,7 +479,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
     () => (
       isMobileViewport || !canReadChat ? null : (
         <DashboardChatContainer
-          active={canReadChat && page === "overview"}
+          active={canReadChat && page === "overview" && !isFullWatchlistView}
           confirmAction={confirmDialog.confirm}
           displayName={chatDisplayName}
           expanded={dashboardChatExpanded}
@@ -467,6 +496,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
       confirmDialog.confirm,
       dashboardChatExpanded,
       handleToggleDashboardChatExpanded,
+      isFullWatchlistView,
       isMobileViewport,
       language,
       page,
@@ -474,10 +504,13 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
     ],
   );
 
+  const hasBottomNav = Boolean(activePage);
+  const isChartWorkspace = activePage === "watchlist" || (activePage === "company" && companyRoute.tab === "chart");
+
   return (
     <I18nProvider language={language}>
       <ScreenWakeLockProvider userId={userId}>
-      <div className={cn("console-shell h-[100dvh] overflow-hidden", activePage === "watchlist" && "console-shell-watchlist")}>
+      <div className={cn("console-shell h-[100dvh] overflow-hidden", activePage === "watchlist" && "console-shell-watchlist", isChartWorkspace && "console-shell-chart")}>
         <a className="skip-link" href="#main-content">{getMessages(language).shell.skipToContent}</a>
         {confirmDialog.dialog}
         <ReauthDialog />
@@ -494,6 +527,8 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
             <span className="app-edge-grabber" />
           </button>
           <Header
+            canChat={canReadChat && isMobileViewport}
+            chatTriggerRef={headerChatTriggerRef}
             isMobileVisible={isMobileHeaderVisible}
             language={language}
             onHideMobileChrome={() => {
@@ -501,6 +536,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
             }}
             onHome={firstAllowedPage ? () => handleNavigate(canPage("overview") ? "overview" : firstAllowedPage) : undefined}
             onLogout={auth.logout}
+            onOpenChat={() => openMobileChatFrom(headerChatTriggerRef.current)}
             onUpdateProfile={auth.updateProfile}
             navigationGroups={navigationGroups}
             refractWorkspace={refractWorkspace}
@@ -520,7 +556,7 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
               className={cn(
                 "app-main-stage flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-3 focus-visible:outline-none sm:p-4 lg:overflow-y-auto lg:p-5",
                 isMobileHeaderVisible && "mobile-header-spacer",
-                activePage === "overview" && isMobileViewport && auth.can("chat:read") && "mobile-chat-dock-space",
+                hasBottomNav && "mobile-bottom-nav-space",
               )}
               id="main-content"
               data-glisse-backdrop={refractWorkspace ? "" : undefined}
@@ -551,12 +587,15 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
                       chatPanel={desktopDashboardChatPanel}
                       isMobileViewport={isMobileViewport}
                       language={language}
+                      onBackToOverview={returnToOverviewFromFullWatchlist}
                       onOpenCompany={canPage("company") ? openCompany : undefined}
+                      onOpenFullWatchlist={auth.can("watchlist:read") ? openFullWatchlist : undefined}
                       marketConfig={marketSettings.savedConfig}
                       onOpenMarketConfig={canPage("config") ? () => openConfig("market") : undefined}
                       onOpenPortfolio={() => handleNavigate("portfolio")}
                       onOpenWatchlist={() => handleNavigate("watchlist")}
                       refreshInterval={marketSettings.savedConfig?.refresh_interval ?? 60}
+                      watchlistFullView={isFullWatchlistView}
                     />
                   ) : null}
 
@@ -671,15 +710,28 @@ function ConsoleApp({ userId, theme, resolvedTheme, onThemeChange }: {
               </PageViewContext.Provider>
             </main>
           </div>
-          {activePage === "overview" && isMobileViewport && auth.can("chat:read") ? (
+          {hasBottomNav ? (
+            <MobileBottomNav
+              canChat={canReadChat}
+              canPage={canPage}
+              chatOpen={dashboardChatDrawerOpen}
+              chatTriggerRef={bottomChatTriggerRef}
+              language={language}
+              onNavigate={handleNavigate}
+              onOpenChat={() => openMobileChatFrom(bottomChatTriggerRef.current)}
+              page={activePage}
+              refractWorkspace={refractWorkspace}
+            />
+          ) : null}
+          {isMobileViewport && canReadChat ? (
             <DashboardMobileChatDock
               chatPanel={renderDashboardChatPanel}
               fullscreen={dashboardChatFullscreen}
               isOpen={dashboardChatDrawerOpen}
-              refractWorkspace={refractWorkspace}
               language={language}
               onOpenChange={setDashboardChatDrawerOpen}
               onFullscreenChange={setDashboardChatFullscreen}
+              returnFocusRef={lastChatTriggerRef}
             />
           ) : null}
         </div>

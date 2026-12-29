@@ -346,6 +346,7 @@ export const WatchlistSymbolChart = memo(function WatchlistSymbolChart({ languag
         ) : (
           <NativeStockChart
             className="h-full w-full"
+            enableTouchCrosshairHaptics
             fitKey={`${row.symbol}:${range}:${tradingDate ?? ""}`}
             panes={panes}
             primaryRangeSeriesId="price"

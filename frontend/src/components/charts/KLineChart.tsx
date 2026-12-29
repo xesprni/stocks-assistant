@@ -128,7 +128,7 @@ export function KLineChart({
   return (
     <div className="technical-kline-content flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
       <div className="technical-chart-panel flex min-h-[520px] min-w-0 flex-1 flex-col bg-background lg:min-h-0">
-        <div className="technical-kline-toolbar flex shrink-0 items-center gap-3 overflow-x-auto border-b border-border bg-background px-3 py-1">
+        <div className="technical-kline-toolbar scrollbar-none flex shrink-0 items-center gap-3 overflow-x-auto border-b border-border bg-background px-3 py-1">
           <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border/70">
             {(["1D", "1W", "1M"] as Period[]).map((p) => (
               <button

@@ -117,9 +117,16 @@ export async function checkLandscapeControls(browser, { origin, routeFixture, ph
       assert.equal(await period.innerText(), label);
     }
     await page.goto(origin + "/dashboard");
-    assert.equal(await page.locator(".dashboard-chat-launcher").getAttribute("data-glisse-refraction"), "off");
+    assert.equal(await page.locator(".mobile-bottom-nav-chat").getAttribute("data-glisse-refraction"), "off");
+    assert.equal(await page.locator(".mobile-bottom-nav-tabs").getAttribute("data-glisse-refraction"), "off");
     assert.equal(await page.locator("main").evaluate(el => el.hasAttribute("data-glisse-backdrop")), false,
       "The touch workspace keeps glass sampling local to controls");
+    // 首页打开的图表页在横屏下应与公司页一致进入全屏图表模式并隐藏顶栏与底栏。
+    await page.goto(origin + "/security/AAPL.US/chart");
+    await page.locator(".company-workspace-shell .watchlist-analysis-shell canvas").waitFor();
+    assert.equal(await page.locator(".company-workspace-shell").getAttribute("data-landscape-view"), "chart");
+    assert.equal(await page.locator(".mobile-bottom-nav-shell").evaluate(el => getComputedStyle(el).visibility), "hidden");
+    await page.goto(origin + "/dashboard");
     await tapInPlace(page, nav);
     const navigation = page.locator(".app-navigation-popover");
     await navigation.evaluate(el => { el.scrollTop = el.scrollHeight; });

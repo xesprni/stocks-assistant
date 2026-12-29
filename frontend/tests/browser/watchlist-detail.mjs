@@ -75,14 +75,16 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
       } }));
       await page.route("**/api/v1/dashboard/symbol-insights?*", route => route.fulfill({ json: insights(new URL(route.request().url()).searchParams.get("symbol")) }));
       await page.route("**/api/v1/market/intraday?*", route => {
-        const symbol = new URL(route.request().url()).searchParams.get("symbol");
+        const url = new URL(route.request().url());
+        const symbol = url.searchParams.get("symbol");
         if (symbol !== "AAPL.US") return route.fulfill({ json: { symbol, bars: [] } });
-        assert.equal(new URL(route.request().url()).searchParams.get("trade_sessions"), "all");
-        assert.equal(new URL(route.request().url()).searchParams.get("window"), "regular_open");
+        const tradeSessions = url.searchParams.get("trade_sessions");
+        const windowMode = url.searchParams.get("window");
         const open = regularOpen;
-        const sessions = [
-          ["intraday", 0, 390, 222, 207], ["post", 390, 630, 207, 210], ["overnight", 630, 721, 210, 211.70],
-        ];
+        const sessions = tradeSessions === "intraday"
+          ? [["intraday", 0, 390, 222, 207]]
+          : [["intraday", 0, 390, 222, 207], ["post", 390, 630, 207, 210], ["overnight", 630, 721, 210, 211.70]];
+        assert.ok(windowMode === null || windowMode === "regular_open" || windowMode === "trading_day");
         const bars = sessions.flatMap(([trade_session, begin, end, first, last]) =>
           Array.from({ length: end - begin }, (_, i) => {
             const progress = i / (end - begin - 1);
@@ -215,10 +217,13 @@ export async function checkWatchlistDetail(browser, { origin, routeFixture }) {
         assert.equal(await nav.getByRole("link", { name: "相关新闻" }).getAttribute("href"), "/security/AAPL.US/news");
         await nav.getByRole("link", { name: "技术图表" }).click();
         await page.getByRole("button", { name: "分时", exact: true }).click();
+        const sessionPicker = page.getByRole("combobox", { name: "交易时段" });
+        await sessionPicker.waitFor();
+        assert.equal(await sessionPicker.inputValue(), "intraday");
+        await sessionPicker.selectOption("all");
         const chartSessions = page.getByRole("group", { name: "交易时段" });
         await chartSessions.getByText("夜盘", { exact: true }).waitFor();
         assert.deepEqual(await chartSessions.locator("span").allTextContents(), ["盘中", "盘后", "夜盘"]);
-        assert.equal(await page.getByRole("combobox", { name: "交易时段" }).count(), 0);
         await page.goBack();
         await nav.waitFor();
       }
@@ -264,11 +269,25 @@ async function checkWatchlistHistory(browser, { origin, routeFixture, width }) {
     assert.equal(await all.getAttribute("aria-pressed"), "true");
     const symbols = movers.locator(".dashboard-quote-row button[aria-pressed] p:first-child").filter({ hasText: /\.(HK|US|SH)$/ });
     const order = stocks.map(row => row.symbol);
-    assert.deepEqual(await symbols.allTextContents(), order);
-    items = stocks.map((row, index) => index ? row : { ...row, last_done: "780", change_rate: "30%" });
-    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await movers.getByText("780", { exact: true }).waitFor();
-    assert.deepEqual(await symbols.allTextContents(), order, "Quote refresh preserves watchlist order");
+    if (width < 800) {
+      assert.deepEqual(await symbols.allTextContents(), order.slice(0, 5), "Mobile stacked homepage shows top 5 watchlist items by default");
+      const viewFullButton = movers.getByRole("button", { name: /查看完整清单/ });
+      await viewFullButton.waitFor();
+      items = stocks.map((row, index) => index ? row : { ...row, last_done: "780", change_rate: "30%" });
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await movers.getByText("780", { exact: true }).waitFor();
+      assert.deepEqual(await symbols.allTextContents(), order.slice(0, 5), "Quote refresh preserves watchlist order");
+      await viewFullButton.click();
+      await page.waitForURL(origin + "/dashboard/watchlist");
+      await page.getByRole("button", { name: "返回今日", exact: true }).waitFor();
+      assert.deepEqual(await symbols.allTextContents(), order, "Secondary full watchlist page shows all items");
+    } else {
+      assert.deepEqual(await symbols.allTextContents(), order);
+      items = stocks.map((row, index) => index ? row : { ...row, last_done: "780", change_rate: "30%" });
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await movers.getByText("780", { exact: true }).waitFor();
+      assert.deepEqual(await symbols.allTextContents(), order, "Quote refresh preserves watchlist order");
+    }
     if (width === 1440) {
       const grid = page.locator(".dashboard-wide-grid");
       const columnShare = () => grid.evaluate(el => el.firstElementChild.clientWidth / el.clientWidth);
@@ -368,6 +387,11 @@ async function checkWatchlistHistory(browser, { origin, routeFixture, width }) {
     await hk.waitFor();
     assert.equal(await hk.getAttribute("aria-pressed"), "true");
     assert.equal(await selectedRow.getAttribute("aria-pressed"), "false", "A direct chart shortcut returns to the list");
+    if (width < 800) {
+      await page.getByRole("button", { name: "返回今日", exact: true }).click();
+      await page.waitForURL(origin + "/dashboard");
+      assert.equal(await symbols.count(), 5, "Returning from full watchlist keeps homepage truncated to 5 items");
+    }
     if (width === 1440) {
       await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
         id: "another-viewer", username: "viewer", roles: ["user"], permissions: ["config:read", "watchlist:read"], is_active: true,

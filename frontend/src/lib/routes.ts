@@ -43,9 +43,12 @@ export const PAGE_PATH: Record<Page, string> = {
   quant: "/quant",
 };
 
+export const DASHBOARD_WATCHLIST_PATH = "/dashboard/watchlist";
+
 export const PATH_PAGE = new Map<string, Page>([
   ...Object.entries(PAGE_PATH).map(([page, path]) => [path, page as Page] as const),
   ["/", "overview"],
+  [DASHBOARD_WATCHLIST_PATH, "overview"],
   ["/config", "config"],
   ["/chat", "overview"],
   ["/chart", "watchlist"],
@@ -59,6 +62,10 @@ export const PATH_PAGE = new Map<string, Page>([
 export function normalizeRoutePath(pathname: string) {
   const clean = pathname.replace(/\/+$/, "");
   return clean || "/";
+}
+
+export function isDashboardWatchlistPath(pathname: string) {
+  return normalizeRoutePath(pathname) === DASHBOARD_WATCHLIST_PATH;
 }
 
 export function pageFromPath(pathname: string): Page {
