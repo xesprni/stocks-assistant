@@ -37,7 +37,7 @@ export const MAX_QUICK_TABS = 4;
 
 const NAV_INSET = 4;
 const DRAG_THRESHOLD_PX = 5;
-const RELEASE_VERTICAL_TOLERANCE = 48;
+const RELEASE_VERTICAL_TOLERANCE = 56;
 
 interface QuickNavSpec {
   id: Page;
@@ -50,7 +50,6 @@ interface DragGesture {
   pointerId: number;
   startX: number;
   anchorOffset: number;
-  currentOffset: number;
   lastOffset: number;
   slotWidth: number;
   maxOffset: number;
@@ -62,6 +61,7 @@ interface DragGesture {
   rafId: number;
   pendingOffset: number;
   pendingPointerPct: number;
+  detachWindowListeners: () => void;
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -71,11 +71,11 @@ function clamp(value: number, min: number, max: number) {
 function rubberband(offset: number, min: number, max: number, limit: number) {
   if (offset < min) {
     const over = min - offset;
-    return min - (over * limit * 0.45) / (limit + over * 0.45);
+    return min - (over * limit * 0.42) / (limit + over * 0.42);
   }
   if (offset > max) {
     const over = offset - max;
-    return max + (over * limit * 0.45) / (limit + over * 0.45);
+    return max + (over * limit * 0.42) / (limit + over * 0.42);
   }
   return offset;
 }
@@ -110,9 +110,9 @@ function quickNavLabel(id: Page, language: AppLanguage): string {
 
 /**
  * 移动端底部液态玻璃导航栏：
- * - 通透 iOS 液态玻璃材质 + 高光折射描边（纯 CSS，无 Canvas/SVG 离屏滤镜与 drop-shadow）
+ * - 通透 iOS 液态玻璃材质（纯 CSS + GPU 合成，无 Canvas/SVG 离屏滤镜与 drop-shadow）
  * - 支持手指按住左右滑动切换（液态玻璃透镜抬升跟随 + 边缘橡皮筋回弹）及指针 hover 滑动高亮
- * - 拖拽过程仅通过 rAF 更新合成层 transform，零 React 逐帧重渲染
+ * - 拖拽期间临时挂载 window 级指针监听，避免触屏子元素隐式 capture 转移触发 lostpointercapture 中断手势
  */
 export const MobileBottomNav = memo(function MobileBottomNav({
   canChat,
@@ -153,6 +153,11 @@ export const MobileBottomNav = memo(function MobileBottomNav({
     }));
   }, [language, tabSignature]);
 
+  const quickTabsRef = useRef(quickTabs);
+  quickTabsRef.current = quickTabs;
+  const onNavigateRef = useRef(onNavigate);
+  onNavigateRef.current = onNavigate;
+
   const sectionPage: Page | null = page === "company" ? "watchlist" : page;
   const activeIndex = sectionPage ? quickTabs.findIndex((item) => item.id === sectionPage) : -1;
 
@@ -170,8 +175,11 @@ export const MobileBottomNav = memo(function MobileBottomNav({
     const nav = navRef.current;
     const indicator = indicatorRef.current;
     const gesture = gestureRef.current;
-    if (gesture?.rafId) cancelAnimationFrame(gesture.rafId);
-    gestureRef.current = null;
+    if (gesture) {
+      if (gesture.rafId) cancelAnimationFrame(gesture.rafId);
+      gesture.detachWindowListeners();
+      gestureRef.current = null;
+    }
     if (nav) {
       delete nav.dataset.lifted;
       delete nav.dataset.dragging;
@@ -185,6 +193,17 @@ export const MobileBottomNav = memo(function MobileBottomNav({
 
   useEffect(() => clearGestureVisuals, [clearGestureVisuals, tabSignature, chatOpen]);
 
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    // iOS Safari 下在滑动期间阻止默认 touchmove，避免触发页面橡皮筋回弹或链接拖出。
+    const onTouchMove = (event: TouchEvent) => {
+      if (gestureRef.current && event.cancelable) event.preventDefault();
+    };
+    nav.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => nav.removeEventListener("touchmove", onTouchMove);
+  }, [chatOpen, tabSignature]);
+
   const flushGestureFrame = useCallback(() => {
     const gesture = gestureRef.current;
     const nav = navRef.current;
@@ -194,12 +213,10 @@ export const MobileBottomNav = memo(function MobileBottomNav({
 
     const velocity = gesture.pendingOffset - gesture.lastOffset;
     gesture.lastOffset = gesture.pendingOffset;
-    gesture.currentOffset = gesture.pendingOffset;
 
-    // 速度越快透镜轻微拉长，模拟液态玻璃表面张力。
     const stretch = clamp(Math.abs(velocity) * 0.0045, 0, 0.08);
-    const sx = 1.09 + stretch;
-    const sy = 1.16 - stretch * 0.4;
+    const sx = 1.1 + stretch;
+    const sy = 1.18 - stretch * 0.4;
     const signedX = gesture.rtl ? -gesture.pendingOffset : gesture.pendingOffset;
     indicator.style.transform = `translate3d(${signedX.toFixed(2)}px, 0, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
     nav.style.setProperty("--pointer-x", `${gesture.pendingPointerPct.toFixed(1)}%`);
@@ -212,7 +229,7 @@ export const MobileBottomNav = memo(function MobileBottomNav({
   }, [setHoveredTabAttr]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    if (!event.isPrimary || event.button !== 0 || quickTabs.length === 0) return;
+    if (!event.isPrimary || event.button !== 0 || quickTabsRef.current.length === 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const nav = navRef.current;
     const indicator = indicatorRef.current;
@@ -221,25 +238,86 @@ export const MobileBottomNav = memo(function MobileBottomNav({
     if (!tabEl) return;
 
     const index = Number(tabEl.dataset.index);
-    if (!Number.isInteger(index) || index < 0 || index >= quickTabs.length) return;
+    const count = quickTabsRef.current.length;
+    if (!Number.isInteger(index) || index < 0 || index >= count) return;
+
+    clearGestureVisuals();
 
     const rect = nav.getBoundingClientRect();
     const innerWidth = Math.max(rect.width - NAV_INSET * 2, 1);
-    const slotWidth = innerWidth / quickTabs.length;
+    const slotWidth = innerWidth / count;
     const rtl = getComputedStyle(nav).direction === "rtl";
     const anchorOffset = index * slotWidth;
     const pointerPct = clamp(((event.clientX - rect.left) / Math.max(rect.width, 1)) * 100, 0, 100);
 
     suppressNextClickRef.current = false;
+
+    const onWindowMove = (moveEvent: PointerEvent) => {
+      const active = gestureRef.current;
+      if (!active || moveEvent.pointerId !== active.pointerId) return;
+      const dx = moveEvent.clientX - active.startX;
+      if (!active.moved && Math.abs(dx) > DRAG_THRESHOLD_PX) {
+        active.moved = true;
+        nav.dataset.dragging = "true";
+        delete nav.dataset.hovering;
+      }
+      if (!active.moved) return;
+
+      const directionalDx = active.rtl ? -dx : dx;
+      active.pendingOffset = rubberband(active.anchorOffset + directionalDx, 0, active.maxOffset, active.slotWidth * 0.65);
+      active.pendingPointerPct = clamp(((moveEvent.clientX - active.rect.left) / Math.max(active.rect.width, 1)) * 100, 0, 100);
+      if (!active.rafId) {
+        active.rafId = requestAnimationFrame(flushGestureFrame);
+      }
+    };
+
+    const finishFromWindow = (endEvent: PointerEvent | null, cancelled: boolean) => {
+      const active = gestureRef.current;
+      if (!active) return;
+      if (endEvent && endEvent.pointerId !== active.pointerId) return;
+
+      const { moved, rect: startRect, count: total, slotWidth: slot, anchorOffset: anchor, rtl: isRtl, maxOffset } = active;
+      let finalOffset = active.pendingOffset;
+      if (moved && endEvent) {
+        // 直接按松手瞬间坐标结算，避免快速轻扫在下一帧 rAF 之前松手读到旧偏移。
+        const dx = endEvent.clientX - active.startX;
+        const directionalDx = isRtl ? -dx : dx;
+        finalOffset = clamp(anchor + directionalDx, 0, maxOffset);
+      }
+
+      clearGestureVisuals();
+
+      if (!moved) return;
+      suppressNextClickRef.current = true;
+      window.setTimeout(() => { suppressNextClickRef.current = false; }, 350);
+
+      if (cancelled || !endEvent) return;
+      const nearVertically = endEvent.clientY >= startRect.top - RELEASE_VERTICAL_TOLERANCE
+        && endEvent.clientY <= startRect.bottom + RELEASE_VERTICAL_TOLERANCE;
+      if (!nearVertically) return;
+
+      const targetIndex = clamp(Math.round(finalOffset / slot), 0, total - 1);
+      const target = quickTabsRef.current[targetIndex];
+      if (target) onNavigateRef.current(target.id);
+    };
+
+    const onWindowUp = (upEvent: PointerEvent) => finishFromWindow(upEvent, false);
+    const onWindowCancel = (cancelEvent: PointerEvent) => finishFromWindow(cancelEvent, true);
+    const onWindowBlur = () => finishFromWindow(null, true);
+
+    window.addEventListener("pointermove", onWindowMove, { passive: true });
+    window.addEventListener("pointerup", onWindowUp);
+    window.addEventListener("pointercancel", onWindowCancel);
+    window.addEventListener("blur", onWindowBlur);
+
     gestureRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       anchorOffset,
-      currentOffset: anchorOffset,
       lastOffset: anchorOffset,
       slotWidth,
-      maxOffset: slotWidth * (quickTabs.length - 1),
-      count: quickTabs.length,
+      maxOffset: slotWidth * (count - 1),
+      count,
       rect,
       rtl,
       moved: false,
@@ -247,90 +325,39 @@ export const MobileBottomNav = memo(function MobileBottomNav({
       rafId: 0,
       pendingOffset: anchorOffset,
       pendingPointerPct: pointerPct,
+      detachWindowListeners() {
+        window.removeEventListener("pointermove", onWindowMove);
+        window.removeEventListener("pointerup", onWindowUp);
+        window.removeEventListener("pointercancel", onWindowCancel);
+        window.removeEventListener("blur", onWindowBlur);
+      },
     };
 
     nav.dataset.lifted = "true";
     nav.style.setProperty("--lifted-index", String(index));
     nav.style.setProperty("--pointer-x", `${pointerPct.toFixed(1)}%`);
     setHoveredTabAttr(index);
-  }, [quickTabs.length, setHoveredTabAttr]);
+  }, [clearGestureVisuals, flushGestureFrame, setHoveredTabAttr]);
 
-  const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+  const handleHoverMove = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (gestureRef.current || (event.pointerType !== "mouse" && event.pointerType !== "pen")) return;
     const nav = navRef.current;
-    if (!nav || quickTabs.length === 0) return;
-    const gesture = gestureRef.current;
-
-    if (gesture && event.pointerId === gesture.pointerId) {
-      const dx = event.clientX - gesture.startX;
-      if (!gesture.moved && Math.abs(dx) > DRAG_THRESHOLD_PX) {
-        gesture.moved = true;
-        nav.dataset.dragging = "true";
-        delete nav.dataset.hovering;
-        try {
-          nav.setPointerCapture(event.pointerId);
-        } catch {
-          // 合成事件或已释放的指针可安全忽略捕获失败。
-        }
-      }
-      if (!gesture.moved) return;
-
-      const directionalDx = gesture.rtl ? -dx : dx;
-      const rawOffset = gesture.anchorOffset + directionalDx;
-      gesture.pendingOffset = rubberband(rawOffset, 0, gesture.maxOffset, gesture.slotWidth * 0.65);
-      gesture.pendingPointerPct = clamp(((event.clientX - gesture.rect.left) / Math.max(gesture.rect.width, 1)) * 100, 0, 100);
-      if (!gesture.rafId) {
-        gesture.rafId = requestAnimationFrame(flushGestureFrame);
-      }
-      return;
-    }
-
-    // 鼠标或触控板悬停时，让轻量玻璃光斑随指针在标签间平滑滑动。
-    if (event.pointerType === "mouse" || event.pointerType === "pen") {
-      const cached = hoverRectRef.current ?? {
-        rect: nav.getBoundingClientRect(),
-        rtl: getComputedStyle(nav).direction === "rtl",
-      };
-      hoverRectRef.current = cached;
-      const { rect, rtl } = cached;
-      const innerWidth = Math.max(rect.width - NAV_INSET * 2, 1);
-      const relX = rtl ? rect.right - NAV_INSET - event.clientX : event.clientX - rect.left - NAV_INSET;
-      const slotIndex = clamp(Math.floor((relX / innerWidth) * quickTabs.length), 0, quickTabs.length - 1);
-      const pointerPct = clamp(((event.clientX - rect.left) / Math.max(rect.width, 1)) * 100, 0, 100);
-      nav.dataset.hovering = "true";
-      nav.style.setProperty("--hover-index", String(slotIndex));
-      nav.style.setProperty("--pointer-x", `${pointerPct.toFixed(1)}%`);
-    }
-  }, [flushGestureFrame, quickTabs.length]);
-
-  const finishGesture = useCallback((event: ReactPointerEvent<HTMLElement>, cancelled: boolean) => {
-    const gesture = gestureRef.current;
-    const nav = navRef.current;
-    if (!gesture || event.pointerId !== gesture.pointerId) return;
-
-    const { moved, rect, count, slotWidth, currentOffset } = gesture;
-    if (nav && nav.hasPointerCapture(event.pointerId)) {
-      try {
-        nav.releasePointerCapture(event.pointerId);
-      } catch {
-        // 忽略释放异常。
-      }
-    }
-
-    clearGestureVisuals();
-
-    if (!moved) return;
-    suppressNextClickRef.current = true;
-    window.setTimeout(() => { suppressNextClickRef.current = false; }, 120);
-
-    if (cancelled) return;
-    const nearVertically = event.clientY >= rect.top - RELEASE_VERTICAL_TOLERANCE
-      && event.clientY <= rect.bottom + RELEASE_VERTICAL_TOLERANCE;
-    if (!nearVertically) return;
-
-    const targetIndex = clamp(Math.round(currentOffset / slotWidth), 0, count - 1);
-    const target = quickTabs[targetIndex];
-    if (target) onNavigate(target.id);
-  }, [clearGestureVisuals, onNavigate, quickTabs]);
+    const count = quickTabsRef.current.length;
+    if (!nav || count === 0) return;
+    const cached = hoverRectRef.current ?? {
+      rect: nav.getBoundingClientRect(),
+      rtl: getComputedStyle(nav).direction === "rtl",
+    };
+    hoverRectRef.current = cached;
+    const { rect, rtl } = cached;
+    const innerWidth = Math.max(rect.width - NAV_INSET * 2, 1);
+    const relX = rtl ? rect.right - NAV_INSET - event.clientX : event.clientX - rect.left - NAV_INSET;
+    const slotIndex = clamp(Math.floor((relX / innerWidth) * count), 0, count - 1);
+    const pointerPct = clamp(((event.clientX - rect.left) / Math.max(rect.width, 1)) * 100, 0, 100);
+    nav.dataset.hovering = "true";
+    nav.style.setProperty("--hover-index", String(slotIndex));
+    nav.style.setProperty("--pointer-x", `${pointerPct.toFixed(1)}%`);
+  }, []);
 
   const handlePointerEnter = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const nav = navRef.current;
@@ -364,13 +391,11 @@ export const MobileBottomNav = memo(function MobileBottomNav({
             className="mobile-bottom-nav-tabs"
             data-glisse-refraction={refraction}
             data-has-active={activeIndex >= 0 ? "true" : "false"}
-            onLostPointerCapture={(event) => finishGesture(event, true)}
-            onPointerCancel={(event) => finishGesture(event, true)}
+            onDragStart={(event) => event.preventDefault()}
             onPointerDown={handlePointerDown}
             onPointerEnter={handlePointerEnter}
             onPointerLeave={handlePointerLeave}
-            onPointerMove={handlePointerMove}
-            onPointerUp={(event) => finishGesture(event, false)}
+            onPointerMove={handleHoverMove}
             ref={navRef}
             style={{
               "--tab-count": quickTabs.length,
