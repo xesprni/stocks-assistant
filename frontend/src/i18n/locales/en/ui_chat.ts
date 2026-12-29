@@ -77,5 +77,9 @@ export default {
   "streamRecovered": "Connection restored; syncing progress...",
   "streamRecoveryFailed": "Automatic recovery failed",
   "networkLoadFailed": "Connection interrupted: mobile network changes, screen lock/backgrounding, or an unreachable backend can interrupt streaming. Automatic recovery was attempted; if it still fails, check the connection and retry.",
-  "subTasks": "{count} tasks"
+  "subTasks": "{count} tasks",
+  "traceStepsRunning": "Working · {count} steps",
+  "traceStepsDone": "{count} steps completed",
+  "traceStepsError": "Steps had issues · {count}",
+  "thinkingShort": "Thinking"
 };

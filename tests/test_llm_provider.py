@@ -212,6 +212,190 @@ class OpenAIResponsesProviderTest(unittest.TestCase):
         )
         self.assertEqual(done_chunks[0]["choices"][0]["finish_reason"], "tool_calls")
 
+    def test_chat_completions_preserves_gemini_thought_signature_roundtrip(self):
+        from app.core.agent.executor import AgentStreamExecutor
+        from app.core.agent.stream_state import StreamState
+        from app.core.tools.base_tool import BaseTool, ToolResult
+
+        class DummyQuoteTool(BaseTool):
+            name = "get_quote"
+            description = "Get quote"
+            params = {
+                "type": "object",
+                "properties": {"symbol": {"type": "string"}},
+                "required": ["symbol"],
+            }
+            read_only = True
+
+            def execute(self, params):
+                return ToolResult.success({"symbol": params["symbol"], "price": 215.5})
+
+        state = StreamState()
+        # 模拟 Gemini 省略 index 且附带 extra_content.google.thought_signature 的并行流式工具调用
+        list(
+            state.consume(
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "tool_calls": [
+                                    {
+                                        "id": "call_a",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "get_quote",
+                                            "arguments": '{"symbol":"AAPL"}',
+                                        },
+                                        "extra_content": {
+                                            "google": {"thought_signature": "sig-alpha-123"}
+                                        },
+                                    },
+                                    {
+                                        "id": "call_b",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "get_quote",
+                                            "arguments": '{"symbol":"NVDA"}',
+                                        },
+                                    },
+                                ]
+                            }
+                        }
+                    ]
+                }
+            )
+        )
+        parsed = state.parsed_tool_calls()
+        self.assertEqual([item["id"] for item in parsed], ["call_a", "call_b"])
+        self.assertEqual(
+            parsed[0]["extra_content"],
+            {"google": {"thought_signature": "sig-alpha-123"}},
+        )
+        self.assertNotIn("extra_content", parsed[1])
+
+        # 验证流式执行器多轮调用时把 thought_signature 原样回传，同时不泄露到公开 message_end 事件
+        captured_payloads = []
+        emitted_events = []
+
+        class RecordingGeminiProvider(OpenAICompatibleProvider):
+            def call_stream(self, request):
+                captured_payloads.append(self._build_payload(request, stream=True))
+                if len(captured_payloads) == 1:
+                    yield {
+                        "choices": [
+                            {
+                                "delta": {
+                                    "tool_calls": [
+                                        {
+                                            "index": 0,
+                                            "id": "call_sig_1",
+                                            "type": "function",
+                                            "function": {
+                                                "name": "get_quote",
+                                                "arguments": '{"symbol":"AAPL"}',
+                                            },
+                                            "extra_content": {
+                                                "google": {"thought_signature": "opaque-sig-xyz"}
+                                            },
+                                        }
+                                    ]
+                                },
+                                "finish_reason": "tool_calls",
+                            }
+                        ]
+                    }
+                    return
+                yield {
+                    "choices": [{"delta": {"content": "AAPL is 215.5."}, "finish_reason": "stop"}]
+                }
+
+        provider = RecordingGeminiProvider(api_key="test-key", model="gemini-2.5-pro")
+        executor = AgentStreamExecutor(
+            agent=None,
+            model=provider,
+            system_prompt="You are helpful.",
+            tools=[DummyQuoteTool()],
+            on_event=lambda event: emitted_events.append((event["type"], event["data"])),
+        )
+        answer = executor.run_stream("Check AAPL")
+
+        self.assertEqual(answer, "AAPL is 215.5.")
+        self.assertEqual(len(captured_payloads), 2)
+        assistant_history = [
+            msg for msg in captured_payloads[1]["messages"] if msg.get("role") == "assistant"
+        ]
+        self.assertEqual(len(assistant_history), 1)
+        self.assertEqual(
+            assistant_history[0]["tool_calls"][0]["extra_content"],
+            {"google": {"thought_signature": "opaque-sig-xyz"}},
+        )
+        message_end_events = [data for kind, data in emitted_events if kind == "message_end"]
+        self.assertNotIn("extra_content", message_end_events[0]["tool_calls"][0])
+
+    def test_stream_state_normalizes_top_level_and_message_thought_signature(self):
+        from app.core.agent.stream_state import StreamState
+
+        state = StreamState()
+        list(
+            state.consume(
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "extra_content": {"google": {"thought_signature": "msg-sig-1"}},
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "id": "call_top",
+                                        "thought_signature": "tool-sig-2",
+                                        "function": {"name": "lookup", "arguments": '{"q":'},
+                                    }
+                                ],
+                            }
+                        }
+                    ]
+                }
+            )
+        )
+        list(
+            state.consume(
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "tool_calls": [{"index": 0, "function": {"arguments": '"AAPL"}'}}]
+                            },
+                            "finish_reason": "tool_calls",
+                        }
+                    ]
+                }
+            )
+        )
+        parsed = state.parsed_tool_calls()
+        self.assertEqual(state.extra_content, {"google": {"thought_signature": "msg-sig-1"}})
+        self.assertEqual(
+            parsed[0]["extra_content"],
+            {"google": {"thought_signature": "tool-sig-2"}},
+        )
+        self.assertEqual(parsed[0]["arguments"], {"q": "AAPL"})
+
+        provider = OpenAICompatibleProvider(api_key="test-key", model="gemini-2.5-pro")
+        payload = provider._build_payload(
+            LLMRequest(
+                messages=[
+                    {
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": "Done"}],
+                        "extra_content": {"google": {"thought_signature": "msg-sig-1"}},
+                    }
+                ]
+            )
+        )
+        self.assertEqual(
+            payload["messages"][0]["extra_content"],
+            {"google": {"thought_signature": "msg-sig-1"}},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

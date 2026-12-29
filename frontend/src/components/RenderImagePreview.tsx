@@ -5,6 +5,7 @@ import { ImagePreviewButton } from "@/components/chat/ImagePreviewButton";
 import { Button } from "@/components/ui/button";
 import { useRenderedImageUrl } from "@/hooks/useRenderedImageUrl";
 import { i18n, type AppLanguage } from "@/i18n";
+import { cn } from "@/lib/utils";
 import type { RenderedImage, RenderedImageFile } from "@/types/app";
 
 export function RenderImagePreview({ artifact, language, alt, previewInDialog = false }: {
@@ -29,52 +30,94 @@ export function RenderImagePreview({ artifact, language, alt, previewInDialog = 
   const currentLabel = options.find((option) => option.file === selected)?.label ?? text.imageFull;
   const imageAlt = `${alt || text.renderedImage} · ${currentLabel}`;
   const OpenIcon = previewInDialog ? Expand : ExternalLink;
-  const thumbnailClass = "block w-full rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const dimensionsLabel = `${artifact.width} × ${artifact.height} px · PNG`;
+  const triggerClass = "group/img relative flex min-h-14 w-full items-center justify-center overflow-hidden bg-muted/10 p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
   const thumbnail = preview.url && (
     <>
-      <img alt={imageAlt} className="mx-auto max-h-[480px] max-w-full rounded-lg object-contain" src={preview.url} />
-      <span className="flex items-center justify-center gap-1 py-2 text-xs text-muted-foreground">
-        <OpenIcon aria-hidden="true" className="size-3" />{previewInDialog ? text.imagePreview : text.imageOpen}
+      <img
+        alt={imageAlt}
+        className="mx-auto block max-h-[380px] max-w-full rounded-lg object-contain transition-transform duration-200 group-hover/img:scale-[1.01]"
+        decoding="async"
+        loading="lazy"
+        src={preview.url}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute right-2.5 top-2.5 grid size-7 place-items-center rounded-full bg-black/50 text-white opacity-0 shadow-sm backdrop-blur-md transition-opacity duration-150 group-hover/img:opacity-100 group-focus-visible/img:opacity-100"
+      >
+        <OpenIcon className="size-3.5" />
       </span>
     </>
   );
 
   return (
-    <section className="not-prose mb-3 min-w-0 space-y-2 rounded-xl border border-border bg-background/70 p-3" aria-label={text.renderedImage}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium">{text.renderedImage} <span className="text-xs font-normal text-muted-foreground">{artifact.width} × {artifact.height} px · PNG</span></p>
-        {original.url ? (
-          <Button asChild className="h-8 text-xs" size="sm" variant="outline">
-            <a download={`render-${artifact.artifact_id}.png`} href={original.url}><Download className="size-3.5" />{text.imageDownload}</a>
-          </Button>
-        ) : null}
-      </div>
-      {views.length > 1 ? <div className="flex flex-wrap gap-1" role="group" aria-label={text.imageInspections}>
-        {views.map((option) => (
-          <Button
-            aria-pressed={selected === option.file}
-            className="h-8 px-2.5 text-xs"
-            key={option.file}
-            onClick={() => setSelected(option.file)}
-            size="sm"
-            variant={selected === option.file ? "secondary" : "ghost"}
-          >{option.label}</Button>
-        ))}
-      </div> : null}
+    <figure
+      aria-label={text.renderedImage}
+      className="not-prose my-2.5 inline-flex w-fit max-w-full flex-col overflow-hidden rounded-xl border border-border/55 bg-muted/20 shadow-sm"
+    >
       {preview.error ? (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-destructive" role="alert">
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-xs text-destructive" role="alert">
           <span>{text.imageLoadFailed}: {preview.error}</span>
-          <Button onClick={preview.retry} size="sm" variant="ghost"><RefreshCw className="size-3.5" />{text.imageRetry}</Button>
+          <Button className="h-7 px-2 text-xs" onClick={preview.retry} size="sm" variant="ghost">
+            <RefreshCw className="size-3.5" />{text.imageRetry}
+          </Button>
         </div>
       ) : preview.url ? (
         previewInDialog ? (
-          <ImagePreviewButton alt={imageAlt} className={thumbnailClass} language={language} src={preview.url}>{thumbnail}</ImagePreviewButton>
+          <ImagePreviewButton alt={imageAlt} className={triggerClass} language={language} src={preview.url}>
+            {thumbnail}
+          </ImagePreviewButton>
         ) : (
-          <a className={thumbnailClass} href={preview.url} rel="noreferrer" target="_blank" title={text.imageOpen}>{thumbnail}</a>
+          <a className={triggerClass} href={preview.url} rel="noreferrer" target="_blank" title={text.imageOpen}>
+            {thumbnail}
+          </a>
         )
       ) : (
-        <div className="flex min-h-24 items-center justify-center gap-2 text-xs text-muted-foreground" role="status"><Loader2 className="size-4 animate-spin" />{text.imageLoading}</div>
+        <div className="flex min-h-24 min-w-44 items-center justify-center gap-2 px-4 text-xs text-muted-foreground" role="status">
+          <Loader2 className="size-3.5 animate-spin" />{text.imageLoading}
+        </div>
       )}
-    </section>
+
+      {(views.length > 1 || original.url) ? (
+        <figcaption className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 bg-background/65 px-2 py-1.5 backdrop-blur-sm">
+          {views.length > 1 ? (
+            <div className="flex flex-wrap items-center gap-0.5 rounded-lg bg-muted/60 p-0.5" role="group" aria-label={text.imageInspections}>
+              {views.map((option) => {
+                const active = selected === option.file;
+                return (
+                  <button
+                    aria-pressed={active}
+                    className={cn(
+                      "rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      active
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                    key={option.file}
+                    onClick={() => setSelected(option.file)}
+                    type="button"
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <span className="px-1 text-[11px] text-muted-foreground/80">{dimensionsLabel}</span>
+          )}
+          {original.url ? (
+            <a
+              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              download={`render-${artifact.artifact_id}.png`}
+              href={original.url}
+              title={dimensionsLabel}
+            >
+              <Download aria-hidden="true" className="size-3" />
+              <span>{text.imageDownload}</span>
+            </a>
+          ) : null}
+        </figcaption>
+      ) : null}
+    </figure>
   );
 }

@@ -8,7 +8,7 @@ import { FinanceChartBlock } from "@/components/chat/FinanceChartBlock";
 import { ImagePreviewButton } from "@/components/chat/ImagePreviewButton";
 import { parseFinanceChart } from "@/components/chat/finance-chart-model";
 import {
-  chatHtmlSchema, chatUrlTransform, fencedCode, placeImageArtifacts, previewHtmlFences, separateImageLinks,
+  chatHtmlSchema, chatUrlTransform, fencedCode, placeImageArtifacts, planBlockImageArtifacts, previewHtmlFences, separateImageLinks,
 } from "@/components/chat/chat-markup";
 import { useRenderedImageUrl } from "@/hooks/useRenderedImageUrl";
 import { i18n, type AppLanguage } from "@/i18n";
@@ -90,12 +90,14 @@ const MarkdownBlock = memo(function MarkdownBlock({
   images,
   language,
   allowRawHtml,
+  prependUnplaced,
 }: {
   block: string;
   components: Components;
   images: RenderedImage[];
   language: AppLanguage;
   allowRawHtml: boolean;
+  prependUnplaced: boolean;
 }) {
   const hasHtml = allowRawHtml && block.includes("<");
   const plugins = useMemo<Options["rehypePlugins"]>(() => [
@@ -103,8 +105,8 @@ const MarkdownBlock = memo(function MarkdownBlock({
     ...(hasHtml ? [rehypeRaw] : []),
     [rehypeSanitize, chatHtmlSchema],
     separateImageLinks,
-    [placeImageArtifacts, images],
-  ], [hasHtml, language, images]);
+    [placeImageArtifacts, images, { prependUnplaced }],
+  ], [hasHtml, language, images, prependUnplaced]);
   return (
     <ReactMarkdown components={components} rehypePlugins={plugins} remarkPlugins={markdownPlugins} urlTransform={chatUrlTransform}>
       {block}
@@ -219,20 +221,34 @@ export const ChatMarkdown = memo(function ChatMarkdown({ content, images = noIma
     () => (hasReferenceDefs ? (content ? [content] : []) : splitMarkdownBlocks(content)),
     [content, hasReferenceDefs],
   );
+  // 仅在多块拆分时做整条消息粒度的产物归属分配；单块交由 AST 原位与顶部统一处理。
+  const singleBlockMode = blocks.length === 1;
+  const imagePlan = useMemo(
+    () => (singleBlockMode ? null : planBlockImageArtifacts(blocks, images)),
+    [singleBlockMode, blocks, images],
+  );
+  const unplacedImages = imagePlan ? imagePlan.unplacedImages : noImages;
   return (
     <>
+      {unplacedImages.map((artifact) => (
+        <RenderImagePreview key={artifact.artifact_id} artifact={artifact} language={language} previewInDialog />
+      ))}
       {blocks.map((block, index) => {
         const isTrailingStreamBlock = pending && index === blocks.length - 1;
         // 流式尾部存在未闭合代码围栏时暂缓 rehypeRaw，避免半截 HTML 反复重建 DOM。
         const allowRawHtml = !(isTrailingStreamBlock && hasUnclosedFence(block));
+        const assignedImages = singleBlockMode
+          ? images
+          : (imagePlan?.blockImages[index]?.length ? imagePlan.blockImages[index] : noImages);
         return (
           <MarkdownBlock
             key={index}
             allowRawHtml={allowRawHtml}
             block={block}
             components={components}
-            images={images}
+            images={assignedImages}
             language={language}
+            prependUnplaced={singleBlockMode}
           />
         );
       })}

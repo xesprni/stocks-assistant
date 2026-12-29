@@ -690,7 +690,7 @@ class AgentStreamExecutor:
             )
 
         # Build assistant message for history
-        assistant_msg = {"role": "assistant", "content": []}
+        assistant_msg: dict[str, Any] = {"role": "assistant", "content": []}
 
         if full_reasoning:
             stored_reasoning = _truncate_reasoning_for_storage(full_reasoning)
@@ -701,19 +701,28 @@ class AgentStreamExecutor:
 
         if tool_calls:
             for tc in tool_calls:
-                assistant_msg["content"].append(
-                    {
-                        "type": "tool_use",
-                        "id": tc.get("id", ""),
-                        "name": tc.get("name", ""),
-                        "input": tc.get("arguments", {}),
-                    }
-                )
+                tool_use_block: dict[str, Any] = {
+                    "type": "tool_use",
+                    "id": tc.get("id", ""),
+                    "name": tc.get("name", ""),
+                    "input": tc.get("arguments", {}),
+                }
+                # 保留上游扩展元数据（如 Gemini thought_signature），供下一轮多轮工具调用原样回传。
+                extra_content = tc.get("extra_content")
+                if isinstance(extra_content, dict) and extra_content:
+                    tool_use_block["extra_content"] = _copy.deepcopy(extra_content)
+                assistant_msg["content"].append(tool_use_block)
+
+        if state.extra_content:
+            assistant_msg["extra_content"] = _copy.deepcopy(state.extra_content)
 
         if assistant_msg["content"]:
             self.messages.append(assistant_msg)
 
-        self._emit_event("message_end", {"content": full_content, "tool_calls": tool_calls})
+        public_tool_calls = [
+            {k: v for k, v in tc.items() if k != "extra_content"} for tc in tool_calls
+        ]
+        self._emit_event("message_end", {"content": full_content, "tool_calls": public_tool_calls})
         self._emit_event(
             "llm_call_end",
             {
@@ -724,7 +733,7 @@ class AgentStreamExecutor:
                 "stop_reason": stop_reason,
                 "response": {
                     "content": full_content,
-                    "tool_calls": tool_calls,
+                    "tool_calls": public_tool_calls,
                     "assistant_message": assistant_msg,
                 },
             },

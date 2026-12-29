@@ -6,6 +6,7 @@ models while adapting responses back to the chat-completion-shaped chunks the
 agent executor already understands.
 """
 
+import copy
 import json
 import logging
 from collections.abc import Generator
@@ -288,7 +289,12 @@ class OpenAICompatibleProvider(BaseHTTPProvider):
             content = msg.get("content")
 
             if isinstance(content, str):
-                openai_messages.append({"role": role, "content": content})
+                plain_msg: dict[str, Any] = {"role": role, "content": content}
+                if role == "assistant":
+                    msg_extra = msg.get("extra_content")
+                    if isinstance(msg_extra, dict) and msg_extra:
+                        plain_msg["extra_content"] = copy.deepcopy(msg_extra)
+                openai_messages.append(plain_msg)
                 continue
 
             if not isinstance(content, list):
@@ -298,13 +304,14 @@ class OpenAICompatibleProvider(BaseHTTPProvider):
             text_parts, tool_uses, tool_results = split_message_blocks(content)
 
             if role == "assistant":
-                assistant_msg = {
+                assistant_msg: dict[str, Any] = {
                     "role": "assistant",
                     "content": "\n".join(text_parts) if text_parts else None,
                 }
                 if tool_uses:
-                    assistant_msg["tool_calls"] = [
-                        {
+                    tool_calls_payload = []
+                    for tu in tool_uses:
+                        tool_call_item: dict[str, Any] = {
                             "id": tu.get("id", ""),
                             "type": "function",
                             "function": {
@@ -312,8 +319,15 @@ class OpenAICompatibleProvider(BaseHTTPProvider):
                                 "arguments": json.dumps(tu.get("input", {}), ensure_ascii=False),
                             },
                         }
-                        for tu in tool_uses
-                    ]
+                        # 透传 Gemini 等思考模型的 thought_signature，避免多轮工具调用触发 400。
+                        tu_extra = tu.get("extra_content")
+                        if isinstance(tu_extra, dict) and tu_extra:
+                            tool_call_item["extra_content"] = copy.deepcopy(tu_extra)
+                        tool_calls_payload.append(tool_call_item)
+                    assistant_msg["tool_calls"] = tool_calls_payload
+                msg_extra = msg.get("extra_content")
+                if isinstance(msg_extra, dict) and msg_extra:
+                    assistant_msg["extra_content"] = copy.deepcopy(msg_extra)
                 openai_messages.append(assistant_msg)
 
             elif role == "user":

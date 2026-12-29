@@ -77,5 +77,9 @@ export default {
   "streamRecovered": "连接已恢复，正在同步进度...",
   "streamRecoveryFailed": "自动恢复失败",
   "networkLoadFailed": "连接中断：移动端网络、锁屏/切后台或后端服务不可达都可能中断流式响应。系统已尝试自动恢复，仍失败时请确认连接后重试。",
-  "subTasks": "{count} 个任务"
+  "subTasks": "{count} 个任务",
+  "traceStepsRunning": "正在分析 · {count} 步",
+  "traceStepsDone": "已完成 {count} 个分析步骤",
+  "traceStepsError": "分析过程含异常 · {count} 步",
+  "thinkingShort": "深度思考"
 };

@@ -103,26 +103,78 @@ export const previewHtmlFences: Plugin<[string], Root> = (sourceLabel) => (tree,
   });
 };
 
-export const placeImageArtifacts: Plugin<[RenderedImage[]], Root> = (images) => (tree) => {
-  if (!images.length) return;
+const FENCED_CODE_RE = /(?:^|\n)[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n[ \t]{0,3}\1[ \t]*(?=\n|$)|$)/g;
+const INLINE_CODE_RE = /`[^`\n]+`/g;
+const MARKDOWN_IMAGE_RE = /!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)/g;
+const HTML_IMG_SRC_RE = /<img\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gi;
+
+function stripCodeSegments(markdown: string): string {
+  return markdown.replace(FENCED_CODE_RE, "\n").replace(INLINE_CODE_RE, "");
+}
+
+function referencedImageArtifactIds(block: string): string[] {
+  const cleaned = stripCodeSegments(block);
+  const ids: string[] = [];
+  for (const match of cleaned.matchAll(MARKDOWN_IMAGE_RE)) {
+    const ref = renderedImageReference(match[1]);
+    if (ref?.filename === "image.png") ids.push(ref.artifactId);
+  }
+  for (const match of cleaned.matchAll(HTML_IMG_SRC_RE)) {
+    const src = match[1] ?? match[2] ?? match[3];
+    const ref = renderedImageReference(src);
+    if (ref?.filename === "image.png") ids.push(ref.artifactId);
+  }
+  return ids;
+}
+
+/**
+ * 在整条消息粒度为分块 Markdown 分配制图产物，避免每个段落各自插入同一张未引用图片。
+ */
+export function planBlockImageArtifacts(
+  blocks: string[],
+  images: RenderedImage[],
+): { blockImages: RenderedImage[][]; unplacedImages: RenderedImage[] } {
+  if (!images.length) {
+    return { blockImages: blocks.map(() => []), unplacedImages: [] };
+  }
   const remaining = new Map(images.map((image) => [image.artifact_id, image]));
-  visit(tree, "element", (node) => {
-    const onlyChild = node.tagName === "p" && node.children.length === 1 ? node.children[0] : undefined;
-    const img = onlyChild?.type === "element" ? onlyChild : node;
-    if (img.tagName !== "img") return;
-    const reference = renderedImageReference(img.properties.src);
-    if (reference?.filename !== "image.png") return;
-    const artifact = remaining.get(reference.artifactId);
-    if (!artifact) return;
-    remaining.delete(reference.artifactId);
-    if (onlyChild === img) {
-      node.tagName = "figure";
-      node.children = [];
-      node.data = { chatArtifact: artifact, imageAlt: String(img.properties.alt || "") };
+  const blockImages = blocks.map((block) => {
+    if (!remaining.size) return [];
+    const assigned: RenderedImage[] = [];
+    for (const artifactId of referencedImageArtifactIds(block)) {
+      const artifact = remaining.get(artifactId);
+      if (!artifact) continue;
+      remaining.delete(artifactId);
+      assigned.push(artifact);
     }
+    return assigned;
   });
-  // 正文未引用的产物也要立即显示。标记只在过滤后的语法树上生成。
-  tree.children.unshift(...Array.from(remaining.values(), (chatArtifact): Element => ({
-    type: "element", tagName: "figure", properties: {}, data: { chatArtifact }, children: [],
-  })));
-};
+  return { blockImages, unplacedImages: Array.from(remaining.values()) };
+}
+
+export const placeImageArtifacts: Plugin<[RenderedImage[], { prependUnplaced?: boolean }?], Root> =
+  (images, options) => (tree) => {
+    if (!images.length) return;
+    const prependUnplaced = options?.prependUnplaced ?? true;
+    const remaining = new Map(images.map((image) => [image.artifact_id, image]));
+    visit(tree, "element", (node) => {
+      const onlyChild = node.tagName === "p" && node.children.length === 1 ? node.children[0] : undefined;
+      const img = onlyChild?.type === "element" ? onlyChild : node;
+      if (img.tagName !== "img") return;
+      const reference = renderedImageReference(img.properties.src);
+      if (reference?.filename !== "image.png") return;
+      const artifact = remaining.get(reference.artifactId);
+      if (!artifact) return;
+      remaining.delete(reference.artifactId);
+      if (onlyChild === img) {
+        node.tagName = "figure";
+        node.children = [];
+        node.data = { chatArtifact: artifact, imageAlt: String(img.properties.alt || "") };
+      }
+    });
+    if (!prependUnplaced || !remaining.size) return;
+    // 正文未引用的产物也要立即显示。标记只在过滤后的语法树上生成。
+    tree.children.unshift(...Array.from(remaining.values(), (chatArtifact): Element => ({
+      type: "element", tagName: "figure", properties: {}, data: { chatArtifact }, children: [],
+    })));
+  };
